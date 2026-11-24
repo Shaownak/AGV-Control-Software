@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+/* Dark theme by default (class "dark" on <html>); light theme removes the class. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+
+  /* Surface and text tokens are switched by theme below. */
+  --color-bg: var(--fcs-bg);
+  --color-panel: var(--fcs-panel);
+  --color-panel-2: var(--fcs-panel-2);
+  --color-border: var(--fcs-border);
+  --color-fg: var(--fcs-fg);
+  --color-muted: var(--fcs-muted);
+
+  /* Status colours (always paired with an icon, see src/status.ts). */
+  --color-st-running: #22c55e;
+  --color-st-idle: #3b82f6;
+  --color-st-warning: #f59e0b;
+  --color-st-fault: #ef4444;
+  --color-st-offline: #6b7280;
+}
+
+:root {
+  --fcs-bg: #f4f5f7;
+  --fcs-panel: #ffffff;
+  --fcs-panel-2: #eceef2;
+  --fcs-border: #d4d7de;
+  --fcs-fg: #111827;
+  --fcs-muted: #5b6474;
+  color-scheme: light;
+}
+
+.dark {
+  --fcs-bg: #0e1116;
+  --fcs-panel: #161b22;
+  --fcs-panel-2: #1f2630;
+  --fcs-border: #2d3540;
+  --fcs-fg: #e6e9ef;
+  --fcs-muted: #8b95a5;
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--fcs-bg);
+  color: var(--fcs-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
+}

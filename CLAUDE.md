@@ -39,7 +39,8 @@ In each Python package: `python -m pytest`, `python -m ruff check .`, `python -m
 - fake_agv:  `.\.venv\Scripts\python.exe -m fake_agv --count 5 --auto-start` (Zenoh on tcp/127.0.0.1:7447)
 - backend:   `.\scripts\backend.ps1` (http://127.0.0.1:8470, docs /api/v1/docs; admin password in
   server/data/initial_admin_password.txt on first start). Config: server/config/fcs_server.example.toml
-- ui:        (P1.6)
+- ui:        `cd ui; npm run tauri dev` (or `npm run dev` → http://127.0.0.1:1420); `npm run typecheck|lint|test`.
+  After backend API changes: `python -m fcs_server.openapi` then `npm run gen:api` (a server test checks it)
 - firmware:  `cd firmware/agv_mega; ..\..\.venv\Scripts\pio.exe test -e native` (needs WinLibs g++),
   `pio run -e mega`; keep decisions in lib/ (native-tested), src/ is hardware glue only
 - robot:     `.\scripts\robot.ps1 test` (Docker dev container: colcon build + test); quick check without

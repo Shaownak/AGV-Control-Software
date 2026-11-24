@@ -1,0 +1,215 @@
+// Live fleet state fed by /ws/telemetry. The reducer is pure (tested in telemetry.test.ts); staleness is
+// computed from local receive times so the UI shows stale data even when no message arrives at all.
+import { create } from "zustand";
+
+import { wsBase } from "../lib/config";
+import type {
+  AgvInfo,
+  AgvStatus,
+  AgvView,
+  AlarmMsg,
+  EventMsg,
+  PathMsg,
+  ScanMsg,
+  TelemetryConfig,
+  TelemetryMessage,
+} from "./types";
+
+export const MAX_EVENTS = 200;
+const RECONNECT_MIN_MS = 500;
+const RECONNECT_MAX_MS = 5000;
+const DEFAULT_CONFIG: TelemetryConfig = {
+  telemetry_hz: 10,
+  stale_after_s: 1,
+  offline_timeout_s: 3,
+  user: "",
+  role: "operator",
+};
+
+export interface AgvLive {
+  agv_id: number;
+  name: string;
+  online: boolean;
+  info: AgvInfo | null;
+  status: AgvStatus | null;
+  /** Local receive time of the last status (ms, Date.now()), 0 = never. */
+  rx: number;
+}
+
+export type ConnectionState = "idle" | "connecting" | "open" | "closed";
+
+export interface TelemetryData {
+  agvs: Record<number, AgvLive>;
+  scans: Record<number, ScanMsg>;
+  paths: Record<number, PathMsg>;
+  /** Active alarms by "agvId:code". */
+  alarms: Record<string, AlarmMsg>;
+  events: EventMsg[];
+  config: TelemetryConfig;
+  dropped: number;
+  /** Increments on every alarm message so queries can refetch. */
+  alarmSeq: number;
+}
+
+export const emptyTelemetry = (): TelemetryData => ({
+  agvs: {},
+  scans: {},
+  paths: {},
+  alarms: {},
+  events: [],
+  config: DEFAULT_CONFIG,
+  dropped: 0,
+  alarmSeq: 0,
+});
+
+function fromView(v: AgvView, now: number): AgvLive {
+  const rx = v.status_age_s == null ? 0 : now - v.status_age_s * 1000;
+  return { agv_id: v.agv_id, name: v.name, online: v.online, info: v.info, status: v.status, rx };
+}
+
+function ensure(d: TelemetryData, agvId: number): AgvLive {
+  return d.agvs[agvId] ?? { agv_id: agvId, name: `AGV-${String(agvId).padStart(2, "0")}`, online: false, info: null, status: null, rx: 0 };
+}
+
+/** Pure reducer: returns a new state for one message. */
+export function applyMessage(d: TelemetryData, msg: TelemetryMessage, now: number): TelemetryData {
+  switch (msg.type) {
+    case "snapshot": {
+      const agvs: Record<number, AgvLive> = {};
+      const alarms: Record<string, AlarmMsg> = {};
+      for (const v of msg.agvs) {
+        agvs[v.agv_id] = fromView(v, now);
+        for (const a of v.active_alarms) alarms[`${a.agv_id}:${a.code}`] = a;
+      }
+      return { ...d, agvs, alarms, config: msg.config };
+    }
+    case "status": {
+      const prev = ensure(d, msg.agv_id);
+      return { ...d, agvs: { ...d.agvs, [msg.agv_id]: { ...prev, status: msg.status, rx: now, online: true } } };
+    }
+    case "online":
+    case "offline": {
+      const prev = ensure(d, msg.agv_id);
+      return { ...d, agvs: { ...d.agvs, [msg.agv_id]: { ...prev, online: msg.type === "online" } } };
+    }
+    case "alarm": {
+      const key = `${msg.alarm.agv_id}:${msg.alarm.code}`;
+      // AGVs re-send active alarms every few seconds as a heartbeat: only a real change bumps alarmSeq
+      // (which makes the alarm list refetch).
+      const known = key in d.alarms;
+      if (msg.alarm.active === known) {
+        return msg.alarm.active ? { ...d, alarms: { ...d.alarms, [key]: msg.alarm } } : d;
+      }
+      const alarms = Object.fromEntries(Object.entries(d.alarms).filter(([k]) => k !== key));
+      if (msg.alarm.active) alarms[key] = msg.alarm;
+      return { ...d, alarms, alarmSeq: d.alarmSeq + 1 };
+    }
+    case "alarm_ack":
+      return { ...d, alarmSeq: d.alarmSeq + 1 };
+    case "event": {
+      const events = [msg.event, ...d.events].slice(0, MAX_EVENTS);
+      return { ...d, events };
+    }
+    case "scan":
+      return { ...d, scans: { ...d.scans, [msg.agv_id]: msg.data } };
+    case "path":
+      return { ...d, paths: { ...d.paths, [msg.agv_id]: msg.data } };
+    case "dropped":
+      return { ...d, dropped: d.dropped + msg.count };
+  }
+}
+
+/** Stale = offline, never heard, or no status for longer than stale_after_s. */
+export function isStale(agv: AgvLive | undefined, cfg: TelemetryConfig, now: number): boolean {
+  if (!agv?.online || agv.rx === 0) return true;
+  return now - agv.rx > cfg.stale_after_s * 1000;
+}
+
+interface TelemetryStore extends TelemetryData {
+  connection: ConnectionState;
+  apply: (msg: TelemetryMessage) => void;
+  setConnection: (c: ConnectionState) => void;
+  reset: () => void;
+}
+
+export const useTelemetry = create<TelemetryStore>()((set) => ({
+  ...emptyTelemetry(),
+  connection: "idle",
+  apply: (msg) => set((s) => applyMessage(s, msg, Date.now())),
+  setConnection: (connection) => set({ connection }),
+  reset: () => set({ ...emptyTelemetry(), connection: "idle" }),
+}));
+
+type Listener = (msg: TelemetryMessage) => void;
+
+/** One WebSocket to /ws/telemetry with automatic reconnect and stream subscriptions. */
+export class TelemetrySocket {
+  private ws: WebSocket | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private delay = RECONNECT_MIN_MS;
+  private streams = new Set<string>();
+  private stopped = false;
+  private readonly listeners = new Set<Listener>();
+
+  constructor(private readonly token: string) {}
+
+  start(): void {
+    this.stopped = false;
+    this.open();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.ws?.close();
+    this.ws = null;
+    useTelemetry.getState().setConnection("closed");
+  }
+
+  onMessage(l: Listener): () => void {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  }
+
+  setStreams(streams: string[]): void {
+    const next = new Set(streams);
+    const added = [...next].filter((s) => !this.streams.has(s));
+    const removed = [...this.streams].filter((s) => !next.has(s));
+    this.streams = next;
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      if (added.length) this.ws.send(JSON.stringify({ type: "subscribe", streams: added }));
+      if (removed.length) this.ws.send(JSON.stringify({ type: "unsubscribe", streams: removed }));
+    }
+  }
+
+  private open(): void {
+    const store = useTelemetry.getState();
+    store.setConnection("connecting");
+    const ws = new WebSocket(`${wsBase()}/ws/telemetry?token=${encodeURIComponent(this.token)}`);
+    this.ws = ws;
+    ws.onopen = () => {
+      this.delay = RECONNECT_MIN_MS;
+      useTelemetry.getState().setConnection("open");
+      if (this.streams.size) ws.send(JSON.stringify({ type: "subscribe", streams: [...this.streams] }));
+    };
+    ws.onmessage = (ev: MessageEvent<string>) => {
+      let msg: TelemetryMessage;
+      try {
+        msg = JSON.parse(ev.data) as TelemetryMessage;
+      } catch {
+        return;
+      }
+      useTelemetry.getState().apply(msg);
+      for (const l of this.listeners) l(msg);
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      useTelemetry.getState().setConnection("closed");
+      if (!this.stopped) {
+        this.timer = setTimeout(() => this.open(), this.delay);
+        this.delay = Math.min(RECONNECT_MAX_MS, this.delay * 2);
+      }
+    };
+  }
+}

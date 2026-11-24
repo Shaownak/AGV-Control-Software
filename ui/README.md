@@ -1,10 +1,58 @@
 # ui — FCS desktop app (Tauri 2 + React + TypeScript)
 
-**Purpose:** operator / engineer / admin desktop app: Fleet Overview with live map, AGV detail, Manual Drive
-(joystick + gamepad), Map Studio, Missions, Tuning & Calibration, Diagnostics, Settings. Tray icon,
-native alarm notifications, kiosk mode. Talks to the backend on `localhost` (REST + WebSocket).
+**Purpose:** the operator / engineer / admin app. Talks only to the local backend (REST `/api/v1` +
+WebSockets on `127.0.0.1:8470`); the same UI also runs in a browser for optional LAN access (it then talks to
+the PC it was loaded from).
 
-**Stack:** Vite, Tailwind + shadcn/ui, Zustand, TanStack Query, PixiJS, Recharts, Gamepad API.
+**Stack:** Vite 8, React 19, TypeScript 5.9 (strict), Tailwind 4 with shadcn-style components (Radix +
+class-variance-authority), Zustand 5, TanStack Query 5, PixiJS 8 (map), lucide icons, Vitest 5, ESLint 10
+(typescript-eslint strict type-checked). Tauri 2.12 shell with tray icon and notifications.
+TypeScript 7 is not used yet: typescript-eslint and openapi-typescript require TS < 6.1.
 
-**Run / test:** set up in P1.6 (`npm install; npm run tauri dev`; `npm test`).
-Requires Rust + MSVC Build Tools + WebView2 on Windows.
+## Run (Windows, from the repo root)
+
+```powershell
+.\scripts\setup.ps1          # once: Python packages + npm ci
+.\scripts\sim.ps1            # terminal 1: simulated AGVs
+.\scripts\backend.ps1        # terminal 2: backend on 127.0.0.1:8470
+cd ui; npm run tauri dev     # terminal 3: desktop app (or `npm run dev` + http://127.0.0.1:1420 in a browser)
+```
+
+First login: user `admin`, password in `server/data/initial_admin_password.txt`.
+
+Desktop build: `npm run tauri build` (Windows `.msi` in `src-tauri/target/release/bundle/msi/`; installer
+packaging with the backend service comes in P4.3). `fcs-ui.exe --kiosk` starts full screen.
+
+## What is in P1.6
+
+| Screen / part | Status |
+|---|---|
+| Shell | top bar (site, online count, alarm count, live/offline indicator, theme, full screen, user, **STOP ALL** always visible), navigation rail, login, toasts, dark theme by default + light theme |
+| Fleet Overview | AGV cards (status colour + icon, battery, link type/signal, mission, stale age), live PixiJS map (status-coloured footprints with heading, paths, LiDAR scan of the selected AGV, map image when the PC has the AGV's map, zoom/pan/fit, click to select), context panel (speed, limit, pose, localization, pause/resume, soft E-stop, release E-stop for engineers with confirmation, enable/disable motion, speed-limit slider), alarm drawer (active alarms with suggested fix + acknowledge, recent events) |
+| Manual Drive | take/release the control lock, two virtual joysticks (translate / rotate; holding = dead-man), WASD + QE keyboard, gamepad (hold LB/RB), drive/crab/spin presets, speed slider (≤ 0.3 m/s), dead-man indicator, 20 Hz teleop over `/ws/teleop`, E-STOP, mini-map, camera placeholder |
+| Shortcuts | Space = pause/resume selected AGV, Esc = soft E-stop selected AGV, WASD/QE in Manual Drive |
+| Native (Tauri) | window, tray icon (left click shows, menu Show/Quit), OS notifications for error/critical alarms, full screen / `--kiosk`, strict CSP |
+| Later | Map Studio screen (P1.7 UI / P3.1), Missions, Tuning, Diagnostics, Settings, camera panel (P2.3), launch at login |
+
+## Layout
+
+```
+src/api/        REST client, auth (sessionStorage), telemetry store (pure reducer) + WebSocket, teleop socket, queries
+src/generated/  fleet_api.ts (python -m fleet_api.tsgen) and api.ts (npm run gen:api from openapi.json)
+src/components/ top bar, STOP ALL, cards, context panel, alarm drawer, ui/ (button, card, dialog, slider)
+src/map/        FleetMap (PixiJS) + transform.ts (pure world <-> screen maths)
+src/drive/      teleopMath.ts (pure input maths, limits), Joystick, keyboard/gamepad inputs
+src/screens/    Login, FleetOverview, ManualDrive, placeholders
+src-tauri/      Rust shell (tray, notifications, kiosk), tauri.conf.json, capabilities
+```
+
+Regenerating types after backend/fleet API changes:
+```powershell
+..\.venv\Scripts\python.exe -m fleet_api.tsgen
+..\.venv\Scripts\python.exe -m fcs_server.openapi ; npm run gen:api
+```
+
+## Test
+
+`npm run typecheck`, `npm run lint`, `npm test` (Vitest: telemetry reducer + staleness, teleop limits and
+dead-man, map transforms, status colours, backend address, AGV card, STOP ALL). `.\scripts\test.ps1 -Only ui`.

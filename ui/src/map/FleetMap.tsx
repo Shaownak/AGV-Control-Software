@@ -1,0 +1,304 @@
+// Live 2D map (PixiJS 8): map image, AGV footprints coloured by status, heading, paths, LiDAR scan of the
+// selected AGV. Drawing reads the stores directly on each frame, so telemetry never re-renders React.
+// Lets PixiJS run under the app's strict CSP (no 'unsafe-eval'); the name of the module is misleading.
+import "pixi.js/unsafe-eval";
+
+import { Crosshair, Radar, Route } from "lucide-react";
+import { Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
+import { useEffect, useRef } from "react";
+
+import { useAuth } from "../api/auth";
+import { isStale, useTelemetry } from "../api/telemetry";
+import { Button } from "../components/ui/button";
+import { apiBase } from "../lib/config";
+import { cn } from "../lib/utils";
+import { TONE_CLASS, statusLook } from "../status";
+import { useUi } from "../store";
+import { AGV_LENGTH_M, fitBounds, footprint, hitsAgv, panBy, scanPoints, screenToWorld, worldToScreen, zoomAt, type Bounds, type View } from "./transform";
+
+const DEFAULT_BOUNDS: Bounds = [0, 0, 30, 20];
+const GRID_M = 1;
+const ZOOM_STEP = 1.15;
+const STALE_ALPHA = 0.45;
+const MIN_MARKER_PX = 16;
+
+interface MapMeta {
+  map_id: string;
+  version: number;
+  resolution_m: number;
+  origin: { x: number; y: number };
+  width: number;
+  height: number;
+  checksum: string;
+}
+
+async function loadMapTexture(mapId: string, token: string): Promise<{ meta: MapMeta; texture: Texture } | null> {
+  const headers = { Authorization: `Bearer ${token}` };
+  const metaRes = await fetch(`${apiBase()}/api/v1/maps/${encodeURIComponent(mapId)}`, { headers });
+  if (!metaRes.ok) return null;
+  const meta = (await metaRes.json()) as MapMeta;
+  const imgRes = await fetch(`${apiBase()}/api/v1/maps/${encodeURIComponent(mapId)}/image`, { headers });
+  if (!imgRes.ok) return null;
+  const bitmap = await createImageBitmap(await imgRes.blob());
+  return { meta, texture: Texture.from(bitmap) };
+}
+
+function mapBounds(m: MapMeta): Bounds {
+  return [m.origin.x, m.origin.y, m.origin.x + m.width * m.resolution_m, m.origin.y + m.height * m.resolution_m];
+}
+
+export function FleetMap({ className }: { className?: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<View>({ cx: 15, cy: 10, scale: 20, width: 800, height: 600 });
+  const fitRequested = useRef(true);
+  const userMoved = useRef(false);
+  const boundsRef = useRef<Bounds>(DEFAULT_BOUNDS);
+  const { showScan, showPaths, toggleScan, togglePaths } = useUi();
+
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const app = new Application();
+    let destroyed = false;
+    let initialized = false;
+    let mapSprite: Sprite | null = null;
+    let mapMeta: MapMeta | null = null;
+    let loadingMap = "";
+    const labels = new Map<number, Text>();
+
+    const world = new Container();
+    const grid = new Graphics();
+    const paths = new Graphics();
+    const scan = new Graphics();
+    const agvLayer = new Graphics();
+    const labelLayer = new Container();
+
+    const isDark = () => document.documentElement.classList.contains("dark");
+
+    const draw = () => {
+      const v = viewRef.current;
+      const tel = useTelemetry.getState();
+      const ui = useUi.getState();
+      const now = Date.now();
+      if (fitRequested.current) {
+        viewRef.current = fitBounds(v, boundsRef.current);
+        fitRequested.current = false;
+      }
+      const view = viewRef.current;
+      const [x0, y0] = worldToScreen(view, 0, 0);
+      const gridColor = isDark() ? 0x2d3540 : 0xd4d7de;
+
+      // Map image
+      if (mapSprite && mapMeta) {
+        const [left, top] = worldToScreen(view, mapMeta.origin.x, mapMeta.origin.y + mapMeta.height * mapMeta.resolution_m);
+        mapSprite.position.set(left, top);
+        mapSprite.width = mapMeta.width * mapMeta.resolution_m * view.scale;
+        mapSprite.height = mapMeta.height * mapMeta.resolution_m * view.scale;
+        mapSprite.alpha = isDark() ? 0.55 : 0.9;
+      }
+
+      // Grid (1 m) when zoomed in enough
+      grid.clear();
+      if (view.scale * GRID_M >= 8) {
+        const [wx0, wy1] = screenToWorld(view, 0, 0);
+        const [wx1, wy0] = screenToWorld(view, view.width, view.height);
+        for (let gx = Math.floor(wx0); gx <= wx1; gx += GRID_M) {
+          const [sx] = worldToScreen(view, gx, 0);
+          grid.moveTo(sx, 0).lineTo(sx, view.height);
+        }
+        for (let gy = Math.floor(wy0); gy <= wy1; gy += GRID_M) {
+          const [, sy] = worldToScreen(view, 0, gy);
+          grid.moveTo(0, sy).lineTo(view.width, sy);
+        }
+        grid.stroke({ width: 1, color: gridColor, alpha: 0.6 });
+      }
+      grid.circle(x0, y0, 3).fill({ color: gridColor });
+
+      // Paths
+      paths.clear();
+      if (ui.showPaths) {
+        for (const [id, p] of Object.entries(tel.paths)) {
+          const pts = p.poses ?? [];
+          if (pts.length < 2 || !tel.agvs[Number(id)]?.online) continue;
+          pts.forEach((q, i) => {
+            const [sx, sy] = worldToScreen(view, q.x ?? 0, q.y ?? 0);
+            if (i === 0) paths.moveTo(sx, sy);
+            else paths.lineTo(sx, sy);
+          });
+          paths.stroke({ width: 2, color: 0x3b82f6, alpha: 0.7 });
+        }
+      }
+
+      // LiDAR scan of the selected AGV
+      scan.clear();
+      const sel = ui.selected;
+      const sc = sel != null ? tel.scans[sel] : undefined;
+      if (ui.showScan && sc && sel != null && !isStale(tel.agvs[sel], tel.config, now)) {
+        const pose = { x: sc.pose?.x ?? 0, y: sc.pose?.y ?? 0, theta: sc.pose?.theta ?? 0 };
+        for (const [wx, wy] of scanPoints(pose, sc.angle_min, sc.angle_increment, sc.ranges_mm)) {
+          const [sx, sy] = worldToScreen(view, wx, wy);
+          scan.rect(sx - 1, sy - 1, 2, 2);
+        }
+        scan.fill({ color: 0xef4444, alpha: 0.85 });
+      }
+
+      // AGVs
+      agvLayer.clear();
+      const seen = new Set<number>();
+      for (const agv of Object.values(tel.agvs)) {
+        const st = agv.status;
+        if (!st?.pose) continue;
+        seen.add(agv.agv_id);
+        const stale = isStale(agv, tel.config, now);
+        const look = statusLook(st.state, agv.online, stale);
+        const color = TONE_CLASS[look.tone].hex;
+        const { x = 0, y = 0, theta = 0 } = st.pose;
+        const alpha = stale ? STALE_ALPHA : 0.9;
+        const [cx, cy] = worldToScreen(view, x, y);
+        const isSel = agv.agv_id === sel;
+        // Real footprint when zoomed in; a fixed-size marker when the AGV would be too small to see.
+        const footprintPx = AGV_LENGTH_M * view.scale;
+        if (footprintPx >= MIN_MARKER_PX) {
+          const corners = footprint(x, y, theta).flatMap(([wx, wy]) => worldToScreen(view, wx, wy));
+          agvLayer.poly(corners).fill({ color, alpha }).stroke({ width: isSel ? 3 : 1.5, color: isSel ? 0xffffff : 0x000000, alpha: 0.8 });
+        } else {
+          agvLayer.circle(cx, cy, MIN_MARKER_PX / 2).fill({ color, alpha }).stroke({ width: isSel ? 3 : 1.5, color: isSel ? 0xffffff : 0x000000, alpha: 0.8 });
+        }
+        // heading arrow
+        const arrowPx = Math.max(footprintPx * 0.7, MIN_MARKER_PX * 0.8);
+        const hx = cx + Math.cos(theta) * arrowPx;
+        const hy = cy - Math.sin(theta) * arrowPx;
+        agvLayer.moveTo(cx, cy).lineTo(hx, hy).stroke({ width: 2.5, color: 0xffffff, alpha });
+        let label = labels.get(agv.agv_id);
+        if (!label) {
+          label = new Text({ text: agv.name, style: { fontSize: 12, fill: 0xffffff, fontFamily: "Segoe UI", fontWeight: "600", stroke: { color: 0x000000, width: 3 } } });
+          label.anchor.set(0.5, 1.6);
+          labels.set(agv.agv_id, label);
+          labelLayer.addChild(label);
+        }
+        label.text = agv.name;
+        label.position.set(cx, cy);
+        label.alpha = stale ? 0.6 : 1;
+      }
+      for (const [id, label] of labels) {
+        if (!seen.has(id)) {
+          label.destroy();
+          labels.delete(id);
+        }
+      }
+
+      // Load the map most AGVs are on (once per map id)
+      const counts = new Map<string, number>();
+      for (const a of Object.values(tel.agvs)) {
+        const m = a.status?.map_id;
+        if (m) counts.set(m, (counts.get(m) ?? 0) + 1);
+      }
+      const wanted = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+      const token = useAuth.getState().token;
+      if (wanted && wanted !== loadingMap && token) {
+        loadingMap = wanted;
+        void loadMapTexture(wanted, token).then((res) => {
+          if (destroyed) return;
+          mapSprite?.destroy();
+          mapSprite = null;
+          mapMeta = null;
+          if (res) {
+            mapMeta = res.meta;
+            mapSprite = new Sprite(res.texture);
+            world.addChildAt(mapSprite, 0);
+            boundsRef.current = mapBounds(res.meta);
+            fitRequested.current = true;
+          }
+        });
+      }
+    };
+
+    let dragging: { x: number; y: number; moved: boolean } | null = null;
+    const onDown = (e: PointerEvent) => {
+      dragging = { x: e.clientX, y: e.clientY, moved: false };
+      (e.target as Element).setPointerCapture(e.pointerId);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!dragging) return;
+      const dx = e.clientX - dragging.x;
+      const dy = e.clientY - dragging.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) {
+        dragging.moved = true;
+        userMoved.current = true;
+      }
+      viewRef.current = panBy(viewRef.current, dx, dy);
+      dragging.x = e.clientX;
+      dragging.y = e.clientY;
+    };
+    const onUp = (e: PointerEvent) => {
+      const wasClick = dragging && !dragging.moved;
+      dragging = null;
+      if (!wasClick) return;
+      const rect = el.getBoundingClientRect();
+      const [wx, wy] = screenToWorld(viewRef.current, e.clientX - rect.left, e.clientY - rect.top);
+      const hit = Object.values(useTelemetry.getState().agvs).find((a) => {
+        const p = a.status?.pose;
+        return p && hitsAgv(wx, wy, p.x ?? 0, p.y ?? 0, p.theta ?? 0);
+      });
+      useUi.getState().select(hit ? hit.agv_id : null);
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      userMoved.current = true;
+      const rect = el.getBoundingClientRect();
+      viewRef.current = zoomAt(viewRef.current, e.clientX - rect.left, e.clientY - rect.top, e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP);
+    };
+
+    void app.init({ resizeTo: el, backgroundAlpha: 0, antialias: true, autoDensity: true, resolution: window.devicePixelRatio || 1 }).then(() => {
+      if (destroyed) {
+        app.destroy(true);
+        return;
+      }
+      initialized = true;
+      el.appendChild(app.canvas);
+      world.addChild(grid, paths, scan, agvLayer, labelLayer);
+      app.stage.addChild(world);
+      app.canvas.addEventListener("pointerdown", onDown);
+      app.canvas.addEventListener("pointermove", onMove);
+      app.canvas.addEventListener("pointerup", onUp);
+      app.canvas.addEventListener("wheel", onWheel, { passive: false });
+      app.ticker.add(() => {
+        const { width, height } = app.screen;
+        const resized = width !== viewRef.current.width || height !== viewRef.current.height;
+        viewRef.current = { ...viewRef.current, width, height };
+        // Keep the whole floor in view as the window changes size, until the user pans or zooms.
+        if (resized && !userMoved.current) fitRequested.current = true;
+        draw();
+      });
+    });
+
+    return () => {
+      destroyed = true;
+      if (initialized) app.destroy(true, { children: true });
+    };
+  }, []);
+
+  return (
+    <div className={cn("relative overflow-hidden rounded-lg border border-border bg-panel", className)}>
+      <div ref={host} className="absolute inset-0" aria-label="Live fleet map" role="img" />
+      <div className="absolute right-2 top-2 flex gap-1">
+        <Button size="sm" variant={showPaths ? "primary" : "default"} onClick={togglePaths} aria-pressed={showPaths}>
+          <Route className="h-4 w-4" aria-hidden /> Paths
+        </Button>
+        <Button size="sm" variant={showScan ? "primary" : "default"} onClick={toggleScan} aria-pressed={showScan} title="LiDAR scan of the selected AGV">
+          <Radar className="h-4 w-4" aria-hidden /> LiDAR
+        </Button>
+        <Button
+          size="sm"
+          onClick={() => {
+            userMoved.current = false;
+            fitRequested.current = true;
+          }}
+          aria-label="Fit map to view"
+        >
+          <Crosshair className="h-4 w-4" aria-hidden />
+        </Button>
+      </div>
+    </div>
+  );
+}

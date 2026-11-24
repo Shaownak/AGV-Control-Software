@@ -2,7 +2,7 @@
 .SYNOPSIS
   Lint, type-check and test the Windows-native parts of FCS (same checks as CI).
 .PARAMETER Only
-  Limit to some checks: fleet_api, fake_agv, server, interfaces, firmware. Default: all.
+  Limit to some checks: fleet_api, fake_agv, server, interfaces, firmware, ui. Default: all.
 .EXAMPLE
   .\scripts\test.ps1
   .\scripts\test.ps1 -Only fake_agv
@@ -62,6 +62,18 @@ if (Test-Wanted "firmware") {
         } finally {
             Pop-Location
         }
+    }
+}
+if (Test-Wanted "ui") {
+    Push-Location (Join-Path $root "ui")
+    try {
+        foreach ($script in @("typecheck", "lint", "test")) {
+            Write-Host "==> ui: npm run $script" -ForegroundColor Cyan
+            npm run $script --silent
+            if ($LASTEXITCODE -ne 0) { $failed.Add("ui: $script") }
+        }
+    } finally {
+        Pop-Location
     }
 }
 

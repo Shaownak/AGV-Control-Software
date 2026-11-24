@@ -29,9 +29,15 @@ if (-not (Test-Path $venvPy)) {
 & $venvPy -m pip install --quiet -e "fleet_api[dev,zenoh]" -e "sim/fake_agv[dev]" -e "server[dev]" platformio "clang-format==19.1.7"
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 
-foreach ($tool in @("g++", "node", "docker")) {
+if (Get-Command npm -ErrorAction SilentlyContinue) {
+    Write-Host "Installing UI dependencies (npm ci)"
+    npm --prefix ui ci --no-audit --no-fund
+    if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
+}
+
+foreach ($tool in @("g++", "node", "cargo", "docker")) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
-        Write-Warning "$tool not found - see docs/dev_setup_windows.md (g++: firmware native tests; node: UI; docker: robot)"
+        Write-Warning "$tool not found - see docs/dev_setup_windows.md (g++: firmware tests; node/cargo: UI + Tauri; docker: robot)"
     }
 }
 Write-Host "Setup complete. Run .\scripts\test.ps1"
