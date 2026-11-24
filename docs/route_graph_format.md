@@ -48,7 +48,8 @@ lanes:
 3. Every `station`, `charger` and `dock` is reachable from every other one (strong connectivity of the
    directed graph restricted to those nodes).
 4. Every `dock` node has a `heading` and exactly one incoming lane.
-5. Nodes lie on free space in the referenced map (occupancy < 0.25) — PC-side only, needs the map.
+5. Nodes lie on free space in the referenced map (occupancy below the map's `free_thresh`, default 0.196 as
+   written by ROS map_saver, so unknown cells do not count as free) — PC-side only, needs the map.
 6. Warnings (not errors): lanes longer than 50 m, lanes narrower than 1.0 m, intersections (nodes with
    ≥ 3 lanes) without a `lock_zone_id`.
 

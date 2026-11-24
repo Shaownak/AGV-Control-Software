@@ -107,6 +107,9 @@ limit (0.3 m/s default) and sends zero if no message arrives for 300 ms or `dead
 - `EventMsg`: `kind`, `message`, `user`, `data`.
 - `DetectionsMsg`: `camera`, `image_width`, `image_height`, `detections [{class_name, score, x, y, w, h,
   range_m}]` (pixel boxes, top-left origin).
+- `MapDoc` (`fleet_api/maps.py`, config kind `map`): ROS map_server conventions — 8-bit grayscale PNG,
+  `resolution_m`, `origin`, `occupied_thresh` 0.65, `free_thresh` 0.196, checksum over metadata + image hash.
+  `stop_mapping {map_id, name}` makes the AGV save its SLAM map under that id; the PC then `get`s it.
 - `ConfigRequest`: `op` (`get|put|list|activate`), `kind` (`map|route_graph|mission|params|detection_rules|
   roster`), `doc_id`, `version`, `force`, `body` (map or bin). `ConfigReply`: `ok`, `message`, `doc_id`,
   `version`, `checksum`, `body`, `items`.

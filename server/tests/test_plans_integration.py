@@ -1,0 +1,204 @@
+"""Map Studio v1 flow against fake AGVs over real Zenoh: SLAM -> map -> route graph -> publish -> goal."""
+
+from __future__ import annotations
+
+import io
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fake_agv import demo_site
+from fake_agv.fleet import FakeFleet, FleetRates, build_fleet
+from fastapi.testclient import TestClient
+from fleet_api.session import ZenohSettings
+from PIL import Image
+
+from fcs_server.app import create_app
+
+from .conftest import ADMIN_PASSWORD, add_user, login, make_settings
+
+PORT = 17_470
+COUNT = 2
+MAP_ID = "hall_main"
+
+
+def wait_for(pred: Callable[[], bool], timeout: float = 8.0) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if pred():
+            return True
+        time.sleep(0.1)
+    return pred()
+
+
+@pytest.fixture(scope="module")
+def env(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
+    tmp: Path = tmp_path_factory.mktemp("plans")
+    graph = demo_site.demo_graph()
+    missions = [demo_site.demo_mission(graph, i) for i in range(COUNT)]
+    agvs = build_fleet(
+        COUNT, graph, missions, demo_site.spawn_poses(graph, COUNT), time.time(), demo_site.ROOM
+    )
+    fleet = FakeFleet(
+        agvs, ZenohSettings(listen=[f"tcp/127.0.0.1:{PORT}"], multicast_scouting=False), FleetRates()
+    )
+    fleet.start()
+    app = create_app(make_settings(tmp, zenoh_connect=[f"tcp/127.0.0.1:{PORT}"]))
+    with TestClient(app) as client:
+        admin = login(client, "admin", ADMIN_PASSWORD)
+        e = {
+            "client": client,
+            "app": app,
+            "admin": admin,
+            "eng": add_user(client, admin, "erik", "engineer"),
+            "op": add_user(client, admin, "olga", "operator"),
+        }
+
+        def ready() -> bool:
+            views = client.get("/api/v1/agvs", headers=admin).json()
+            return len(views) == COUNT and all(v["online"] and v["status"]["state"] == "IDLE" for v in views)
+
+        assert wait_for(ready, 10.0)
+        yield e
+    fleet.stop()
+
+
+def status(e: dict[str, Any], agv_id: int) -> dict[str, Any]:
+    data: dict[str, Any] = e["client"].get(f"/api/v1/agvs/{agv_id}", headers=e["admin"]).json()["status"]
+    return data
+
+
+def test_1_slam_creates_map_on_pc(env: dict[str, Any]) -> None:
+    c, eng, op = env["client"], env["eng"], env["op"]
+    assert c.post("/api/v1/agvs/1/mapping/start", headers=op).status_code == 403
+    r = c.post("/api/v1/agvs/1/mapping/start", headers=eng)
+    assert r.status_code == 200 and r.json()["ok"], r.text
+    r = c.post("/api/v1/agvs/1/mapping/stop", headers=eng, json={"map_id": MAP_ID, "name": "Main hall"})
+    assert r.status_code == 200, r.text
+    meta = r.json()
+    assert meta["map_id"] == MAP_ID and meta["version"] == 1 and meta["source_agv"] == 1
+    assert meta["name"] == "Main hall"
+    img = c.get(f"/api/v1/maps/{MAP_ID}/image", headers=op)
+    with Image.open(io.BytesIO(img.content)) as decoded:
+        assert decoded.size == (meta["width"], meta["height"])
+    # Stopping again: mapping is no longer running on the AGV.
+    assert c.post("/api/v1/agvs/1/mapping/stop", headers=eng, json={"map_id": MAP_ID}).status_code == 409
+
+
+def test_2_route_graph_checked_against_map(env: dict[str, Any]) -> None:
+    c, eng, op = env["client"], env["eng"], env["op"]
+    doc = demo_site.demo_graph().model_copy(update={"map_id": MAP_ID}).to_doc()
+    v = c.post("/api/v1/route-graphs/validate", headers=op, json={"doc": doc}).json()
+    assert v["ok"], v
+    in_wall = dict(doc, nodes=[dict(doc["nodes"][0], x=0.0), *doc["nodes"][1:]])
+    v = c.post("/api/v1/route-graphs/validate", headers=op, json={"doc": in_wall}).json()
+    assert not v["ok"] and any("occupied" in err for err in v["errors"]), v
+    outside = dict(doc, nodes=[dict(doc["nodes"][0], x=80.0), *doc["nodes"][1:]])
+    v = c.post("/api/v1/route-graphs/validate", headers=op, json={"doc": outside}).json()
+    assert any("outside the map" in err for err in v["errors"])
+    assert c.put("/api/v1/route-graphs/demo_hall", headers=op, json={"doc": doc}).status_code == 403
+    for expected in (1, 2):  # v1 equals the AGVs' preloaded graph; v2 is newer
+        r = c.put("/api/v1/route-graphs/demo_hall", headers=eng, json={"doc": doc})
+        assert r.status_code == 200 and r.json()["version"] == expected
+
+
+def test_2b_goal_on_map_unknown_to_pc_warns(env: dict[str, Any]) -> None:
+    """Before anything is published, AGV 2 runs on demo_hall_map, which the PC does not have."""
+    assert status(env, 2)["map_id"] == "demo_hall_map"
+    r = env["client"].post("/api/v1/agvs/2/goal", headers=env["op"], json={"x": 15.0, "y": 4.0})
+    assert r.status_code == 200 and r.json()["reply"]["ok"], r.text
+    assert any("not on the PC" in w for w in r.json()["warnings"])
+    env["client"].post("/api/v1/agvs/2/commands", headers=env["op"], json={"command": "cancel_mission"})
+
+
+def test_3_publish_route_graph_and_rollback(env: dict[str, Any]) -> None:
+    c, eng = env["client"], env["eng"]
+    r = c.post("/api/v1/route-graphs/demo_hall/publish", headers=eng, json={"agv_ids": [1, 2]})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["version"] == 2 and all(res["ok"] for res in out["results"].values()), out
+    items = c.get("/api/v1/agvs/1/config/route_graph", headers=eng).json()
+    assert [(i["doc_id"], i["version"], i["active"]) for i in items] == [("demo_hall", 2, True)]
+    assert wait_for(lambda: status(env, 1)["route_graph_version"] == 2)
+    old = c.post(
+        "/api/v1/route-graphs/demo_hall/publish", headers=eng, json={"agv_ids": [1], "version": 1}
+    ).json()
+    assert old["results"]["1"]["ok"] is False and "older" in old["results"]["1"]["message"]
+    forced = c.post(
+        "/api/v1/route-graphs/demo_hall/publish",
+        headers=eng,
+        json={"agv_ids": [1], "version": 1, "force": True},
+    ).json()
+    assert forced["results"]["1"]["ok"] is True
+    assert (
+        c.post("/api/v1/route-graphs/demo_hall/publish", headers=eng, json={"agv_ids": [9]}).status_code
+        == 404
+    )
+
+
+def test_4_publish_map_and_activate(env: dict[str, Any]) -> None:
+    c, eng = env["client"], env["eng"]
+    r = c.post(f"/api/v1/maps/{MAP_ID}/publish", headers=eng, json={"agv_ids": [1]})
+    res = r.json()["results"]["1"]
+    assert res["ok"] and res["activated"], res
+    assert wait_for(lambda: status(env, 1)["map_id"] == MAP_ID)
+
+
+def test_5_mission_publish_and_start(env: dict[str, Any]) -> None:
+    c, eng, op = env["client"], env["eng"], env["op"]
+    mission = demo_site.demo_mission(demo_site.demo_graph(), 0).to_doc()
+    mission["mission_id"] = "studio_loop"
+    r = c.put("/api/v1/missions/studio_loop", headers=eng, json={"doc": mission})
+    assert r.status_code == 200 and r.json()["validation"]["ok"], r.text
+    out = c.post("/api/v1/missions/studio_loop/publish", headers=eng, json={"agv_ids": [1]}).json()
+    assert out["results"]["1"]["ok"], out
+    r = c.post(
+        "/api/v1/agvs/1/commands",
+        headers=op,
+        json={"command": "start_mission", "params": {"mission_id": "studio_loop"}},
+    )
+    assert r.json()["ok"] and r.json()["state"] == "RUNNING_MISSION", r.text
+    bad = dict(mission, mission_id="broken", steps=[{"type": "go_to", "target": "NOWHERE"}])
+    c.put("/api/v1/missions/broken", headers=eng, json={"doc": bad})
+    assert c.post("/api/v1/missions/broken/publish", headers=eng, json={"agv_ids": [1]}).status_code == 400
+    c.post("/api/v1/agvs/1/commands", headers=op, json={"command": "cancel_mission"})
+
+
+def test_6_navigation_goals(env: dict[str, Any]) -> None:
+    c, op = env["client"], env["op"]
+    r = c.post("/api/v1/agvs/1/goal", headers=op, json={"x": 15.0, "y": 4.0})
+    assert r.status_code == 200 and r.json()["reply"]["ok"] and r.json()["warnings"] == [], r.text
+    assert c.post("/api/v1/agvs/1/goal", headers=op, json={"x": 0.0, "y": 10.0}).status_code == 400  # wall
+    assert (
+        c.post("/api/v1/agvs/1/goal", headers=op, json={"x": 60.0, "y": 60.0}).status_code == 400
+    )  # outside
+    assert c.post("/api/v1/agvs/1/goal", headers=op, json={"x": 1.0}).status_code == 422
+    assert (
+        c.post("/api/v1/agvs/1/goal", headers=op, json={"node_id": "C1", "x": 1.0, "y": 1.0}).status_code
+        == 422
+    )
+    r = c.post("/api/v1/agvs/1/goal", headers=op, json={"node_id": "C1"})
+    assert r.json()["reply"]["ok"]
+    # AGV 2 got the route graph that references hall_main, so its goals are checked too.
+    assert status(env, 2)["map_id"] == MAP_ID
+    assert c.post("/api/v1/agvs/2/goal", headers=op, json={"x": 0.0, "y": 10.0}).status_code == 400
+
+
+def test_7_publications_and_audit(env: dict[str, Any]) -> None:
+    c, admin = env["client"], env["admin"]
+    env["app"].state.fcs.store.flush()
+    actions = {a["action"] for a in c.get("/api/v1/audit", headers=admin, params={"limit": 500}).json()}
+    assert {
+        "save_map",
+        "save_route_graph",
+        "publish_route_graph",
+        "publish_map",
+        "save_mission",
+        "publish_mission",
+        "goto_pose",
+        "goto_node",
+        "start_mapping",
+        "stop_mapping",
+    } <= actions

@@ -31,9 +31,17 @@ Every command and state change is written to the **audit log** with user, role, 
 | `POST /agvs/{id}/commands` `{command, params}` | forwards a fleet API command (§3 of fleet_api.md), returns `CommandReply` |
 | `POST /fleet/stop-all` | soft E-stop for every AGV (fleet broadcast + per-AGV command) |
 | `POST /agvs/{id}/control` · `DELETE /agvs/{id}/control` | acquire / release the manual-control lock → `session_id` |
-| `GET/POST /maps` · `GET/DELETE /maps/{map_id}` · `POST /maps/{map_id}/publish` `{agv_ids}` | maps |
-| `GET/POST /route-graphs` · `GET/PUT /route-graphs/{id}` · `POST /route-graphs/{id}/validate` · `POST /route-graphs/{id}/publish` | route graphs |
-| `GET/POST /missions` · `GET/PUT/DELETE /missions/{id}` · `POST /missions/{id}/validate` · `POST /missions/{id}/publish` | mission programs |
+| `GET /maps` · `GET /maps/{id}[?version]` · `GET /maps/{id}/versions` · `GET /maps/{id}/image` (PNG) · `POST /maps/import` (base64 image + resolution/origin) · `DELETE /maps/{id}` · `POST /maps/{id}/publish` `{agv_ids, version?, force?, activate=true}` | maps (P1.7) |
+| `POST /agvs/{id}/mapping/start` · `POST /agvs/{id}/mapping/stop` `{map_id, name}` | SLAM on an AGV; stop downloads the saved map and stores it as a new PC version |
+| `GET /route-graphs` · `GET /route-graphs/{id}[?version]` · `GET /route-graphs/{id}/versions` · `POST /route-graphs/validate` `{doc}` · `PUT /route-graphs/{id}` `{doc, base_version?}` · `DELETE /route-graphs/{id}` · `POST /route-graphs/{id}/publish` | route graphs (validated incl. free-space check against the referenced map) |
+| same under `/missions` | mission programs (validated against their route graph) |
+| `GET /agvs/{id}/config/{kind}` | what is stored on the AGV (`map`, `route_graph`, `mission`, …) |
+| `POST /agvs/{id}/goal` `{node_id}` or `{x, y, theta}` | navigation goal; poses must be free in the AGV's active map if the PC has it (else a warning) |
+
+Versioning: the PC assigns versions (latest + 1) and checksums on every save; `base_version` gives
+optimistic locking (409 if someone saved meanwhile). Drafts may be saved invalid (the reply carries the
+validation); publishing re-validates and refuses invalid documents. Publishing returns one result per AGV
+(the AGV refuses older versions unless `force`), and every publication is logged and audited.
 | `GET /alarms?active=true&agv_id=` · `POST /alarms/{alarm_id}/ack` | alarms |
 | `GET /params/{agv_id}` · `PUT /params/{agv_id}` · `GET /params/{agv_id}/history` · `POST /params/{agv_id}/rollback/{version}` | versioned parameters |
 | `GET /logs/{agv_id}?since=&until=&level=` · `POST /logs/{agv_id}/export` | logs |

@@ -10,7 +10,7 @@ requires-python = ">=3.11"
 dependencies = ["fleet_api[zenoh]"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10"]
+dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10", "pillow>=10"]
 
 [project.scripts]
 fake-agv = "fake_agv.__main__:main"

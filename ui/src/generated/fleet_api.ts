@@ -219,6 +219,22 @@ export interface LogRecord {
   message: string;
 }
 
+export interface MapDoc {
+  format?: "fcs.map";
+  format_version?: 1;
+  map_id: string;
+  version: number;
+  name?: string;
+  resolution_m: number;
+  origin?: Pose2D;
+  width: number;
+  height: number;
+  occupied_thresh?: number;
+  free_thresh?: number;
+  image_png: Uint8Array;
+  checksum?: string;
+}
+
 export interface MissionProgram {
   format?: "fcs.mission";
   format_version?: 1;

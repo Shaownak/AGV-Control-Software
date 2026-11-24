@@ -9,6 +9,7 @@ from fleet_api.limits import SafetyLimits
 from .config import Settings
 from .control import ControlLocks
 from .db import Database
+from .documents import DocStore, MapStore
 from .fleet import FleetLink
 from .registry import Registry
 from .security import TokenService
@@ -27,3 +28,5 @@ class AppState:
     tokens: TokenService
     control: ControlLocks
     limits: SafetyLimits
+    maps: MapStore
+    docs: DocStore

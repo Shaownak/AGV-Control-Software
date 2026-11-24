@@ -11,10 +11,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fleet_api.limits import SafetyLimits
 from sqlalchemy import select
 
-from .api import agvs, records, users, ws
+from .api import agvs, plans, records, users, ws
 from .config import Settings
 from .control import ControlLocks
 from .db import AgvRecord, Database
+from .documents import DocStore, MapStore
 from .fleet import FleetLink
 from .registry import Registry
 from .security import TokenService
@@ -37,6 +38,7 @@ def build_state(settings: Settings) -> AppState:
     hub = TelemetryHub(registry, store, settings.telemetry_hz, settings.ws_event_queue)
     fleet = FleetLink(settings, registry, store, hub.post)
     tokens = TokenService(settings.resolved_jwt_secret(), settings.jwt_expiry_s)
+    maps = MapStore(db)
     return AppState(
         settings=settings,
         db=db,
@@ -47,6 +49,8 @@ def build_state(settings: Settings) -> AppState:
         tokens=tokens,
         control=ControlLocks(),
         limits=SafetyLimits(),
+        maps=maps,
+        docs=DocStore(db, maps),
     )
 
 
@@ -104,7 +108,7 @@ def create_app(settings: Settings, connect_fleet: bool = True) -> FastAPI:
             "ws_clients": state.hub.client_count,
         }
 
-    for module in (users, agvs, records):
+    for module in (users, agvs, records, plans):
         app.include_router(module.router, prefix=API_PREFIX)
     app.include_router(ws.router)
     return app

@@ -30,6 +30,7 @@ defaults: [config/fcs_server.example.toml](config/fcs_server.example.toml). Impo
 | Auth / users | `POST /auth/login`, `GET /auth/me`, `POST /auth/password`, `GET/POST/PATCH/DELETE /users` (admin) |
 | Fleet | `GET /agvs`, `GET/PATCH/DELETE /agvs/{id}`, `POST /agvs/{id}/commands`, `POST/DELETE /agvs/{id}/control`, `POST /fleet/stop-all` |
 | Records | `GET /alarms`, `POST /alarms/{id}/ack`, `GET /audit`, `GET /events` |
+| Map Studio (P1.7) | maps (list, versions, PNG image, import, publish), SLAM start/stop on an AGV, route graphs and missions (validate, versioned save with optimistic locking, publish, rollback with `force`), `GET /agvs/{id}/config/{kind}`, `POST /agvs/{id}/goal` |
 | WebSocket | `/ws/telemetry?token=` (snapshot, 10 Hz coalesced status, alarms, events, online/offline, subscribable scan/path/health/sonar/detections), `/ws/teleop/{id}?token=&session=` |
 
 Safety-related behaviour: role checks per command (`fleet_api.models.COMMAND_MIN_ROLE`; release E-stop needs
@@ -38,14 +39,14 @@ engineer) — the AGV re-checks; every command, denied attempt, login and AGV st
 control-lock holder; STOP ALL broadcasts and confirms per AGV; an AGV is OFFLINE when its liveliness token
 disappears or no status arrives for `offline_timeout_s`.
 
-Not yet: maps, route graphs, missions, parameters, logs, video endpoints (P1.7, P2–P3); Windows service
-packaging (P4.3).
+Not yet: parameters, logs, video endpoints (P2–P3); Windows service packaging (P4.3).
 
 ## Layout
 
 `config.py` settings · `db.py` schema + `migrations/` (Alembic, run automatically at start) · `security.py`
 argon2 + JWT · `registry.py` live AGV state · `fleet.py` Zenoh link · `telemetry.py` WS fan-out ·
-`store.py` DB writer + audit · `control.py` control locks · `api/` routes · `app.py` factory.
+`store.py` DB writer + audit · `control.py` control locks · `documents.py` maps / route graphs / missions,
+validation, publishing · `api/` routes · `app.py` factory.
 
 ## Test
 

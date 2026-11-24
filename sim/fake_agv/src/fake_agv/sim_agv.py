@@ -8,6 +8,7 @@ engineer/admin, no auto-resume, manual dead-man, control lock, clamped limits.
 from __future__ import annotations
 
 import math
+import re
 from collections import deque
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -15,6 +16,7 @@ from typing import Any
 
 from fleet_api.formats import MissionProgram, NodeType, RouteGraph, StepType, ValidationResult
 from fleet_api.limits import SafetyLimits, clamp_velocity
+from fleet_api.maps import MapDoc
 from fleet_api.models import (
     COMMAND_MIN_ROLE,
     AgvInfo,
@@ -52,10 +54,20 @@ from fleet_api.models import (
 )
 
 from .kinematics import integrate_pose, limit_accel, swerve_ik, wrap_angle
+from .mapping import generate_map
 from .planner import PathPoint, nearest_node, shortest_path
 from .sensors import Room, cast, to_mm
 
 SW_VERSION = "fake_agv 0.1.0"
+_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{1,32}$")
+
+
+def _document_identity(doc: RouteGraph | MissionProgram | MapDoc) -> tuple[str, int, str]:
+    if isinstance(doc, RouteGraph):
+        return doc.graph_id, doc.version, doc.checksum
+    if isinstance(doc, MapDoc):
+        return doc.map_id, doc.version, doc.checksum
+    return doc.mission_id, doc.version, doc.checksum
 
 
 class FaultKind(StrEnum):
@@ -213,6 +225,7 @@ class SimAgv:
         self.run: _MissionRun | None = None
         self.goto: _Plan | None = None
         self.mapping = False
+        self.active_map_id = ""
         self.current_node = ""
         self.current_lane = ""
         self.steering = (0.0, 0.0)
@@ -490,11 +503,35 @@ class SimAgv:
             self._drop_control("released")
             return True, "control released", {}
         if c is CommandName.START_MAPPING:
+            if self.mapping:
+                return False, "mapping already running", {}
+            if self.state not in (AgvState.IDLE, AgvState.MANUAL, AgvState.PAUSED):
+                return False, f"cannot start mapping in {self.state.value}", {}
             self.mapping = True
             return True, "mapping started (simulated)", {}
         if c is CommandName.STOP_MAPPING:
+            if not self.mapping:
+                return False, "mapping is not running", {}
+            map_id = str(p.get("map_id", ""))
+            if not _ID_RE.match(map_id):
+                return False, "stop_mapping needs a valid map_id (letters, digits, _ or -)", {}
             self.mapping = False
-            return True, "mapping stopped (simulated)", {}
+            version = self.versions.get((ConfigKind.MAP, map_id), 0) + 1
+            doc = generate_map(self.room, map_id, version, name=str(p.get("name", "")))
+            self.configs[ConfigKind.MAP][map_id] = doc.to_wire()
+            self.versions[(ConfigKind.MAP, map_id)] = version
+            self._event("mapping", f"map {map_id} v{version} saved ({doc.width}x{doc.height} px)", req.user)
+            return (
+                True,
+                "map saved",
+                {
+                    "map_id": map_id,
+                    "version": version,
+                    "width": doc.width,
+                    "height": doc.height,
+                    "checksum": doc.checksum,
+                },
+            )
         if c is CommandName.HOME_STEERING:
             if self.state not in (AgvState.IDLE, AgvState.FAULT):
                 return False, f"cannot home in {self.state.value}", {}
@@ -603,55 +640,77 @@ class SimAgv:
                 body=store[req.doc_id],
             )
         if req.op is ConfigOp.ACTIVATE:
-            if req.kind is ConfigKind.ROUTE_GRAPH and req.doc_id in store:
-                body = store[req.doc_id]
-                assert isinstance(body, dict)
+            if req.doc_id not in store:
+                return reply(False, f"no {req.kind.value} {req.doc_id!r} stored")
+            body = store[req.doc_id]
+            assert isinstance(body, dict)
+            if req.kind is ConfigKind.ROUTE_GRAPH:
                 self.graph = RouteGraph.model_validate(body)
                 return reply(True, "activated", doc_id=req.doc_id, version=self.graph.version)
-            return reply(False, "activate only supports stored route graphs")
+            if req.kind is ConfigKind.MAP:
+                self.active_map_id = req.doc_id
+                self._event("config", f"map {req.doc_id} activated", req.user)
+                return reply(
+                    True, "activated", doc_id=req.doc_id, version=self.versions.get((req.kind, req.doc_id), 0)
+                )
+            return reply(False, "activate supports route graphs and maps")
         # PUT
         if not Role(req.role).allows(Role.ENGINEER):
             return reply(False, "publishing configuration needs role engineer")
         if req.body is None:
             return reply(False, "empty body")
         doc_id, version, checksum = req.doc_id, req.version, ""
-        if req.kind in (ConfigKind.ROUTE_GRAPH, ConfigKind.MISSION):
+        parsed: RouteGraph | MissionProgram | MapDoc | None = None
+        if req.kind in (ConfigKind.ROUTE_GRAPH, ConfigKind.MISSION, ConfigKind.MAP):
             if not isinstance(req.body, dict):
                 return reply(False, "body must be a document map")
-            ok, msg, doc_id, version, checksum = self._load_document(req.kind, req.body)
-            if not ok:
+            ok, msg, parsed = self._parse_document(req.kind, req.body)
+            if not ok or parsed is None:
                 return reply(False, msg)
+            doc_id, version, checksum = _document_identity(parsed)
+        # Version check before anything is activated (route_graph_format §4).
         current = self.versions.get((req.kind, doc_id))
         if current is not None and version < current and not req.force:
             return reply(False, f"version {version} is older than stored {current}; use force to roll back")
+        if isinstance(parsed, RouteGraph) and self.run is None and self.goto is None:
+            self.graph = parsed  # activate now; while driving it would be staged
+        elif isinstance(parsed, MissionProgram):
+            self.missions[parsed.mission_id] = parsed
         store[doc_id] = req.body
         self.versions[(req.kind, doc_id)] = version
         self._event("config", f"{req.kind.value} {doc_id} v{version} stored", req.user)
         return reply(True, "stored", doc_id=doc_id, version=version, checksum=checksum)
 
     def _is_active(self, kind: ConfigKind, doc_id: str) -> bool:
+        if kind is ConfigKind.MAP:
+            return self.active_map_id == doc_id
         return kind is ConfigKind.ROUTE_GRAPH and self.graph is not None and self.graph.graph_id == doc_id
 
-    def _load_document(self, kind: ConfigKind, body: dict[str, Any]) -> tuple[bool, str, str, int, str]:
+    def _parse_document(
+        self, kind: ConfigKind, body: dict[str, Any]
+    ) -> tuple[bool, str, RouteGraph | MissionProgram | MapDoc | None]:
+        """Validate a document without changing any state."""
         if kind is ConfigKind.ROUTE_GRAPH:
             graph = RouteGraph.model_validate(body)
             if not graph.checksum_ok():
-                return False, "ROUTE-CHECKSUM: checksum mismatch", "", 0, ""
+                return False, "ROUTE-CHECKSUM: checksum mismatch", None
             res = graph.validate_graph()
             if not res.ok:
-                return False, "; ".join(res.errors), "", 0, ""
-            if self.run is None and self.goto is None:
-                self.graph = graph  # activate now; while driving it would be staged (route_graph_format §4)
-            return True, "", graph.graph_id, graph.version, graph.checksum
+                return False, "; ".join(res.errors), None
+            return True, "", graph
+        if kind is ConfigKind.MAP:
+            m = MapDoc.model_validate(body)
+            if not m.checksum_ok():
+                return False, "MAP-CHECKSUM: checksum mismatch", None
+            return True, "", m
         program = MissionProgram.model_validate(body)
         if not program.checksum_ok():
-            return False, "MISSION-CHECKSUM: checksum mismatch", "", 0, ""
+            return False, "MISSION-CHECKSUM: checksum mismatch", None
         if self.graph is not None:
             mres: ValidationResult = program.validate_against(self.graph)
             if not mres.ok:
-                return False, "; ".join(mres.errors), "", 0, ""
-        self.missions[program.mission_id] = program
-        return True, "", program.mission_id, program.version, program.checksum
+                return False, "; ".join(mres.errors), None
+        return True, "", program
 
     def load_local(self, graph: RouteGraph | None, missions: list[MissionProgram]) -> None:
         """Pre-load configuration as if it had been stored on the AGV earlier."""
@@ -948,7 +1007,7 @@ class SimAgv:
             motion_enabled=self.motion_enabled,
             estop_latched=self.estop_latched,
             speed_limit_m_s=self.speed_limit,
-            map_id=self.graph.map_id if self.graph else "",
+            map_id=self.active_map_id or (self.graph.map_id if self.graph else ""),
             route_graph_version=self.graph.version if self.graph else 0,
             mission=mission,
             current_node=self.current_node,

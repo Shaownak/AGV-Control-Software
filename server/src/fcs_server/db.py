@@ -8,7 +8,19 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String, Text, create_engine, event
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Float,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+    create_engine,
+    event,
+)
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -80,6 +92,62 @@ class EventRecord(Base):
     message: Mapped[str] = mapped_column(Text, default="")
     user: Mapped[str] = mapped_column(String(64), default="")
     data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+
+class MapVersion(Base):
+    """One version of an occupancy-grid map (fleet_api.maps.MapDoc). The PNG lives in the database."""
+
+    __tablename__ = "map_versions"
+    __table_args__ = (UniqueConstraint("map_id", "version", name="uq_map_versions_map_id_version"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    map_id: Mapped[str] = mapped_column(String(32), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(128), default="")
+    resolution_m: Mapped[float] = mapped_column(Float)
+    origin_x: Mapped[float] = mapped_column(Float)
+    origin_y: Mapped[float] = mapped_column(Float)
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    occupied_thresh: Mapped[float] = mapped_column(Float)
+    free_thresh: Mapped[float] = mapped_column(Float)
+    image_png: Mapped[bytes] = mapped_column(LargeBinary)
+    checksum: Mapped[str] = mapped_column(String(64))
+    source_agv: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+
+
+class DocVersion(Base):
+    """One version of a route graph or mission program (JSON document incl. checksum)."""
+
+    __tablename__ = "doc_versions"
+    __table_args__ = (
+        UniqueConstraint("kind", "doc_id", "version", name="uq_doc_versions_kind_doc_id_version"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), index=True)  # "route_graph" | "mission"
+    doc_id: Mapped[str] = mapped_column(String(32), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    ref_id: Mapped[str] = mapped_column(String(32), default="")  # graph -> map_id, mission -> route_graph_id
+    doc: Mapped[dict[str, Any]] = mapped_column(JSON)
+    checksum: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+
+
+class Publication(Base):
+    """What was sent to which AGV, and the AGV's answer."""
+
+    __tablename__ = "publications"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[float] = mapped_column(Float, index=True, default=time.time)
+    user: Mapped[str] = mapped_column(String(64))
+    agv_id: Mapped[int] = mapped_column(Integer, index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    doc_id: Mapped[str] = mapped_column(String(32))
+    version: Mapped[int] = mapped_column(Integer)
+    ok: Mapped[bool] = mapped_column(Boolean)
+    message: Mapped[str] = mapped_column(Text, default="")
 
 
 def make_engine(url: str) -> Engine:

@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from . import formats, models
+from . import formats, maps, models
 from .version import SCHEMA_VERSION
 
 ROOT_MODELS: list[type[BaseModel]] = [
@@ -38,6 +38,7 @@ ROOT_MODELS: list[type[BaseModel]] = [
     models.VideoReply,
     formats.RouteGraph,
     formats.MissionProgram,
+    maps.MapDoc,
 ]
 
 DEFAULT_OUT = Path(__file__).resolve().parents[3] / "ui" / "src" / "generated" / "fleet_api.ts"
