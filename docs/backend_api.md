@@ -1,0 +1,67 @@
+# Backend API (v1) — UI ↔ `fcs_server`
+
+FastAPI on `127.0.0.1:8470` by default (`FCS_BIND`, LAN access toggle in Settings switches to `0.0.0.0`).
+OpenAPI at `/api/v1/openapi.json`; the UI's TypeScript types are generated from it.
+
+## 1. Auth and roles
+
+- `POST /api/v1/auth/login` `{username, password}` → `{access_token, token_type: "bearer", expires_in, user}`.
+  JWT (HS256, secret in the uncommitted server config), 12 h expiry. Passwords hashed with argon2/bcrypt.
+- `GET /api/v1/auth/me` → current user.
+- Roles (cumulative): **operator** < **engineer** < **admin**.
+
+| Action | operator | engineer | admin |
+|---|:-:|:-:|:-:|
+| View everything, acknowledge alarms | ✔ | ✔ | ✔ |
+| Pause / resume / soft E-stop / STOP ALL / speed limit / goto / missions start-stop | ✔ | ✔ | ✔ |
+| Manual drive (control lock) | ✔ | ✔ | ✔ |
+| **Release E-stop**, clear faults, mapping, edit maps/routes/missions, publish config, tuning, calibration, self-test | | ✔ | ✔ |
+| Users, AGV registration, network/LAN settings, backups, reboot Pi | | | ✔ |
+
+Every command and state change is written to the **audit log** with user, role, time, AGV and result
+(safety rule 8).
+
+## 2. REST endpoints (`/api/v1`)
+
+| Method & path | Purpose |
+|---|---|
+| `GET /health` | backend liveness (no auth) |
+| `GET /agvs` · `GET /agvs/{id}` | registry: info + latest status + online/stale flags |
+| `PATCH /agvs/{id}` · `DELETE /agvs/{id}` | rename / deregister (admin) |
+| `POST /agvs/{id}/commands` `{command, params}` | forwards a fleet API command (§3 of fleet_api.md), returns `CommandReply` |
+| `POST /fleet/stop-all` | soft E-stop for every AGV (fleet broadcast + per-AGV command) |
+| `POST /agvs/{id}/control` · `DELETE /agvs/{id}/control` | acquire / release the manual-control lock → `session_id` |
+| `GET/POST /maps` · `GET/DELETE /maps/{map_id}` · `POST /maps/{map_id}/publish` `{agv_ids}` | maps |
+| `GET/POST /route-graphs` · `GET/PUT /route-graphs/{id}` · `POST /route-graphs/{id}/validate` · `POST /route-graphs/{id}/publish` | route graphs |
+| `GET/POST /missions` · `GET/PUT/DELETE /missions/{id}` · `POST /missions/{id}/validate` · `POST /missions/{id}/publish` | mission programs |
+| `GET /alarms?active=true&agv_id=` · `POST /alarms/{alarm_id}/ack` | alarms |
+| `GET /params/{agv_id}` · `PUT /params/{agv_id}` · `GET /params/{agv_id}/history` · `POST /params/{agv_id}/rollback/{version}` | versioned parameters |
+| `GET /logs/{agv_id}?since=&until=&level=` · `POST /logs/{agv_id}/export` | logs |
+| `POST /video/{agv_id}/{camera}` `{action}` | start / keepalive / stop → `{whep_url}` |
+| `GET/POST/PATCH/DELETE /users[/{id}]` | users (admin) |
+| `GET /audit?since=&user=&agv_id=` | audit log |
+| `GET/PUT /settings` | site settings |
+
+Errors: `{"detail": "...", "code": "..."}` with 400 (validation), 401, 403 (role), 404, 409 (control lock
+held by someone else, version conflict), 504 (AGV did not answer).
+
+## 3. WebSocket `/ws/telemetry?token=<jwt>`
+
+Server → client (JSON):
+
+| `type` | Payload | When |
+|---|---|---|
+| `snapshot` | `{agvs: [AgvView]}` | on connect |
+| `status` | `{agv_id, status, stale: bool}` | 10 Hz per AGV (latest-value, coalesced) |
+| `online` / `offline` | `{agv_id}` | liveliness changes |
+| `alarm` | `AlarmView` | raise / clear / ack |
+| `event` | `EventView` | state changes, command results |
+| `path` · `scan` · `detections` | `{agv_id, ...}` | only for subscribed AGVs |
+
+Client → server: `{"type": "subscribe", "streams": ["scan:3", "path:*", "detections:3"]}`,
+`{"type": "unsubscribe", ...}`. Slow clients get coalesced latest values, never an unbounded queue.
+
+## 4. WebSocket `/ws/teleop/{agv_id}?token=<jwt>&session=<session_id>`
+
+Client sends `{vx, vy, wz, deadman, seq}` at 20 Hz; the backend forwards `TeleopMsg` on Zenoh. If the
+socket stalls, the AGV's 300 ms dead-man stops the robot (the backend does not have to).
