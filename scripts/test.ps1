@@ -2,7 +2,7 @@
 .SYNOPSIS
   Lint, type-check and test the Windows-native parts of FCS (same checks as CI).
 .PARAMETER Only
-  Limit to some checks: fleet_api, fake_agv, interfaces. Default: all.
+  Limit to some checks: fleet_api, fake_agv, server, interfaces. Default: all.
 .EXAMPLE
   .\scripts\test.ps1
   .\scripts\test.ps1 -Only fake_agv
@@ -31,7 +31,7 @@ function Invoke-Step([string]$Name, [string]$Dir, [string[]]$PyArgs) {
 
 function Test-Wanted([string]$Name) { return ($Only.Count -eq 0) -or ($Only -contains $Name) }
 
-foreach ($pkg in @(@{ Name = "fleet_api"; Dir = "fleet_api" }, @{ Name = "fake_agv"; Dir = "sim/fake_agv" })) {
+foreach ($pkg in @(@{ Name = "fleet_api"; Dir = "fleet_api" }, @{ Name = "fake_agv"; Dir = "sim/fake_agv" }, @{ Name = "server"; Dir = "server" })) {
     if (-not (Test-Wanted $pkg.Name)) { continue }
     Invoke-Step "$($pkg.Name): ruff" $pkg.Dir @("-m", "ruff", "check", ".")
     Invoke-Step "$($pkg.Name): ruff format" $pkg.Dir @("-m", "ruff", "format", "--check", ".")

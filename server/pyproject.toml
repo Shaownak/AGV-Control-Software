@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fcs_server"
+version = "0.1.0"
+description = "FCS PC backend: fleet registry, REST /api/v1, WebSocket telemetry, auth, audit (zenoh-python, no ROS)"
+requires-python = ">=3.11"
+dependencies = [
+    "fleet_api[zenoh]",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "sqlalchemy>=2.0",
+    "alembic>=1.13",
+    "pyjwt>=2.8",
+    "argon2-cffi>=23",
+]
+
+[project.optional-dependencies]
+# Integration tests also need fake_agv (installed from sim/fake_agv by scripts/setup.ps1).
+dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10", "httpx>=0.27"]
+
+[project.scripts]
+fcs-server = "fcs_server.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["fcs_server*"]
+
+[tool.setuptools.package-data]
+fcs_server = ["py.typed", "migrations/*.py", "migrations/versions/*.py", "migrations/script.py.mako"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Starlette's TestClient asks for the `httpx2` fork; httpx still works. Revisit when httpx2 is established.
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]
+# FastAPI dependency injection uses calls in argument defaults by design.
+"src/fcs_server/api/*" = ["B008"]
+
+[tool.mypy]
+strict = true
+packages = ["fcs_server"]
+plugins = ["pydantic.mypy"]
+mypy_path = "src,../fleet_api/src"
+exclude = ["src/fcs_server/migrations/versions/"]
+
+[[tool.mypy.overrides]]
+module = ["msgpack", "zenoh"]
+ignore_missing_imports = true

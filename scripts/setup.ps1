@@ -26,7 +26,7 @@ if (-not (Test-Path $venvPy)) {
 }
 
 & $venvPy -m pip install --upgrade pip --quiet
-& $venvPy -m pip install --quiet -e "fleet_api[dev,zenoh]" -e "sim/fake_agv[dev]"
+& $venvPy -m pip install --quiet -e "fleet_api[dev,zenoh]" -e "sim/fake_agv[dev]" -e "server[dev]"
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 
 foreach ($tool in @("node", "docker")) {

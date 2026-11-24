@@ -33,11 +33,12 @@ deploy/             Windows .msi + service, Linux .deb, Pi setup scripts
 ## Build / run / test
 Use PowerShell or cross-platform Python/npm scripts for Windows-native parts (no bash-only).
 One venv at the repo root: `python -m venv .venv`, then
-`.\.venv\Scripts\python.exe -m pip install -e "fleet_api[dev,zenoh]" -e "sim/fake_agv[dev]"`.
+`.\scripts\setup.ps1` (editable installs of fleet_api, fake_agv, server).
 In each Python package: `python -m pytest`, `python -m ruff check .`, `python -m mypy` (strict).
 - fleet_api: after changing models run `python -m fleet_api.tsgen` (test fails if TS types are stale)
 - fake_agv:  `.\.venv\Scripts\python.exe -m fake_agv --count 5 --auto-start` (Zenoh on tcp/127.0.0.1:7447)
-- backend:   (P1.5)
+- backend:   `.\scripts\backend.ps1` (http://127.0.0.1:8470, docs /api/v1/docs; admin password in
+  server/data/initial_admin_password.txt on first start). Config: server/config/fcs_server.example.toml
 - ui:        (P1.6)
 - firmware:  `cd firmware/agv_mega; pio test -e native`  (P1.1)
 - robot:     `.\scripts\robot.ps1 test` (Docker dev container: colcon build + test); quick check without

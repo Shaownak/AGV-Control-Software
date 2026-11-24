@@ -1,9 +1,55 @@
 # server — FCS PC backend (`fcs_server`)
 
-**Purpose:** fleet registry, maps, route graphs, missions, alarms, parameters, users/roles (JWT), audit log,
-video signalling, log storage. Talks to AGVs **only** through the fleet API over Zenoh (`fleet_api`,
-zenoh-python) — no ROS. Exposes REST under `/api/v1` and WebSocket `/ws/telemetry` (10 Hz fan-out) to the UI.
+**Purpose:** fleet registry, REST commands, WebSocket telemetry, users/roles (JWT), audit log, alarms and
+events in SQLite. Talks to the AGVs **only** through the fleet API over Zenoh (`fleet_api`, zenoh-python),
+no ROS. Runs natively on Windows (Windows service via PyInstaller comes in P4.3; systemd on Linux).
+Spec: `docs/backend_api.md`.
 
-**Runs:** natively on Windows (Windows service via PyInstaller in production; systemd on Linux).
+## Run (PowerShell, repo root)
 
-**Run / test:** set up in P1.5. Spec: `docs/backend_api.md`.
+```powershell
+.\scripts\setup.ps1          # once
+.\scripts\sim.ps1            # terminal 1: 5 simulated AGVs
+.\scripts\backend.ps1        # terminal 2: http://127.0.0.1:8470, docs at /api/v1/docs
+```
+
+First start creates `server/data/fcs.db`, a JWT secret, and the `admin` user; the generated password is in
+`server/data/initial_admin_password.txt` (change it, then delete the file). `--no-fleet` starts without
+Zenoh (UI work without AGVs).
+
+## Configuration
+
+Defaults < `server/fcs_server.toml` (or `$FCS_CONFIG`) < environment `FCS_<KEY>`. All keys, units and
+defaults: [config/fcs_server.example.toml](config/fcs_server.example.toml). Important ones: `bind_host`
+(LAN access), `zenoh_connect` / `zenoh_listen`, `offline_timeout_s`, `telemetry_hz`.
+
+## What is implemented (P1.5)
+
+| Area | Endpoints |
+|---|---|
+| Auth / users | `POST /auth/login`, `GET /auth/me`, `POST /auth/password`, `GET/POST/PATCH/DELETE /users` (admin) |
+| Fleet | `GET /agvs`, `GET/PATCH/DELETE /agvs/{id}`, `POST /agvs/{id}/commands`, `POST/DELETE /agvs/{id}/control`, `POST /fleet/stop-all` |
+| Records | `GET /alarms`, `POST /alarms/{id}/ack`, `GET /audit`, `GET /events` |
+| WebSocket | `/ws/telemetry?token=` (snapshot, 10 Hz coalesced status, alarms, events, online/offline, subscribable scan/path/health/sonar/detections), `/ws/teleop/{id}?token=&session=` |
+
+Safety-related behaviour: role checks per command (`fleet_api.models.COMMAND_MIN_ROLE`; release E-stop needs
+engineer) — the AGV re-checks; every command, denied attempt, login and AGV state change is audited
+(rule 8); teleop is clamped to the manual limit here as well as on the AGV and only accepted from the
+control-lock holder; STOP ALL broadcasts and confirms per AGV; an AGV is OFFLINE when its liveliness token
+disappears or no status arrives for `offline_timeout_s`.
+
+Not yet: maps, route graphs, missions, parameters, logs, video endpoints (P1.7, P2–P3); Windows service
+packaging (P4.3).
+
+## Layout
+
+`config.py` settings · `db.py` schema + `migrations/` (Alembic, run automatically at start) · `security.py`
+argon2 + JWT · `registry.py` live AGV state · `fleet.py` Zenoh link · `telemetry.py` WS fan-out ·
+`store.py` DB writer + audit · `control.py` control locks · `api/` routes · `app.py` factory.
+
+## Test
+
+```powershell
+cd server; ..\.venv\Scripts\python.exe -m pytest; ..\.venv\Scripts\python.exe -m ruff check .; ..\.venv\Scripts\python.exe -m mypy
+```
+`tests/test_integration.py` runs 3 fake AGVs in-process over real Zenoh (needs `fake_agv` installed).

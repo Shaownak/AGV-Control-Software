@@ -1,0 +1,33 @@
+# FCS backend configuration. Copy to fcs_server.toml (not committed) or point FCS_CONFIG at your file.
+# Every key can also be set with an environment variable FCS_<KEY>, e.g. FCS_BIND_PORT=8470.
+# Lists from the environment are comma-separated.
+
+# --- HTTP
+bind_host = "127.0.0.1"        # "0.0.0.0" = let other LAN devices open the UI in a browser
+bind_port = 8470
+cors_origins = ["http://localhost:1420", "http://127.0.0.1:1420", "tauri://localhost"]
+
+# --- Storage (production on Windows: C:/ProgramData/FCS)
+data_dir = "data"
+database_file = "fcs.db"
+
+# --- Auth. Leave secrets empty: they are generated on first start and kept in data_dir.
+jwt_secret = ""                 # >= 32 bytes if set
+jwt_expiry_s = 43200            # 12 h
+initial_admin_user = "admin"
+initial_admin_password = ""     # empty = random, written to data_dir/initial_admin_password.txt
+
+# --- Fleet API (Zenoh, no ROS)
+zenoh_mode = "peer"             # peer (default, no router) or client
+zenoh_connect = ["tcp/127.0.0.1:7447"]   # fake_agv default; on site: AGV endpoints or leave empty + scouting
+zenoh_listen = []               # e.g. ["tcp/0.0.0.0:7447"] so AGVs can connect to the PC
+zenoh_multicast_scouting = false
+command_timeout_s = 2.0
+config_timeout_s = 30.0
+
+# --- Telemetry and liveness
+telemetry_hz = 10.0             # WebSocket fan-out rate
+stale_after_s = 1.0             # status older than this is shown as stale
+offline_timeout_s = 3.0         # no status for this long (or liveliness lost) = OFFLINE
+ws_event_queue = 1000           # per client; oldest events dropped first
+pc_heartbeat_hz = 1.0

@@ -46,6 +46,7 @@ robot/log/
 .env
 *.local.yaml
 *.local.toml
+fcs_server.toml
 secrets/
 data/
 !docs/**/data/
