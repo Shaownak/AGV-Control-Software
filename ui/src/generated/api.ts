@@ -705,7 +705,7 @@ export interface components {
              * Message
              * @default
              */
-            message: string;
+            message?: string;
             /** Ok */
             ok: boolean;
             /** Request Id */
@@ -717,7 +717,7 @@ export interface components {
              * V
              * @default 1
              */
-            v: number;
+            v?: number;
         };
         /** ConfigItem */
         ConfigItem: {
@@ -725,12 +725,12 @@ export interface components {
              * Active
              * @default false
              */
-            active: boolean;
+            active?: boolean;
             /**
              * Checksum
              * @default
              */
-            checksum: string;
+            checksum?: string;
             /** Doc Id */
             doc_id: string;
             /** Version */
@@ -807,7 +807,7 @@ export interface components {
              * Theta
              * @default 0
              */
-            theta: number;
+            theta?: number;
             /** X */
             x?: number | null;
             /** Y */
@@ -837,7 +837,7 @@ export interface components {
              * Free Thresh
              * @default 0.196
              */
-            free_thresh: number;
+            free_thresh?: number;
             /** Image Base64 */
             image_base64: string;
             /** Map Id */
@@ -846,22 +846,22 @@ export interface components {
              * Name
              * @default
              */
-            name: string;
+            name?: string;
             /**
              * Occupied Thresh
              * @default 0.65
              */
-            occupied_thresh: number;
+            occupied_thresh?: number;
             /**
              * Origin X
              * @default 0
              */
-            origin_x: number;
+            origin_x?: number;
             /**
              * Origin Y
              * @default 0
              */
-            origin_y: number;
+            origin_y?: number;
             /** Resolution M */
             resolution_m: number;
         };
@@ -873,7 +873,7 @@ export interface components {
              * Name
              * @default
              */
-            name: string;
+            name?: string;
         };
         /** PasswordBody */
         PasswordBody: {
@@ -888,14 +888,14 @@ export interface components {
              * Activate
              * @default true
              */
-            activate: boolean;
+            activate?: boolean;
             /** Agv Ids */
             agv_ids: number[];
             /**
              * Force
              * @default false
              */
-            force: boolean;
+            force?: boolean;
             /** Version */
             version?: number | null;
         };
@@ -924,7 +924,7 @@ export interface components {
              * Version
              * @default 0
              */
-            version: number;
+            version?: number;
         };
         /**
          * Role
@@ -937,7 +937,7 @@ export interface components {
              * Reason
              * @default
              */
-            reason: string;
+            reason?: string;
         };
         /** StopAllOut */
         StopAllOut: {
@@ -958,7 +958,7 @@ export interface components {
              * Token Type
              * @default bearer
              */
-            token_type: string;
+            token_type?: string;
             user: components["schemas"]["UserOut"];
         };
         /** UserCreate */

@@ -90,3 +90,23 @@ export function scanPoints(
   });
   return out;
 }
+
+/** Closest point (e.g. a route-graph node) within `maxDist` metres, or null. */
+export function nearestWithin<T extends { x: number; y: number }>(items: readonly T[], x: number, y: number, maxDist: number): T | null {
+  let best: T | null = null;
+  let bestD = maxDist;
+  for (const it of items) {
+    const d = Math.hypot(it.x - x, it.y - y);
+    if (d <= bestD) {
+      best = it;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** Heading (rad, map frame) of a drag from (x0, y0) to (x1, y1); null for a click without a real drag. */
+export function dragHeading(x0: number, y0: number, x1: number, y1: number, minDist = 0.2): number | null {
+  if (Math.hypot(x1 - x0, y1 - y0) < minDist) return null;
+  return Math.atan2(y1 - y0, x1 - x0);
+}

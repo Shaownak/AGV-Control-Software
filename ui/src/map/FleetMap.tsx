@@ -8,19 +8,59 @@ import { Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js
 import { useEffect, useRef } from "react";
 
 import { useAuth } from "../api/auth";
+import type { RouteGraph } from "../generated/fleet_api";
 import { isStale, useTelemetry } from "../api/telemetry";
 import { Button } from "../components/ui/button";
 import { apiBase } from "../lib/config";
 import { cn } from "../lib/utils";
 import { TONE_CLASS, statusLook } from "../status";
 import { useUi } from "../store";
-import { AGV_LENGTH_M, fitBounds, footprint, hitsAgv, panBy, scanPoints, screenToWorld, worldToScreen, zoomAt, type Bounds, type View } from "./transform";
+import {
+  AGV_LENGTH_M,
+  dragHeading,
+  fitBounds,
+  footprint,
+  hitsAgv,
+  nearestWithin,
+  panBy,
+  scanPoints,
+  screenToWorld,
+  worldToScreen,
+  zoomAt,
+  type Bounds,
+  type View,
+} from "./transform";
 
 const DEFAULT_BOUNDS: Bounds = [0, 0, 30, 20];
 const GRID_M = 1;
 const ZOOM_STEP = 1.15;
 const STALE_ALPHA = 0.45;
 const MIN_MARKER_PX = 16;
+const NODE_PICK_PX = 12;
+const NODE_COLORS: Record<string, number> = { waypoint: 0x8b95a5, station: 0x3b82f6, charger: 0xf59e0b, dock: 0xa855f7 };
+const GOAL_COLOR = 0xf59e0b;
+
+export interface MapPick {
+  x: number;
+  y: number;
+  /** Heading from a drag (press, drag, release), null for a plain click. */
+  theta: number | null;
+  /** Route-graph node under the pointer, if any. */
+  nodeId: string | null;
+}
+
+export interface FleetMapProps {
+  className?: string;
+  /** Show this map instead of the one most AGVs use; null = no map image. */
+  map?: { id: string; version?: number } | null;
+  /** Read-only route-graph overlay (lanes and nodes). */
+  graph?: RouteGraph | null;
+  goal?: { x: number; y: number; theta: number | null } | null;
+  /** Called for clicks / drags on the map that do not hit an AGV. Setting it turns dragging into picking. */
+  onPick?: (pick: MapPick) => void;
+  /** Show the Paths / LiDAR / fit toolbar (default true). */
+  toolbar?: boolean;
+}
 
 interface MapMeta {
   map_id: string;
@@ -32,12 +72,13 @@ interface MapMeta {
   checksum: string;
 }
 
-async function loadMapTexture(mapId: string, token: string): Promise<{ meta: MapMeta; texture: Texture } | null> {
+async function loadMapTexture(mapId: string, version: number | undefined, token: string): Promise<{ meta: MapMeta; texture: Texture } | null> {
   const headers = { Authorization: `Bearer ${token}` };
-  const metaRes = await fetch(`${apiBase()}/api/v1/maps/${encodeURIComponent(mapId)}`, { headers });
+  const q = version ? `?version=${version}` : "";
+  const metaRes = await fetch(`${apiBase()}/api/v1/maps/${encodeURIComponent(mapId)}${q}`, { headers });
   if (!metaRes.ok) return null;
   const meta = (await metaRes.json()) as MapMeta;
-  const imgRes = await fetch(`${apiBase()}/api/v1/maps/${encodeURIComponent(mapId)}/image`, { headers });
+  const imgRes = await fetch(`${apiBase()}/api/v1/maps/${encodeURIComponent(mapId)}/image${q}`, { headers });
   if (!imgRes.ok) return null;
   const bitmap = await createImageBitmap(await imgRes.blob());
   return { meta, texture: Texture.from(bitmap) };
@@ -47,8 +88,18 @@ function mapBounds(m: MapMeta): Bounds {
   return [m.origin.x, m.origin.y, m.origin.x + m.width * m.resolution_m, m.origin.y + m.height * m.resolution_m];
 }
 
-export function FleetMap({ className }: { className?: string }) {
+export function FleetMap({ className, map, graph, goal, onPick, toolbar = true }: FleetMapProps) {
   const host = useRef<HTMLDivElement>(null);
+  // Latest props for the per-frame draw loop (updated after render, never during it).
+  const propsRef = useRef<{ map: FleetMapProps["map"]; graph: RouteGraph | null; goal: FleetMapProps["goal"]; onPick?: (p: MapPick) => void }>({
+    map,
+    graph: graph ?? null,
+    goal,
+    onPick,
+  });
+  useEffect(() => {
+    propsRef.current = { map, graph: graph ?? null, goal, onPick };
+  });
   const viewRef = useRef<View>({ cx: 15, cy: 10, scale: 20, width: 800, height: 600 });
   const fitRequested = useRef(true);
   const userMoved = useRef(false);
@@ -70,6 +121,8 @@ export function FleetMap({ className }: { className?: string }) {
     const grid = new Graphics();
     const paths = new Graphics();
     const scan = new Graphics();
+    const graphLayer = new Graphics();
+    const goalLayer = new Graphics();
     const agvLayer = new Graphics();
     const labelLayer = new Container();
 
@@ -126,6 +179,49 @@ export function FleetMap({ className }: { className?: string }) {
             else paths.lineTo(sx, sy);
           });
           paths.stroke({ width: 2, color: 0x3b82f6, alpha: 0.7 });
+        }
+      }
+
+      // Route-graph overlay (read-only)
+      graphLayer.clear();
+      const g = propsRef.current.graph;
+      if (g) {
+        const gNodes = g.nodes ?? [];
+        const nodes = new Map(gNodes.map((n) => [n.id, n]));
+        for (const lane of g.lanes ?? []) {
+          const a = nodes.get(lane.from);
+          const b = nodes.get(lane.to);
+          if (!a || !b) continue;
+          const [ax, ay] = worldToScreen(view, a.x, a.y);
+          const [bx, by] = worldToScreen(view, b.x, b.y);
+          const widthPx = Math.max(2, Math.min(lane.width_m * view.scale * 0.25, 10));
+          graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: widthPx, color: lane.passing_allowed ? 0x22c55e : 0x8b95a5, alpha: 0.45 });
+          if (lane.direction === "one_way") {
+            const mx = (ax + bx) / 2;
+            const my = (ay + by) / 2;
+            const ang = Math.atan2(by - ay, bx - ax);
+            const s = 7;
+            graphLayer
+              .poly([mx + Math.cos(ang) * s, my + Math.sin(ang) * s, mx + Math.cos(ang + 2.5) * s, my + Math.sin(ang + 2.5) * s, mx + Math.cos(ang - 2.5) * s, my + Math.sin(ang - 2.5) * s])
+              .fill({ color: 0xe6e9ef, alpha: 0.8 });
+          }
+        }
+        for (const n of gNodes) {
+          const [sx, sy] = worldToScreen(view, n.x, n.y);
+          const r = n.type === "waypoint" ? 3 : 6;
+          graphLayer.circle(sx, sy, r).fill({ color: NODE_COLORS[n.type ?? "waypoint"] ?? 0x8b95a5 }).stroke({ width: 1, color: 0x000000, alpha: 0.6 });
+        }
+      }
+
+      // Navigation goal marker
+      goalLayer.clear();
+      const goalNow = propsRef.current.goal;
+      if (goalNow) {
+        const [gx, gy] = worldToScreen(view, goalNow.x, goalNow.y);
+        goalLayer.circle(gx, gy, 9).stroke({ width: 2.5, color: GOAL_COLOR });
+        goalLayer.moveTo(gx - 13, gy).lineTo(gx + 13, gy).moveTo(gx, gy - 13).lineTo(gx, gy + 13).stroke({ width: 1.5, color: GOAL_COLOR });
+        if (goalNow.theta != null) {
+          goalLayer.moveTo(gx, gy).lineTo(gx + Math.cos(goalNow.theta) * 28, gy - Math.sin(goalNow.theta) * 28).stroke({ width: 3, color: GOAL_COLOR });
         }
       }
 
@@ -187,18 +283,33 @@ export function FleetMap({ className }: { className?: string }) {
         }
       }
 
-      // Load the map most AGVs are on (once per map id)
-      const counts = new Map<string, number>();
-      for (const a of Object.values(tel.agvs)) {
-        const m = a.status?.map_id;
-        if (m) counts.set(m, (counts.get(m) ?? 0) + 1);
+      // Map image: the explicit `map` prop, else the map most AGVs are on (loaded once per id/version).
+      const explicit = propsRef.current.map;
+      let wantedId: string;
+      let wantedVersion: number | undefined;
+      if (explicit !== undefined) {
+        wantedId = explicit?.id ?? "";
+        wantedVersion = explicit?.version;
+      } else {
+        const counts = new Map<string, number>();
+        for (const a of Object.values(tel.agvs)) {
+          const m = a.status?.map_id;
+          if (m) counts.set(m, (counts.get(m) ?? 0) + 1);
+        }
+        wantedId = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
       }
-      const wanted = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+      const wantedKey = wantedId ? `${wantedId}@${wantedVersion ?? "latest"}` : "";
       const token = useAuth.getState().token;
-      if (wanted && wanted !== loadingMap && token) {
-        loadingMap = wanted;
-        void loadMapTexture(wanted, token).then((res) => {
-          if (destroyed) return;
+      if (wantedKey !== loadingMap && token) {
+        loadingMap = wantedKey;
+        if (!wantedId) {
+          mapSprite?.destroy();
+          mapSprite = null;
+          mapMeta = null;
+          return;
+        }
+        void loadMapTexture(wantedId, wantedVersion, token).then((res) => {
+          if (destroyed || loadingMap !== wantedKey) return;
           mapSprite?.destroy();
           mapSprite = null;
           mapMeta = null;
@@ -213,34 +324,52 @@ export function FleetMap({ className }: { className?: string }) {
       }
     };
 
-    let dragging: { x: number; y: number; moved: boolean } | null = null;
+    let dragging: { x: number; y: number; moved: boolean; startX: number; startY: number; picking: boolean } | null = null;
+    const toWorld = (e: PointerEvent): [number, number] => {
+      const rect = el.getBoundingClientRect();
+      return screenToWorld(viewRef.current, e.clientX - rect.left, e.clientY - rect.top);
+    };
+    const agvAt = (wx: number, wy: number) =>
+      Object.values(useTelemetry.getState().agvs).find((a) => {
+        const p = a.status?.pose;
+        return p && hitsAgv(wx, wy, p.x ?? 0, p.y ?? 0, p.theta ?? 0);
+      });
     const onDown = (e: PointerEvent) => {
-      dragging = { x: e.clientX, y: e.clientY, moved: false };
+      // With onPick, a left-button drag that does not start on an AGV sets a goal heading instead of panning.
+      const [wx, wy] = toWorld(e);
+      const picking = !!propsRef.current.onPick && e.button === 0 && !e.shiftKey && !agvAt(wx, wy);
+      dragging = { x: e.clientX, y: e.clientY, moved: false, startX: e.clientX, startY: e.clientY, picking };
       (e.target as Element).setPointerCapture(e.pointerId);
     };
     const onMove = (e: PointerEvent) => {
       if (!dragging) return;
       const dx = e.clientX - dragging.x;
       const dy = e.clientY - dragging.y;
-      if (Math.abs(dx) + Math.abs(dy) > 3) {
-        dragging.moved = true;
-        userMoved.current = true;
+      if (Math.abs(dx) + Math.abs(dy) > 3) dragging.moved = true;
+      if (!dragging.picking) {
+        if (dragging.moved) userMoved.current = true;
+        viewRef.current = panBy(viewRef.current, dx, dy);
       }
-      viewRef.current = panBy(viewRef.current, dx, dy);
       dragging.x = e.clientX;
       dragging.y = e.clientY;
     };
     const onUp = (e: PointerEvent) => {
-      const wasClick = dragging && !dragging.moved;
+      const d = dragging;
       dragging = null;
-      if (!wasClick) return;
+      if (!d) return;
       const rect = el.getBoundingClientRect();
-      const [wx, wy] = screenToWorld(viewRef.current, e.clientX - rect.left, e.clientY - rect.top);
-      const hit = Object.values(useTelemetry.getState().agvs).find((a) => {
-        const p = a.status?.pose;
-        return p && hitsAgv(wx, wy, p.x ?? 0, p.y ?? 0, p.theta ?? 0);
-      });
-      useUi.getState().select(hit ? hit.agv_id : null);
+      const [wx, wy] = toWorld(e);
+      const onPickNow = propsRef.current.onPick;
+      if (d.picking && onPickNow) {
+        const [sx, sy] = screenToWorld(viewRef.current, d.startX - rect.left, d.startY - rect.top);
+        const nodes = propsRef.current.graph?.nodes ?? [];
+        const node = nearestWithin(nodes, sx, sy, NODE_PICK_PX / viewRef.current.scale);
+        onPickNow({ x: node?.x ?? sx, y: node?.y ?? sy, theta: dragHeading(sx, sy, wx, wy), nodeId: node?.id ?? null });
+        return;
+      }
+      if (d.moved) return;
+      const hit = agvAt(wx, wy);
+      if (hit || !onPickNow) useUi.getState().select(hit ? hit.agv_id : null);
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -256,7 +385,7 @@ export function FleetMap({ className }: { className?: string }) {
       }
       initialized = true;
       el.appendChild(app.canvas);
-      world.addChild(grid, paths, scan, agvLayer, labelLayer);
+      world.addChild(grid, graphLayer, paths, scan, goalLayer, agvLayer, labelLayer);
       app.stage.addChild(world);
       app.canvas.addEventListener("pointerdown", onDown);
       app.canvas.addEventListener("pointermove", onMove);
@@ -281,6 +410,7 @@ export function FleetMap({ className }: { className?: string }) {
   return (
     <div className={cn("relative overflow-hidden rounded-lg border border-border bg-panel", className)}>
       <div ref={host} className="absolute inset-0" aria-label="Live fleet map" role="img" />
+      {toolbar && (
       <div className="absolute right-2 top-2 flex gap-1">
         <Button size="sm" variant={showPaths ? "primary" : "default"} onClick={togglePaths} aria-pressed={showPaths}>
           <Route className="h-4 w-4" aria-hidden /> Paths
@@ -299,6 +429,7 @@ export function FleetMap({ className }: { className?: string }) {
           <Crosshair className="h-4 w-4" aria-hidden />
         </Button>
       </div>
+      )}
     </div>
   );
 }

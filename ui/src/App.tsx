@@ -8,6 +8,7 @@ import { useLiveTelemetry, useShortcuts } from "./Live";
 import { FleetOverview } from "./screens/FleetOverview";
 import { Login } from "./screens/Login";
 import { ManualDrive } from "./screens/ManualDrive";
+import { MapStudio } from "./screens/MapStudio";
 import { Placeholder } from "./screens/Placeholder";
 import { useUi } from "./store";
 
@@ -23,7 +24,8 @@ function Shell() {
         <main className="min-w-0 grow">
           {screen === "fleet" && <FleetOverview />}
           {screen === "drive" && <ManualDrive />}
-          {screen !== "fleet" && screen !== "drive" && <Placeholder screen={screen} />}
+          {screen === "map" && <MapStudio />}
+          {screen !== "fleet" && screen !== "drive" && screen !== "map" && <Placeholder screen={screen} />}
         </main>
       </div>
     </div>

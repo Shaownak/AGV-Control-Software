@@ -1,0 +1,442 @@
+// Map Studio v1 (P1.7): maps on the PC (list, import, delete), SLAM on an AGV, publish a map to AGVs,
+// and navigation goals by clicking the map. The route-graph editor comes in P3.1 (graphs are shown read-only).
+import { Crosshair, FileUp, Map as MapIcon, Play, Send, Square, Trash2, X } from "lucide-react";
+import { useState } from "react";
+
+import { useAuth } from "../api/auth";
+import { ApiError } from "../api/client";
+import { sendGoal, startMapping, useDeleteMap, useImportMap, useMaps, usePublishMap, useRouteGraphForMap, useStopMapping } from "../api/queries";
+import { useTelemetry } from "../api/telemetry";
+import type { MapMeta } from "../api/types";
+import { Button } from "../components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { ConfirmDialog } from "../components/ui/dialog";
+import { cn } from "../lib/utils";
+import { FleetMap, type MapPick } from "../map/FleetMap";
+import { toast, useUi } from "../store";
+import { describeGoal, goalBody, ID_PATTERN, readFileBase64, summarizePublish, validateImport, type Goal, type ImportForm } from "./mapStudioLogic";
+
+const field = "h-9 w-full rounded-md border border-border bg-panel-2 px-2 text-sm text-fg outline-none focus:border-st-idle";
+
+function errText(err: unknown): string {
+  return err instanceof ApiError ? err.detail : String(err);
+}
+
+function useAgvOptions() {
+  const agvs = useTelemetry((s) => s.agvs);
+  return Object.values(agvs).sort((a, b) => a.agv_id - b.agv_id);
+}
+
+// ------------------------------------------------------------------ map list + import
+
+function MapList({ selected, onSelect }: { selected: string | null; onSelect: (id: string | null) => void }) {
+  const maps = useMaps();
+  const del = useDeleteMap();
+  const canEdit = useAuth((s) => s.can("engineer"));
+  const [confirm, setConfirm] = useState<MapMeta | null>(null);
+  const list = maps.data ?? [];
+
+  return (
+    <Card className="flex min-h-0 flex-col">
+      <CardHeader>
+        <CardTitle>Maps on this PC</CardTitle>
+      </CardHeader>
+      <CardContent className="min-h-0 space-y-1 overflow-y-auto">
+        {maps.isLoading && <p className="text-sm text-muted">Loading…</p>}
+        {!maps.isLoading && list.length === 0 && <p className="text-sm text-muted">No maps yet. Map the floor with an AGV or import a map.</p>}
+        {list.map((m) => (
+          <div
+            key={m.map_id}
+            className={cn("flex items-start gap-2 rounded-md border p-2", m.map_id === selected ? "border-st-idle bg-st-idle/10" : "border-border")}
+          >
+            <button type="button" className="grow text-left" onClick={() => onSelect(m.map_id)} aria-pressed={m.map_id === selected}>
+              <div className="flex items-center gap-1.5 font-medium">
+                <MapIcon className="h-4 w-4 text-muted" aria-hidden /> {m.name || m.map_id}
+              </div>
+              <div className="text-xs text-muted">
+                {m.map_id} · v{m.version} · {m.size_m[0].toFixed(1)} × {m.size_m[1].toFixed(1)} m · {m.resolution_m} m/px
+              </div>
+              <div className="text-xs text-muted">
+                {m.source_agv ? `SLAM on AGV ${m.source_agv}` : "imported"} by {m.created_by}
+              </div>
+            </button>
+            {canEdit && (
+              <Button size="icon" variant="ghost" aria-label={`Delete map ${m.map_id}`} onClick={() => setConfirm(m)}>
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
+        ))}
+        {canEdit && <ImportMap onImported={onSelect} />}
+      </CardContent>
+      <ConfirmDialog
+        open={confirm !== null}
+        onOpenChange={(o) => !o && setConfirm(null)}
+        title={`Delete map ${confirm?.map_id ?? ""}?`}
+        description="All versions of this map are deleted from the PC. Copies already published to AGVs stay on the AGVs."
+        confirmLabel="Delete map"
+        onConfirm={() => {
+          if (!confirm) return;
+          const id = confirm.map_id;
+          del.mutate(id, {
+            onSuccess: () => {
+              toast.ok(`Map ${id} deleted`);
+              if (selected === id) onSelect(null);
+            },
+            onError: (e) => toast.error(`Delete failed: ${errText(e)}`),
+          });
+        }}
+      />
+    </Card>
+  );
+}
+
+function ImportMap({ onImported }: { onImported: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState<ImportForm>({ mapId: "", name: "", resolution: "0.05", originX: "0", originY: "0", file: null });
+  const [file, setFile] = useState<File | null>(null);
+  const [tried, setTried] = useState(false);
+  const imp = useImportMap();
+  const errors = validateImport(form);
+  const set = (patch: Partial<ImportForm>) => setForm((f) => ({ ...f, ...patch }));
+
+  const submit = async () => {
+    setTried(true);
+    if (errors.length || !file) return;
+    try {
+      const image_base64 = await readFileBase64(file);
+      const meta = await imp.mutateAsync({
+        map_id: form.mapId,
+        name: form.name,
+        resolution_m: Number(form.resolution),
+        origin_x: Number(form.originX),
+        origin_y: Number(form.originY),
+        image_base64,
+      });
+      toast.ok(`Imported ${meta.map_id} v${meta.version} (${meta.width} × ${meta.height} px)`);
+      onImported(meta.map_id);
+      setOpen(false);
+      setTried(false);
+    } catch (err) {
+      toast.error(`Import failed: ${errText(err)}`);
+    }
+  };
+
+  if (!open) {
+    return (
+      <Button className="mt-2 w-full" onClick={() => setOpen(true)}>
+        <FileUp className="h-4 w-4" aria-hidden /> Import map image
+      </Button>
+    );
+  }
+  return (
+    <div className="mt-2 space-y-2 rounded-md border border-border p-2 text-sm">
+      <div className="flex items-center justify-between font-medium">
+        Import map (ROS map_saver image + yaml values)
+        <Button size="icon" variant="ghost" aria-label="Cancel import" onClick={() => setOpen(false)}>
+          <X className="h-4 w-4" />
+        </Button>
+      </div>
+      <input
+        type="file"
+        accept="image/png,image/x-portable-graymap,.pgm,.png"
+        aria-label="Map image file"
+        className="block w-full text-xs"
+        onChange={(e) => {
+          const f = e.target.files?.[0] ?? null;
+          setFile(f);
+          set({ file: f ? { name: f.name, size: f.size } : null, mapId: form.mapId || (f ? f.name.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 32) : "") });
+        }}
+      />
+      <div className="grid grid-cols-2 gap-2">
+        <label className="space-y-1">
+          <span className="text-xs text-muted">Map id</span>
+          <input className={field} value={form.mapId} onChange={(e) => set({ mapId: e.target.value })} />
+        </label>
+        <label className="space-y-1">
+          <span className="text-xs text-muted">Name</span>
+          <input className={field} value={form.name} onChange={(e) => set({ name: e.target.value })} />
+        </label>
+        <label className="space-y-1">
+          <span className="text-xs text-muted">Resolution (m/px)</span>
+          <input className={field} inputMode="decimal" value={form.resolution} onChange={(e) => set({ resolution: e.target.value })} />
+        </label>
+        <div className="grid grid-cols-2 gap-1">
+          <label className="space-y-1">
+            <span className="text-xs text-muted">Origin x (m)</span>
+            <input className={field} inputMode="decimal" value={form.originX} onChange={(e) => set({ originX: e.target.value })} />
+          </label>
+          <label className="space-y-1">
+            <span className="text-xs text-muted">Origin y (m)</span>
+            <input className={field} inputMode="decimal" value={form.originY} onChange={(e) => set({ originY: e.target.value })} />
+          </label>
+        </div>
+      </div>
+      {tried && errors.length > 0 && (
+        <ul className="list-disc pl-5 text-xs text-st-fault" role="alert">
+          {errors.map((e) => (
+            <li key={e}>{e}</li>
+          ))}
+        </ul>
+      )}
+      <Button variant="primary" className="w-full" disabled={imp.isPending} onClick={() => void submit()}>
+        {imp.isPending ? "Importing…" : "Import"}
+      </Button>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ SLAM
+
+function MappingCard({ onSaved }: { onSaved: (id: string) => void }) {
+  const agvs = useAgvOptions();
+  const canEdit = useAuth((s) => s.can("engineer"));
+  const stop = useStopMapping();
+  const [agvId, setAgvId] = useState<number | null>(null);
+  const [mappingOn, setMappingOn] = useState<number | null>(null);
+  const [mapId, setMapId] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const idOk = ID_PATTERN.test(mapId);
+
+  const start = async () => {
+    if (agvId == null) return;
+    setBusy(true);
+    try {
+      const reply = await startMapping(agvId);
+      if (reply.ok) {
+        setMappingOn(agvId);
+        toast.ok(`Mapping started on AGV ${agvId}. Drive it around the area (Manual Drive), then save.`);
+      } else toast.error(`AGV ${agvId}: ${reply.message}`);
+    } catch (err) {
+      toast.error(`Start mapping failed: ${errText(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () => {
+    if (mappingOn == null || !idOk) return;
+    stop.mutate(
+      { agvId: mappingOn, mapId, name },
+      {
+        onSuccess: (meta) => {
+          toast.ok(`Saved ${meta.map_id} v${meta.version} from AGV ${mappingOn}`);
+          setMappingOn(null);
+          onSaved(meta.map_id);
+        },
+        onError: (e) => toast.error(`Saving the map failed: ${errText(e)}`),
+      },
+    );
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Mapping (SLAM)</CardTitle>
+        {mappingOn != null && <span className="text-xs font-semibold text-st-running">● mapping on AGV {mappingOn}</span>}
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {!canEdit && <p className="text-sm text-muted">Mapping needs an engineer or admin.</p>}
+        {mappingOn == null ? (
+          <>
+            <select className={field} value={agvId ?? ""} onChange={(e) => setAgvId(e.target.value ? Number(e.target.value) : null)} aria-label="AGV for mapping" disabled={!canEdit}>
+              <option value="">Choose an AGV…</option>
+              {agvs.map((a) => (
+                <option key={a.agv_id} value={a.agv_id} disabled={!a.online}>
+                  {a.name}
+                  {a.online ? "" : " (offline)"}
+                </option>
+              ))}
+            </select>
+            <Button className="w-full" variant="primary" disabled={!canEdit || agvId == null || busy} onClick={() => void start()}>
+              <Play className="h-4 w-4" aria-hidden /> Start mapping
+            </Button>
+          </>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              <input className={field} placeholder="map id, e.g. hall_a" value={mapId} onChange={(e) => setMapId(e.target.value)} aria-label="New map id" />
+              <input className={field} placeholder="name (optional)" value={name} onChange={(e) => setName(e.target.value)} aria-label="New map name" />
+            </div>
+            {mapId && !idOk && <p className="text-xs text-st-fault">Letters, digits, _ or -, max 32.</p>}
+            <Button className="w-full" variant="success" disabled={!idOk || stop.isPending} onClick={save}>
+              <Square className="h-4 w-4" aria-hidden /> {stop.isPending ? "Saving…" : "Stop and save map"}
+            </Button>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ publish
+
+function PublishCard({ map }: { map: MapMeta | null }) {
+  const agvs = useAgvOptions();
+  const canEdit = useAuth((s) => s.can("engineer"));
+  const pub = usePublishMap();
+  const [chosen, setChosen] = useState<Set<number>>(new Set());
+  const [activate, setActivate] = useState(true);
+  const nameOf = (id: number) => agvs.find((a) => a.agv_id === id)?.name ?? `AGV ${id}`;
+  const toggle = (id: number) =>
+    setChosen((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const lines = pub.data ? summarizePublish(pub.data, nameOf) : [];
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Publish map</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        {!map ? (
+          <p className="text-muted">Select a map first.</p>
+        ) : (
+          <>
+            <p className="text-muted">
+              Send <span className="font-medium text-fg">{map.map_id} v{map.version}</span> to:
+            </p>
+            <div className="grid grid-cols-2 gap-1">
+              {agvs.map((a) => (
+                <label key={a.agv_id} className={cn("flex items-center gap-2", !a.online && "opacity-50")}>
+                  <input type="checkbox" checked={chosen.has(a.agv_id)} onChange={() => toggle(a.agv_id)} disabled={!a.online || !canEdit} />
+                  {a.name}
+                </label>
+              ))}
+            </div>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={activate} onChange={(e) => setActivate(e.target.checked)} disabled={!canEdit} />
+              Make it the AGVs' active map
+            </label>
+            <Button
+              className="w-full"
+              variant="primary"
+              disabled={!canEdit || chosen.size === 0 || pub.isPending}
+              onClick={() =>
+                pub.mutate(
+                  { mapId: map.map_id, agvIds: [...chosen], activate },
+                  { onError: (e) => toast.error(`Publish failed: ${errText(e)}`) },
+                )
+              }
+            >
+              <Send className="h-4 w-4" aria-hidden /> {pub.isPending ? "Publishing…" : `Publish to ${chosen.size} AGV${chosen.size === 1 ? "" : "s"}`}
+            </Button>
+            {lines.length > 0 && (
+              <ul className="space-y-0.5 text-xs" aria-label="Publish results">
+                {lines.map((l) => (
+                  <li key={l.agvId} className={l.ok ? "text-st-running" : "text-st-fault"}>
+                    {l.ok ? "✓" : "✗"} {l.text}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ navigation goal
+
+function GoalCard({ goal, onClear }: { goal: Goal | null; onClear: () => void }) {
+  const agvs = useAgvOptions();
+  // Start with the AGV selected elsewhere in the app (Fleet list, map, Manual Drive).
+  const [agvId, setAgvIdLocal] = useState<number | null>(() => useUi.getState().selected);
+  const setAgvId = (id: number | null) => {
+    setAgvIdLocal(id);
+    useUi.getState().select(id);
+  };
+  const [busy, setBusy] = useState(false);
+
+  const send = async () => {
+    if (agvId == null || !goal) return;
+    setBusy(true);
+    try {
+      const out = await sendGoal(agvId, goalBody(goal));
+      if (out.reply.ok) toast.ok(`AGV ${agvId}: going to ${describeGoal(goal)}`);
+      else toast.error(`AGV ${agvId}: ${out.reply.message}`);
+      for (const w of out.warnings ?? []) toast.info(w);
+    } catch (err) {
+      toast.error(`Goal rejected: ${errText(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Navigation goal</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <p className="text-muted">Click the map to set a goal, drag to give it a heading, or click a route node. Shift-drag pans.</p>
+        <select className={field} value={agvId ?? ""} onChange={(e) => setAgvId(e.target.value ? Number(e.target.value) : null)} aria-label="AGV for the goal">
+          <option value="">Choose an AGV…</option>
+          {agvs.map((a) => (
+            <option key={a.agv_id} value={a.agv_id} disabled={!a.online}>
+              {a.name}
+              {a.online ? "" : " (offline)"}
+            </option>
+          ))}
+        </select>
+        <div className="flex items-center gap-2 rounded-md bg-panel-2 px-2 py-1.5">
+          <Crosshair className="h-4 w-4 text-st-warning" aria-hidden />
+          <span className="grow font-mono text-xs">{goal ? describeGoal(goal) : "no goal set"}</span>
+          {goal && (
+            <Button size="icon" variant="ghost" aria-label="Clear goal" onClick={onClear}>
+              <X className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
+        <Button className="w-full" variant="primary" disabled={!goal || agvId == null || busy} onClick={() => void send()}>
+          <Send className="h-4 w-4" aria-hidden /> Send goal
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ screen
+
+export function MapStudio() {
+  const maps = useMaps();
+  const [selected, setSelected] = useState<string | null>(null);
+  const [goal, setGoal] = useState<Goal | null>(null);
+  const effective = selected ?? maps.data?.[0]?.map_id ?? null;
+  const meta = maps.data?.find((m) => m.map_id === effective) ?? null;
+  const graph = useRouteGraphForMap(effective);
+
+  return (
+    <div className="grid h-full min-h-0 grid-cols-[19rem_1fr_21rem] gap-3 p-3">
+      <MapList selected={effective} onSelect={setSelected} />
+      <div className="flex min-h-0 flex-col gap-2">
+        <div className="flex items-center gap-3 text-sm text-muted">
+          <span className="font-medium text-fg">{meta ? `${meta.name || meta.map_id} · v${meta.version}` : "No map selected"}</span>
+          {graph.data && (
+            <span>
+              Route graph {graph.data.graph_id} v{graph.data.version} (read-only; editor in a later phase)
+            </span>
+          )}
+        </div>
+        <FleetMap
+          className="min-h-0 grow"
+          map={effective ? { id: effective, version: meta?.version } : null}
+          graph={graph.data ?? null}
+          goal={goal}
+          onPick={(p: MapPick) => setGoal({ x: p.x, y: p.y, theta: p.theta, nodeId: p.nodeId })}
+          toolbar={false}
+        />
+      </div>
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+        <MappingCard onSaved={setSelected} />
+        <PublishCard map={meta} />
+        <GoalCard goal={goal} onClear={() => setGoal(null)} />
+      </div>
+    </div>
+  );
+}

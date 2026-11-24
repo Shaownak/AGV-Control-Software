@@ -1,7 +1,6 @@
 import { Construction } from "lucide-react";
 
 const PLANNED: Record<string, string> = {
-  map: "Map Studio: SLAM, map editing, route graph editor and publishing (P1.7 UI / P3.1). The backend endpoints exist already.",
   missions: "Missions: build mission programs, assign them to AGVs and follow progress (P3).",
   tuning: "Tuning and calibration wizards with live plots, save and roll back (P3.6).",
   diagnostics: "Diagnostics: health checklist, fault codes with suggested fixes, self-test, log export (P2.4).",

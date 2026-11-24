@@ -24,6 +24,42 @@ export type CommandReply = components["schemas"]["CommandReply"];
 export type CommandName = components["schemas"]["CommandName"];
 export type ControlOut = components["schemas"]["ControlOut"];
 
+export type PublishOut = components["schemas"]["PublishOut"];
+export type PublishResult = components["schemas"]["PublishResult"];
+export type GoalBody = components["schemas"]["GoalBody"];
+export type GoalOut = components["schemas"]["GoalOut"];
+export type MapImport = components["schemas"]["MapImport"];
+export type ConfigItem = components["schemas"]["ConfigItem"];
+
+/** Map metadata (server/src/fcs_server/documents.py `map_meta`). */
+export interface MapMeta {
+  map_id: string;
+  version: number;
+  name: string;
+  resolution_m: number;
+  origin: { x: number; y: number; theta: number };
+  width: number;
+  height: number;
+  size_m: [number, number];
+  occupied_thresh: number;
+  free_thresh: number;
+  checksum: string;
+  source_agv: number | null;
+  created_at: number;
+  created_by: string;
+  image_bytes: number;
+}
+
+/** Route graph / mission list entry (documents.py `DocStore.info`). */
+export interface DocInfo {
+  doc_id: string;
+  version: number;
+  ref_id: string;
+  checksum: string;
+  created_at: number;
+  created_by: string;
+}
+
 export const ROLE_RANK: Record<Role, number> = { operator: 0, engineer: 1, admin: 2 };
 
 export function roleAllows(role: Role | undefined, required: Role): boolean {

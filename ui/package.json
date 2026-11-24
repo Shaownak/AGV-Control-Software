@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "gen:api": "openapi-typescript openapi.json -o src/generated/api.ts",
+    "gen:api": "openapi-typescript openapi.json --default-non-nullable false -o src/generated/api.ts",
     "tauri": "tauri"
   },
   "dependencies": {
