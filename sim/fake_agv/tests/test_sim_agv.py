@@ -147,7 +147,7 @@ def test_hardware_estop_fault_flow(h: Harness) -> None:
     h.boot()
     h.agv.inject_fault(FaultKind.ESTOP_BUTTON)
     out = h.agv.drain_outbox()
-    assert any(isinstance(m, AlarmMsg) and m.code == "ESTOP-HW" and m.active for m in out)
+    assert any(isinstance(m, AlarmMsg) and m.code == "ESTOP-A" and m.active for m in out)
     assert h.agv.state is AgvState.ESTOP
     assert not h.cmd(CommandName.CLEAR_FAULTS, role=Role.ENGINEER).ok  # still pressed
     h.agv.clear_fault(FaultKind.ESTOP_BUTTON)
@@ -155,7 +155,7 @@ def test_hardware_estop_fault_flow(h: Harness) -> None:
     assert h.cmd(CommandName.CLEAR_FAULTS, role=Role.ENGINEER).ok
     assert h.agv.state is AgvState.IDLE and not h.agv.motion_enabled
     out = h.agv.drain_outbox()
-    assert any(isinstance(m, AlarmMsg) and m.code == "ESTOP-HW" and not m.active for m in out)
+    assert any(isinstance(m, AlarmMsg) and m.code == "ESTOP-A" and not m.active for m in out)
 
 
 def test_lidar_fault_reports(h: Harness) -> None:
@@ -224,3 +224,14 @@ def test_status_message_valid(h: Harness) -> None:
     scan = h.agv.scan([(h.agv.x + 1.0, h.agv.y)])
     assert scan is not None and len(scan.ranges_mm) == 180
     assert min(r for r in scan.ranges_mm if r > 0) < 700  # peer 1 m away, radius 0.37
+
+
+def test_fault_bits_use_arduino_meaning(h: Harness) -> None:
+    from fleet_api.faults import decode_fault_bits
+
+    h.boot()
+    assert h.agv.status().fault_bits == 0
+    h.agv.inject_fault(FaultKind.BUMPER)
+    h.agv.inject_fault(FaultKind.LIDAR)  # Pi-side fault: an alarm, but not an Arduino bit
+    assert decode_fault_bits(h.agv.status().fault_bits) == ["BUMPER"]
+    assert {"BUMPER", "LIDAR-FAIL"} <= set(h.agv.alarms)

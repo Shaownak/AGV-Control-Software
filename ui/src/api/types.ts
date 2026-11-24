@@ -30,6 +30,14 @@ export type GoalBody = components["schemas"]["GoalBody"];
 export type GoalOut = components["schemas"]["GoalOut"];
 export type MapImport = components["schemas"]["MapImport"];
 export type ConfigItem = components["schemas"]["ConfigItem"];
+export type FaultInfo = components["schemas"]["FaultInfo"];
+export type FaultView = components["schemas"]["FaultView"];
+export type DiagnosticsOut = components["schemas"]["DiagnosticsOut"];
+export type HealthReportOut = components["schemas"]["HealthReport"];
+export type HealthCheckOut = components["schemas"]["HealthCheck"];
+export type LogsOut = components["schemas"]["LogsOut"];
+export type LogRecordOut = components["schemas"]["LogRecord"];
+export type EventRecord = components["schemas"]["EventOut"];
 
 /** Map metadata (server/src/fcs_server/documents.py `map_meta`). */
 export interface MapMeta {

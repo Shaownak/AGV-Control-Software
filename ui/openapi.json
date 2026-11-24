@@ -31,6 +31,54 @@
         "title": "AgvState",
         "type": "string"
       },
+      "AlarmMsg": {
+        "properties": {
+          "active": {
+            "default": true,
+            "title": "Active",
+            "type": "boolean"
+          },
+          "agv_id": {
+            "maximum": 999.0,
+            "minimum": 1.0,
+            "title": "Agv Id",
+            "type": "integer"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "stamp": {
+            "title": "Stamp",
+            "type": "number"
+          },
+          "suggested_fix": {
+            "default": "",
+            "title": "Suggested Fix",
+            "type": "string"
+          },
+          "v": {
+            "default": 1,
+            "title": "V",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agv_id",
+          "code",
+          "severity",
+          "message"
+        ],
+        "title": "AlarmMsg",
+        "type": "object"
+      },
       "AlarmOut": {
         "properties": {
           "acked_at": {
@@ -338,6 +386,68 @@
         "title": "ControlOut",
         "type": "object"
       },
+      "DiagnosticsOut": {
+        "properties": {
+          "agv_id": {
+            "title": "Agv Id",
+            "type": "integer"
+          },
+          "alarms": {
+            "items": {
+              "$ref": "#/components/schemas/AlarmMsg"
+            },
+            "title": "Alarms",
+            "type": "array"
+          },
+          "fault_bits": {
+            "title": "Fault Bits",
+            "type": "integer"
+          },
+          "faults": {
+            "items": {
+              "$ref": "#/components/schemas/FaultView"
+            },
+            "title": "Faults",
+            "type": "array"
+          },
+          "health": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HealthReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "health_age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Age S"
+          },
+          "online": {
+            "title": "Online",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agv_id",
+          "online",
+          "health",
+          "health_age_s",
+          "fault_bits",
+          "faults",
+          "alarms"
+        ],
+        "title": "DiagnosticsOut",
+        "type": "object"
+      },
       "DocSave": {
         "properties": {
           "base_version": {
@@ -455,6 +565,111 @@
         "title": "EventOut",
         "type": "object"
       },
+      "FaultCategory": {
+        "enum": [
+          "safety",
+          "power",
+          "drive",
+          "sensors",
+          "navigation",
+          "traffic",
+          "compute",
+          "config",
+          "network",
+          "mission"
+        ],
+        "title": "FaultCategory",
+        "type": "string"
+      },
+      "FaultInfo": {
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/FaultCategory"
+          },
+          "cause": {
+            "title": "Cause",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "fix": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fix",
+            "type": "array"
+          },
+          "mega_bit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mega Bit"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "stops_motion": {
+            "default": false,
+            "title": "Stops Motion",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "category",
+          "title",
+          "cause"
+        ],
+        "title": "FaultInfo",
+        "type": "object"
+      },
+      "FaultView": {
+        "description": "An active fault (from an alarm or an Arduino fault bit) with its library entry, if any.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "info": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FaultInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "source",
+          "message",
+          "info"
+        ],
+        "title": "FaultView",
+        "type": "object"
+      },
       "GoalBody": {
         "properties": {
           "node_id": {
@@ -532,6 +747,150 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HealthCheck": {
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/HealthLevel"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "name",
+          "level"
+        ],
+        "title": "HealthCheck",
+        "type": "object"
+      },
+      "HealthLevel": {
+        "enum": [
+          "ok",
+          "warn",
+          "error",
+          "stale"
+        ],
+        "title": "HealthLevel",
+        "type": "string"
+      },
+      "HealthReport": {
+        "properties": {
+          "agv_id": {
+            "maximum": 999.0,
+            "minimum": 1.0,
+            "title": "Agv Id",
+            "type": "integer"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/HealthCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "cpu_pct": {
+            "default": 0.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cpu Pct",
+            "type": "number"
+          },
+          "cpu_temp_c": {
+            "default": 0.0,
+            "title": "Cpu Temp C",
+            "type": "number"
+          },
+          "disk_pct": {
+            "default": 0.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Disk Pct",
+            "type": "number"
+          },
+          "mem_pct": {
+            "default": 0.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Mem Pct",
+            "type": "number"
+          },
+          "stamp": {
+            "title": "Stamp",
+            "type": "number"
+          },
+          "uptime_s": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Uptime S",
+            "type": "number"
+          },
+          "v": {
+            "default": 1,
+            "title": "V",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agv_id"
+        ],
+        "title": "HealthReport",
+        "type": "object"
+      },
+      "LogLevel": {
+        "enum": [
+          "debug",
+          "info",
+          "warning",
+          "error",
+          "critical"
+        ],
+        "title": "LogLevel",
+        "type": "string"
+      },
+      "LogRecord": {
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/LogLevel"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "stamp": {
+            "title": "Stamp",
+            "type": "number"
+          }
+        },
+        "required": [
+          "stamp",
+          "level",
+          "source",
+          "message"
+        ],
+        "title": "LogRecord",
+        "type": "object"
+      },
       "LoginBody": {
         "properties": {
           "password": {
@@ -548,6 +907,36 @@
           "password"
         ],
         "title": "LoginBody",
+        "type": "object"
+      },
+      "LogsOut": {
+        "properties": {
+          "agv_id": {
+            "title": "Agv Id",
+            "type": "integer"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/LogRecord"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "since": {
+            "title": "Since",
+            "type": "number"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agv_id",
+          "since",
+          "truncated"
+        ],
+        "title": "LogsOut",
         "type": "object"
       },
       "MapImport": {
@@ -749,6 +1138,16 @@
           "admin"
         ],
         "title": "Role",
+        "type": "string"
+      },
+      "Severity": {
+        "enum": [
+          "info",
+          "warning",
+          "error",
+          "critical"
+        ],
+        "title": "Severity",
         "type": "string"
       },
       "StopAllBody": {
@@ -1345,6 +1744,50 @@
           }
         ],
         "summary": "Acquire Control"
+      }
+    },
+    "/api/v1/agvs/{agv_id}/diagnostics": {
+      "get": {
+        "operationId": "agv_diagnostics_api_v1_agvs__agv_id__diagnostics_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agv_id",
+            "required": true,
+            "schema": {
+              "title": "Agv Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Agv Diagnostics"
       }
     },
     "/api/v1/agvs/{agv_id}/goal": {
@@ -1963,6 +2406,33 @@
         "summary": "List Events"
       }
     },
+    "/api/v1/faults": {
+      "get": {
+        "operationId": "fault_library_api_v1_faults_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FaultInfo"
+                  },
+                  "title": "Response Fault Library Api V1 Faults Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Fault Library"
+      }
+    },
     "/api/v1/fleet/stop-all": {
       "post": {
         "description": "Broadcast plus a confirmed soft E-stop per known AGV. Allowed for every role.",
@@ -2025,6 +2495,199 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/api/v1/logs/{agv_id}": {
+      "get": {
+        "operationId": "agv_logs_api_v1_logs__agv_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agv_id",
+            "required": true,
+            "schema": {
+              "title": "Agv Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unix seconds; default: last hour",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Unix seconds; default: last hour",
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_level",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/LogLevel",
+              "default": "info"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 2000,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Agv Logs"
+      }
+    },
+    "/api/v1/logs/{agv_id}/export": {
+      "get": {
+        "description": "Plain-text log file (one record per line, UTC timestamps) for support and troubleshooting.",
+        "operationId": "export_agv_logs_api_v1_logs__agv_id__export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agv_id",
+            "required": true,
+            "schema": {
+              "title": "Agv Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_level",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/LogLevel",
+              "default": "debug"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10000,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Agv Logs"
       }
     },
     "/api/v1/maps": {

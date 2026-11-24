@@ -43,3 +43,7 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 module = ["msgpack", "zenoh"]
 ignore_missing_imports = true
+
+[tool.ruff.lint.per-file-ignores]
+# Human-readable fault descriptions; wrapping them would hurt more than it helps.
+"src/fleet_api/faults.py" = ["E501"]

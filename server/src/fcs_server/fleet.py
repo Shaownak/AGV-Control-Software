@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Any
 
 from fleet_api import DecodeError, decode, decode_for_key, encode, keys
+from fleet_api.faults import lookup
 from fleet_api.keys import Topic
 from fleet_api.models import (
     AgvInfo,
@@ -20,6 +21,9 @@ from fleet_api.models import (
     DetectionsMsg,
     EventMsg,
     HealthReport,
+    LogChunk,
+    LogQuery,
+    LogRecord,
     PathMsg,
     PcHeartbeat,
     ScanMsg,
@@ -141,6 +145,8 @@ class FleetLink:
             if self.registry.update_info(msg):
                 self.store.record_agv(msg)
         elif isinstance(msg, AlarmMsg):
+            if not msg.suggested_fix and (info := lookup(msg.code)) is not None:
+                msg = msg.model_copy(update={"suggested_fix": info.fix_text})  # fill from the fault library
             self.registry.update_alarm(msg)
             self.store.record_alarm(msg)
             self.post({"type": "alarm", "alarm": msg.model_dump(mode="json")})
@@ -174,6 +180,23 @@ class FleetLink:
             if reply.request_id == req.request_id:
                 return reply
         return None
+
+    def logs(self, agv_id: int, req: LogQuery) -> list[LogRecord] | None:
+        """Log records from the AGV (it may answer with several chunks); None if it did not answer."""
+        raws = self._query(keys.agv_key(agv_id, Topic.LOGS), encode(req), self.settings.config_timeout_s)
+        if not raws:
+            return None
+        records: list[LogRecord] = []
+        for raw in raws:
+            try:
+                chunk = decode(raw, LogChunk)
+            except DecodeError as exc:
+                log.warning("bad log chunk from AGV %d: %s", agv_id, exc)
+                continue
+            if chunk.request_id == req.request_id:
+                records.extend(chunk.records)
+        records.sort(key=lambda r: r.stamp)
+        return records
 
     def config(self, agv_id: int, req: ConfigRequest) -> ConfigReply | None:
         for raw in self._query(

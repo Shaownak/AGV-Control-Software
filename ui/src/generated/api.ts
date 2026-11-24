@@ -92,6 +92,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agvs/{agv_id}/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agv Diagnostics */
+        get: operations["agv_diagnostics_api_v1_agvs__agv_id__diagnostics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agvs/{agv_id}/goal": {
         parameters: {
             query?: never;
@@ -268,6 +285,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/faults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fault Library */
+        get: operations["fault_library_api_v1_faults_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/fleet/stop-all": {
         parameters: {
             query?: never;
@@ -297,6 +331,43 @@ export interface paths {
         };
         /** Health */
         get: operations["health_api_v1_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/logs/{agv_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agv Logs */
+        get: operations["agv_logs_api_v1_logs__agv_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/logs/{agv_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Agv Logs
+         * @description Plain-text log file (one record per line, UTC timestamps) for support and troubleshooting.
+         */
+        get: operations["export_agv_logs_api_v1_logs__agv_id__export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -632,6 +703,33 @@ export interface components {
          * @enum {string}
          */
         AgvState: "BOOTING" | "HOMING" | "IDLE" | "RUNNING_MISSION" | "MANUAL" | "PAUSED" | "CHARGING" | "ESTOP" | "FAULT" | "OFFLINE";
+        /** AlarmMsg */
+        AlarmMsg: {
+            /**
+             * Active
+             * @default true
+             */
+            active?: boolean;
+            /** Agv Id */
+            agv_id: number;
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            severity: components["schemas"]["Severity"];
+            /** Stamp */
+            stamp?: number;
+            /**
+             * Suggested Fix
+             * @default
+             */
+            suggested_fix?: string;
+            /**
+             * V
+             * @default 1
+             */
+            v?: number;
+        };
         /** AlarmOut */
         AlarmOut: {
             /** Acked At */
@@ -750,6 +848,22 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** DiagnosticsOut */
+        DiagnosticsOut: {
+            /** Agv Id */
+            agv_id: number;
+            /** Alarms */
+            alarms: components["schemas"]["AlarmMsg"][];
+            /** Fault Bits */
+            fault_bits: number;
+            /** Faults */
+            faults: components["schemas"]["FaultView"][];
+            health: components["schemas"]["HealthReport"] | null;
+            /** Health Age S */
+            health_age_s: number | null;
+            /** Online */
+            online: boolean;
+        };
         /** DocSave */
         DocSave: {
             /** Base Version */
@@ -799,6 +913,44 @@ export interface components {
             /** User */
             user: string;
         };
+        /**
+         * FaultCategory
+         * @enum {string}
+         */
+        FaultCategory: "safety" | "power" | "drive" | "sensors" | "navigation" | "traffic" | "compute" | "config" | "network" | "mission";
+        /** FaultInfo */
+        FaultInfo: {
+            category: components["schemas"]["FaultCategory"];
+            /** Cause */
+            cause: string;
+            /** Code */
+            code: string;
+            /** Fix */
+            fix?: string[];
+            /** Mega Bit */
+            mega_bit?: number | null;
+            severity: components["schemas"]["Severity"];
+            /**
+             * Stops Motion
+             * @default false
+             */
+            stops_motion?: boolean;
+            /** Title */
+            title: string;
+        };
+        /**
+         * FaultView
+         * @description An active fault (from an alarm or an Arduino fault bit) with its library entry, if any.
+         */
+        FaultView: {
+            /** Code */
+            code: string;
+            info: components["schemas"]["FaultInfo"] | null;
+            /** Message */
+            message: string;
+            /** Source */
+            source: string;
+        };
         /** GoalBody */
         GoalBody: {
             /** Node Id */
@@ -824,12 +976,95 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HealthCheck */
+        HealthCheck: {
+            level: components["schemas"]["HealthLevel"];
+            /**
+             * Message
+             * @default
+             */
+            message?: string;
+            /** Name */
+            name: string;
+            /** Value */
+            value?: number | null;
+        };
+        /**
+         * HealthLevel
+         * @enum {string}
+         */
+        HealthLevel: "ok" | "warn" | "error" | "stale";
+        /** HealthReport */
+        HealthReport: {
+            /** Agv Id */
+            agv_id: number;
+            /** Checks */
+            checks?: components["schemas"]["HealthCheck"][];
+            /**
+             * Cpu Pct
+             * @default 0
+             */
+            cpu_pct?: number;
+            /**
+             * Cpu Temp C
+             * @default 0
+             */
+            cpu_temp_c?: number;
+            /**
+             * Disk Pct
+             * @default 0
+             */
+            disk_pct?: number;
+            /**
+             * Mem Pct
+             * @default 0
+             */
+            mem_pct?: number;
+            /** Stamp */
+            stamp?: number;
+            /**
+             * Uptime S
+             * @default 0
+             */
+            uptime_s?: number;
+            /**
+             * V
+             * @default 1
+             */
+            v?: number;
+        };
+        /**
+         * LogLevel
+         * @enum {string}
+         */
+        LogLevel: "debug" | "info" | "warning" | "error" | "critical";
+        /** LogRecord */
+        LogRecord: {
+            level: components["schemas"]["LogLevel"];
+            /** Message */
+            message: string;
+            /** Source */
+            source: string;
+            /** Stamp */
+            stamp: number;
+        };
         /** LoginBody */
         LoginBody: {
             /** Password */
             password: string;
             /** Username */
             username: string;
+        };
+        /** LogsOut */
+        LogsOut: {
+            /** Agv Id */
+            agv_id: number;
+            /** Records */
+            records?: components["schemas"]["LogRecord"][];
+            /** Since */
+            since: number;
+            /** Truncated */
+            truncated: boolean;
         };
         /** MapImport */
         MapImport: {
@@ -931,6 +1166,11 @@ export interface components {
          * @enum {string}
          */
         Role: "operator" | "engineer" | "admin";
+        /**
+         * Severity
+         * @enum {string}
+         */
+        Severity: "info" | "warning" | "error" | "critical";
         /** StopAllBody */
         StopAllBody: {
             /**
@@ -1268,6 +1508,37 @@ export interface operations {
             };
         };
     };
+    agv_diagnostics_api_v1_agvs__agv_id__diagnostics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agv_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     send_goal_api_v1_agvs__agv_id__goal_post: {
         parameters: {
             query?: {
@@ -1592,6 +1863,26 @@ export interface operations {
             };
         };
     };
+    fault_library_api_v1_faults_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FaultInfo"][];
+                };
+            };
+        };
+    };
     stop_all_api_v1_fleet_stop_all_post: {
         parameters: {
             query?: never;
@@ -1643,6 +1934,79 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    agv_logs_api_v1_logs__agv_id__get: {
+        parameters: {
+            query?: {
+                /** @description Unix seconds; default: last hour */
+                since?: number | null;
+                until?: number | null;
+                min_level?: components["schemas"]["LogLevel"];
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                agv_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_agv_logs_api_v1_logs__agv_id__export_get: {
+        parameters: {
+            query?: {
+                since?: number | null;
+                until?: number | null;
+                min_level?: components["schemas"]["LogLevel"];
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                agv_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

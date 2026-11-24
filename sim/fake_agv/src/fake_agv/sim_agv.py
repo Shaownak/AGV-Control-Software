@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from fleet_api.faults import encode_fault_codes, lookup
 from fleet_api.formats import MissionProgram, NodeType, RouteGraph, StepType, ValidationResult
 from fleet_api.limits import SafetyLimits, clamp_velocity
 from fleet_api.maps import MapDoc
@@ -80,62 +81,20 @@ class FaultKind(StrEnum):
     COMM_DROP = "comm_drop"  # AGV disappears from the network (handled by the fleet I/O)
 
 
-@dataclass(frozen=True)
-class AlarmDef:
-    code: str
-    severity: Severity
-    message: str
-    fix: str
-
-
-ALARMS: dict[str, AlarmDef] = {
-    "ESTOP-HW": AlarmDef(
-        "ESTOP-HW",
-        Severity.CRITICAL,
-        "Hardware E-stop pressed",
-        "Check the area, release the E-stop button, then clear faults and enable motion.",
-    ),
-    "ESTOP-SOFT": AlarmDef(
-        "ESTOP-SOFT",
-        Severity.CRITICAL,
-        "Soft E-stop latched",
-        "An engineer or admin must release the E-stop from the UI.",
-    ),
-    "BUMPER": AlarmDef(
-        "BUMPER",
-        Severity.ERROR,
-        "Bumper hit",
-        "Remove the obstacle, check the bumper switch, then clear faults.",
-    ),
-    "LIDAR-FAIL": AlarmDef(
-        "LIDAR-FAIL",
-        Severity.ERROR,
-        "LiDAR not publishing",
-        "Check the LiDAR USB cable and the powered USB hub; restart the AGV software.",
-    ),
-    "ARDUINO-LINK": AlarmDef(
-        "ARDUINO-LINK",
-        Severity.CRITICAL,
-        "Arduino link lost",
-        "Check the USB cable to the Arduino Mega and its power.",
-    ),
-    "MOTOR-FAULT": AlarmDef(
-        "MOTOR-FAULT",
-        Severity.ERROR,
-        "Hub motor fault",
-        "Check the RS485 wiring and the motor supply; clear faults to retry.",
-    ),
-    "BATTERY-LOW": AlarmDef("BATTERY-LOW", Severity.WARNING, "Battery low", "Send the AGV to a charger."),
-}
-
 FAULT_ALARM = {
-    FaultKind.ESTOP_BUTTON: "ESTOP-HW",
+    FaultKind.ESTOP_BUTTON: "ESTOP-A",
     FaultKind.BUMPER: "BUMPER",
     FaultKind.LIDAR: "LIDAR-FAIL",
     FaultKind.ARDUINO: "ARDUINO-LINK",
     FaultKind.MOTOR: "MOTOR-FAULT",
 }
-STOPPING_FAULTS = {FaultKind.ESTOP_BUTTON, FaultKind.BUMPER, FaultKind.ARDUINO, FaultKind.MOTOR}
+STOPPING_FAULTS = {
+    FaultKind.ESTOP_BUTTON,
+    FaultKind.BUMPER,
+    FaultKind.ARDUINO,
+    FaultKind.MOTOR,
+    FaultKind.LIDAR,
+}
 LATCHING_FAULTS = {FaultKind.ESTOP_BUTTON, FaultKind.BUMPER, FaultKind.MOTOR}
 
 
@@ -257,19 +216,21 @@ class SimAgv:
     def _raise_alarm(self, code: str) -> None:
         if code in self.alarms:
             return
-        d = ALARMS[code]
+        d = lookup(code)
+        assert d is not None, f"alarm code {code} missing from fleet_api.faults"
         msg = AlarmMsg(
             agv_id=self.agv_id,
             stamp=self._now,
             code=d.code,
             severity=d.severity,
-            message=d.message,
-            suggested_fix=d.fix,
+            message=d.title,
+            suggested_fix=d.fix_text,
             active=True,
         )
         self.alarms[code] = msg
         self.outbox.append(msg)
-        self._log(LogLevel.WARNING if d.severity is Severity.WARNING else LogLevel.ERROR, "alarm", d.message)
+        level = LogLevel.WARNING if d.severity in (Severity.INFO, Severity.WARNING) else LogLevel.ERROR
+        self._log(level, "alarm", f"{d.code}: {d.title}")
 
     def _clear_alarm(self, code: str) -> None:
         msg = self.alarms.pop(code, None)
@@ -317,12 +278,12 @@ class SimAgv:
         if kind not in LATCHING_FAULTS and (code := FAULT_ALARM.get(kind)):
             self._clear_alarm(code)
         if (
-            kind is FaultKind.ARDUINO
+            kind in (FaultKind.ARDUINO, FaultKind.LIDAR)
             and self.state is AgvState.FAULT
             and not self.latched
             and not (self.faults & STOPPING_FAULTS)
         ):
-            self._set_state(AgvState.IDLE, "Arduino link restored")
+            self._set_state(AgvState.IDLE, f"{kind.value} restored")
 
     # ------------------------------------------------------------ commands
 
@@ -988,10 +949,8 @@ class SimAgv:
         )
         speed = math.hypot(self.v[0], self.v[1])
         current = -8.0 if self.charging else 0.8 + 4.0 * speed
-        fault_bits = 0
-        for i, kind in enumerate(FaultKind):
-            if kind in self.faults or kind in self.latched:
-                fault_bits |= 1 << i
+        # Same meaning as the Arduino's fault bits (docs/serial_protocol.md section 3).
+        fault_bits = encode_fault_codes(list(self.alarms))
         return AgvStatus(
             agv_id=self.agv_id,
             stamp=self._now,

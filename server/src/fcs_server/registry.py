@@ -27,6 +27,7 @@ class AgvEntry:
     online: bool = False
     streams: dict[str, Envelope] = field(default_factory=dict)  # "scan", "detections:front", ...
     stream_seq: dict[str, int] = field(default_factory=dict)
+    stream_rx: dict[str, float] = field(default_factory=dict)  # monotonic receive time per stream
     alarms: dict[str, AlarmMsg] = field(default_factory=dict)
     display_name: str = ""
 
@@ -79,6 +80,7 @@ class Registry:
             e = self._entry(agv_id)
             e.streams[stream] = msg
             e.stream_seq[stream] = e.stream_seq.get(stream, 0) + 1
+            e.stream_rx[stream] = self.clock()
 
     def update_alarm(self, msg: AlarmMsg) -> None:
         with self._lock:
@@ -149,6 +151,21 @@ class Registry:
                     if seq > seen.get((e.agv_id, stream), 0):
                         out.append((e.agv_id, stream, seq, msg))
         return out
+
+    def stream(self, agv_id: int, stream: str) -> tuple[Envelope | None, float | None]:
+        """Latest message of a stream and its age in seconds (None, None if never received)."""
+        with self._lock:
+            e = self._agvs.get(agv_id)
+            if e is None or stream not in e.streams:
+                return None, None
+            return e.streams[stream], self.clock() - e.stream_rx.get(stream, 0.0)
+
+    def status_and_alarms(self, agv_id: int) -> tuple[AgvStatus | None, list[AlarmMsg]]:
+        with self._lock:
+            e = self._agvs.get(agv_id)
+            if e is None:
+                return None, []
+            return e.status, list(e.alarms.values())
 
     def view(self, agv_id: int) -> dict[str, Any] | None:
         with self._lock:

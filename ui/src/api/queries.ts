@@ -10,9 +10,13 @@ import type {
   CommandName,
   CommandReply,
   ControlOut,
+  DiagnosticsOut,
   DocInfo,
+  EventRecord,
+  FaultInfo,
   GoalBody,
   GoalOut,
+  LogsOut,
   MapImport,
   MapMeta,
   PublishOut,
@@ -139,4 +143,38 @@ export function useStopMapping() {
 
 export function sendGoal(agvId: number, goal: GoalBody): Promise<GoalOut> {
   return api<GoalOut>(`/agvs/${agvId}/goal`, { method: "POST", body: goal });
+}
+
+// ------------------------------------------------------------------ Diagnostics (P2.4)
+
+export function useFaultLibrary() {
+  return useQuery({ queryKey: ["faults"], queryFn: ({ signal }) => api<FaultInfo[]>("/faults", { signal }), staleTime: Infinity });
+}
+
+/** Health, decoded faults and alarms of one AGV, refreshed every 2 s while shown. */
+export function useDiagnostics(agvId: number | null) {
+  return useQuery({
+    queryKey: ["diagnostics", agvId],
+    queryFn: ({ signal }) => api<DiagnosticsOut>(`/agvs/${agvId ?? 0}/diagnostics`, { signal }),
+    enabled: agvId != null,
+    refetchInterval: 2000,
+  });
+}
+
+export function useAgvLogs(agvId: number | null, since: number, minLevel: string) {
+  return useQuery({
+    queryKey: ["logs", agvId, Math.floor(since / 60), minLevel],
+    queryFn: ({ signal }) => api<LogsOut>(`/logs/${agvId ?? 0}?since=${since}&min_level=${minLevel}&limit=2000`, { signal }),
+    enabled: agvId != null,
+    retry: false,
+  });
+}
+
+export function useAgvEvents(agvId: number | null) {
+  return useQuery({
+    queryKey: ["events", agvId],
+    queryFn: ({ signal }) => api<EventRecord[]>(`/events?agv_id=${agvId ?? 0}&limit=200`, { signal }),
+    enabled: agvId != null,
+    refetchInterval: 5000,
+  });
 }
