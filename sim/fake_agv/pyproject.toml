@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fake_agv"
+version = "0.1.0"
+description = "Pure-Python simulator of N swerve AGVs speaking the FCS fleet API over Zenoh (no ROS)"
+requires-python = ">=3.11"
+dependencies = ["fleet_api[zenoh]"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10"]
+
+[project.scripts]
+fake-agv = "fake_agv.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["fake_agv*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]
+
+[tool.mypy]
+strict = true
+packages = ["fake_agv"]
+plugins = ["pydantic.mypy"]
+mypy_path = "../../fleet_api"
+
+[[tool.mypy.overrides]]
+module = ["msgpack", "zenoh"]
+ignore_missing_imports = true

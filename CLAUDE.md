@@ -32,8 +32,11 @@ deploy/             Windows .msi + service, Linux .deb, Pi setup scripts
 
 ## Build / run / test
 Use PowerShell or cross-platform Python/npm scripts for Windows-native parts (no bash-only).
-- fleet_api: `cd fleet_api; python -m pip install -e .[dev]; python -m pytest`  (P0.3)
-- fake_agv:  `python -m fake_agv --count 5`  (P0.4)
+One venv at the repo root: `python -m venv .venv`, then
+`.\.venv\Scripts\python.exe -m pip install -e "fleet_api[dev,zenoh]" -e "sim/fake_agv[dev]"`.
+In each Python package: `python -m pytest`, `python -m ruff check .`, `python -m mypy` (strict).
+- fleet_api: after changing models run `python -m fleet_api.tsgen` (test fails if TS types are stale)
+- fake_agv:  `.\.venv\Scripts\python.exe -m fake_agv --count 5 --auto-start` (Zenoh on tcp/127.0.0.1:7447)
 - backend:   (P1.5)
 - ui:        (P1.6)
 - firmware:  `cd firmware/agv_mega; pio test -e native`  (P1.1)
