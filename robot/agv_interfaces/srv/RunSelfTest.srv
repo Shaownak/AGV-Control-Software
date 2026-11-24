@@ -1,0 +1,4 @@
+string[] checks                      # empty = all
+---
+bool ok
+HealthReport report

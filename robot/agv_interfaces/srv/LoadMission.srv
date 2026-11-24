@@ -1,0 +1,4 @@
+MissionProgram program
+---
+bool ok
+string message

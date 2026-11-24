@@ -1,0 +1,27 @@
+# Robot development container. From the repo root on Windows:
+#   .\scripts\robot.ps1 image | build | test | shell
+# Build outputs live in named volumes (fast; Windows bind mounts are slow for colcon).
+name: fcs-robot
+
+services:
+  dev:
+    build:
+      context: ../..
+      dockerfile: robot/docker/dev.Dockerfile
+    image: fcs/robot-dev:jazzy
+    working_dir: /ws
+    volumes:
+      - ..:/ws/src/robot
+      - ws_build:/ws/build
+      - ws_install:/ws/install
+      - ws_log:/ws/log
+    environment:
+      RMW_IMPLEMENTATION: rmw_zenoh_cpp
+      ROS_DOMAIN_ID: "0"
+    stdin_open: true
+    tty: true
+
+volumes:
+  ws_build:
+  ws_install:
+  ws_log:

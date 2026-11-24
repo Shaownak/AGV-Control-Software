@@ -56,7 +56,7 @@ string[] holding_locks
 string[] requested_locks
 bool loaded
 float32 speed_limit_m_s
-uint8 overtake_phase                 # see traffic_protocol.md
+uint8 overtake_phase                 # OVERTAKE_NONE=0 .. OVERTAKE_ABORTING=7, see traffic_protocol.md §4
 uint16 overtaking_agv_id             # 0 = none
 LockAck[] acks                       # zone-lock acknowledgements, see traffic_protocol.md §2
 uint32 roster_version
@@ -225,7 +225,7 @@ float32 uptime_s
 | `SetState.srv` | `string command` (`enable_motion`, `disable_motion`, `pause`, `resume`, `soft_estop`, `release_estop`, `clear_faults`), `string user`, `string role` | `bool ok, string message` |
 | `SetSpeedLimit.srv` | `float32 speed_limit_m_s, string user` | `bool ok, string message, float32 applied_m_s` |
 | `RunSelfTest.srv` | `string[] checks` (empty = all) | `bool ok, HealthReport report` |
-| `LoadRouteGraph.srv` | `RouteGraph graph` | `bool ok, string message` |
+| `LoadRouteGraph.srv` | `RouteGraph graph, bool force` (rollback) | `bool ok, string message` |
 | `LoadMission.srv` | `MissionProgram program` | `bool ok, string message` |
 | `StartMission.srv` | `string mission_id` | `bool ok, string message` |
 | `HomeSteering.srv` | `uint8 module_mask` | `bool ok, string message` |

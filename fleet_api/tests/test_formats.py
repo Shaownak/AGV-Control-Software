@@ -86,8 +86,11 @@ def test_unknown_node_and_duplicates(graph: RouteGraph) -> None:
 
 def test_unreachable_station() -> None:
     # make S1 only reachable, not left: one-way into S1
-    g = RouteGraph.from_yaml(GRAPH_YAML.replace("direction: two_way, passing_allowed: true",
-                                                "direction: one_way, passing_allowed: true"))
+    g = RouteGraph.from_yaml(
+        GRAPH_YAML.replace(
+            "direction: two_way, passing_allowed: true", "direction: one_way, passing_allowed: true"
+        )
+    )
     res = g.validate_graph()
     assert any("unreachable" in e for e in res.errors)
 
@@ -114,8 +117,10 @@ def test_mission_valid(graph: RouteGraph) -> None:
 
 
 def test_mission_loop_must_be_last() -> None:
-    bad = MISSION_YAML.replace("  - {type: wait_s, value: 20}\n  - {type: loop, value: 0}",
-                               "  - {type: loop, value: 0}\n  - {type: wait_s, value: 20}")
+    bad = MISSION_YAML.replace(
+        "  - {type: wait_s, value: 20}\n  - {type: loop, value: 0}",
+        "  - {type: loop, value: 0}\n  - {type: wait_s, value: 20}",
+    )
     with pytest.raises(ValidationError):
         MissionProgram.from_yaml(bad)
 

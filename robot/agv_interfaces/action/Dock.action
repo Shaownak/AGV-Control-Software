@@ -1,0 +1,7 @@
+string dock_node_id
+---
+bool ok
+string message
+---
+uint8 phase
+float32 error_m

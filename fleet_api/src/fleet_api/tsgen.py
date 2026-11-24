@@ -40,7 +40,7 @@ ROOT_MODELS: list[type[BaseModel]] = [
     formats.MissionProgram,
 ]
 
-DEFAULT_OUT = Path(__file__).resolve().parents[2] / "ui" / "src" / "generated" / "fleet_api.ts"
+DEFAULT_OUT = Path(__file__).resolve().parents[3] / "ui" / "src" / "generated" / "fleet_api.ts"
 
 
 def _ref_name(ref: str) -> str:

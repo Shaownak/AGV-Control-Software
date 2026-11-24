@@ -16,6 +16,7 @@ dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10"]
 fake-agv = "fake_agv.__main__:main"
 
 [tool.setuptools.packages.find]
+where = ["src"]
 include = ["fake_agv*"]
 
 [tool.pytest.ini_options]
@@ -35,7 +36,7 @@ select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF"]
 strict = true
 packages = ["fake_agv"]
 plugins = ["pydantic.mypy"]
-mypy_path = "../../fleet_api"
+mypy_path = "src,../../fleet_api/src"
 
 [[tool.mypy.overrides]]
 module = ["msgpack", "zenoh"]

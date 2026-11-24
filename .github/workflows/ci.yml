@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            fleet_api/pyproject.toml
+            sim/fake_agv/pyproject.toml
+      - name: Install
+        run: python -m pip install -e "fleet_api[dev,zenoh]" -e "sim/fake_agv[dev]"
+      - name: fleet_api
+        working-directory: fleet_api
+        run: |
+          python -m ruff check .
+          python -m ruff format --check .
+          python -m mypy
+          python -m pytest -q
+      - name: fake_agv
+        working-directory: sim/fake_agv
+        run: |
+          python -m ruff check .
+          python -m ruff format --check .
+          python -m mypy
+          python -m pytest -q
+      - name: TS types up to date
+        run: python -m fleet_api.tsgen --check
+      - name: agv_interfaces static check
+        run: |
+          python scripts/check_ros_interfaces.py robot/agv_interfaces
+          python -m pytest -q scripts/tests
+
+  robot:
+    name: ROS 2 Jazzy (colcon build + test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build dev image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: robot/docker/dev.Dockerfile
+          tags: fcs/robot-dev:jazzy
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: colcon build + test
+        run: docker run --rm -v "$PWD/robot:/ws/src/robot" fcs/robot-dev:jazzy bash /ws/src/robot/docker/colcon.sh test
+
+  # Added when the parts exist:
+  #   firmware (P1.1): PlatformIO `pio test -e native`, `pio run -e mega`, clang-format --dry-run
+  #   ui (P1.6): npm ci, eslint, vitest, `npm run tauri build -- --debug` on windows-latest + ubuntu-latest

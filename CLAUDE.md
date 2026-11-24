@@ -40,7 +40,9 @@ In each Python package: `python -m pytest`, `python -m ruff check .`, `python -m
 - backend:   (P1.5)
 - ui:        (P1.6)
 - firmware:  `cd firmware/agv_mega; pio test -e native`  (P1.1)
-- robot:     `docker compose -f robot/docker/compose.yaml run --rm dev colcon build`  (P0.5)
+- robot:     `.\scripts\robot.ps1 test` (Docker dev container: colcon build + test); quick check without
+  ROS: `python scripts/check_ros_interfaces.py robot/agv_interfaces`
+- all Windows-native checks (same as CI): `.\scripts\setup.ps1` once, then `.\scripts\test.ps1`
 Keep this section current as parts land.
 
 ## Coding rules

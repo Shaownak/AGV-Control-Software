@@ -1,0 +1,5 @@
+RouteGraph graph
+bool force                           # allow a lower version (rollback by an engineer)
+---
+bool ok
+string message

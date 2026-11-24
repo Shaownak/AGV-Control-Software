@@ -40,8 +40,14 @@ def test_detections_key() -> None:
 
 @pytest.mark.parametrize(
     "bad",
-    ["fcs/agv/3/status", "fcs/agv/03/nope", "other/agv/03/status", "fcs/agv/03", "fcs/agv/03/status/x",
-     "fcs/agv/007/status"],
+    [
+        "fcs/agv/3/status",
+        "fcs/agv/03/nope",
+        "other/agv/03/status",
+        "fcs/agv/03",
+        "fcs/agv/03/status/x",
+        "fcs/agv/007/status",
+    ],
 )
 def test_parse_rejects(bad: str) -> None:
     with pytest.raises(ValueError):

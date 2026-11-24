@@ -1,0 +1,7 @@
+# command: enable_motion, disable_motion, pause, resume, soft_estop, release_estop, clear_faults
+string command
+string user
+string role
+---
+bool ok
+string message

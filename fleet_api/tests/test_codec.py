@@ -74,8 +74,9 @@ def test_binary_body_roundtrip() -> None:
 
 
 def test_command_request() -> None:
-    req = CommandRequest(command=CommandName.SET_SPEED_LIMIT, params={"speed_limit_m_s": 0.3}, user="ana",
-                         role=Role.OPERATOR)
+    req = CommandRequest(
+        command=CommandName.SET_SPEED_LIMIT, params={"speed_limit_m_s": 0.3}, user="ana", role=Role.OPERATOR
+    )
     out = decode(encode(req), CommandRequest)
     assert out.command is CommandName.SET_SPEED_LIMIT and out.params["speed_limit_m_s"] == 0.3
     assert len(out.request_id) == 32

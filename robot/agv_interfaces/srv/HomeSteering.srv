@@ -1,0 +1,4 @@
+uint8 module_mask                    # bit0 left, bit1 right
+---
+bool ok
+string message

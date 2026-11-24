@@ -1,0 +1,9 @@
+string procedure                     # e.g. steering_zero, odometry, imu, lidar_offset, camera_intrinsics
+string params_json
+---
+bool ok
+string result_json
+---
+float32 progress                     # 0..1
+string step
+string data_json
