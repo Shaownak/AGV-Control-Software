@@ -32,8 +32,12 @@ Windows 11.
    ```
    or download the installer from docker.com → Products → Docker Desktop → Windows (AMD64).
    In the installer keep **"Use WSL 2 instead of Hyper-V"** ticked.
-4. Sign out and back in (the installer adds you to the `docker-users` group), then start Docker Desktop
-   and accept its terms.
+4. Make sure your account is in the local `docker-users` group (a silent/winget install may leave it
+   empty; check with `net localgroup docker-users`). If not, in an **administrator** PowerShell:
+   ```powershell
+   net localgroup docker-users "<DOMAIN>\<user>" /add
+   ```
+   Then **reboot** (enables WSL2 and the virtual machine platform), start Docker Desktop and accept its terms.
 5. Docker Desktop → Settings → Resources: give it at least 6 GB RAM and 4 CPUs (Gazebo needs more: 8 GB).
 6. Verify in a normal PowerShell:
    ```powershell

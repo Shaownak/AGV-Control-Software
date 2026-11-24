@@ -6,7 +6,8 @@ _Last updated: 2026-11-24 by Claude Code session 5_
 Phase 0: Foundations (acceptance blocked on Docker + GitHub remote); Windows-native Phase 1 work continues.
 
 ## In progress
-- Task: none open. Next Windows-native candidate: a Python codec of the Pi <-> Arduino serial protocol (for agv_base_driver, P1.2) mirroring firmware/agv_mega/lib/fcs_protocol with shared test vectors — pure Python, testable on Windows. P1.6 UI needs Node + Rust + VS Build Tools; P1.2–P1.4 need Docker.
+- Installed in session 6: Node.js 26.13.1 LTS + npm 11.20, Rust 1.100 (rustup, stable-x86_64-pc-windows-msvc), VS 2022 Build Tools (MSVC 14.44, Windows SDK 10.0.26100; a Rust hello-world builds and links), WSL (`wsl --install --no-distribution`), Docker Desktop 29.9.3. **Docker is not usable yet:** needs a reboot (WSL2/VM platform features) and the user in the local `docker-users` group (empty after the silent install). Then start Docker Desktop once and run `.\scripts\robot.ps1 test`.
+- Task: none open. Next Windows-native candidate: a Python codec of the Pi <-> Arduino serial protocol (for agv_base_driver, P1.2) mirroring firmware/agv_mega/lib/fcs_protocol with shared test vectors — pure Python, testable on Windows. P1.6 UI (Tauri) can start now: Node, Rust and the MSVC Build Tools are installed. P1.2–P1.4 need Docker running.
 - Exact next step: if Docker is installed, run `.\scripts\robot.ps1 test`, fix findings, mark P0.3b + P0.5 robot part done. Otherwise ask the user which task to take.
 - Notes: Python packages use src/ layout (see decisions). The UI (P1.6) consumes the backend's OpenAPI at /api/v1/openapi.json.
 - Notes: Git 2.56 + Python 3.12.10 + WinLibs GCC 16.2 installed via winget (user scope). Node LTS install (machine scope) was cancelled. Repo-local git identity set. In a fresh shell refresh PATH: `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')` (scripts/test.ps1 does this itself).
@@ -45,9 +46,8 @@ Phase 0: Foundations (acceptance blocked on Docker + GitHub remote); Windows-nat
 - 2026-11-24: Repository root is the working folder `D:\Control Software` (the `fleet-control/` of the master prompt) — so CLAUDE.md is picked up automatically by every session.
 
 ## Blockers / needs human
-- Docker Desktop not installed — needed for everything under `robot/` (P0.3 agv_interfaces build, P1.2–P1.4, Gazebo). Install steps were given to the user in session 1.
+- Docker Desktop installed (session 6) but not running yet — user must (1) add their account to `docker-users` in an admin PowerShell, (2) reboot, (3) start Docker Desktop and accept its terms. Needed for everything under `robot/` (P0.3b agv_interfaces build, P1.2–P1.4, Gazebo).
 - No git remote — CI (.github/workflows/ci.yml) has never run. User: create a GitHub repository and push (`git remote add origin <url>; git push -u origin main`) when ready.
-- Node.js LTS not installed (the admin prompt for the machine-wide installer was cancelled in session 1) — needed from P1.6 (UI). User: run `winget install --id OpenJS.NodeJS.LTS -e` and accept the admin prompt. Rust (`winget install --id Rustlang.Rustup -e`) + VS 2022 Build Tools (C++ workload) are needed for Tauri too (see docs/dev_setup_windows.md).
 - M0601 hub motor RS485 protocol document — needed for `M0601Bus` (team / motor vendor).
 - Arduino wiring diagram / pin map — firmware/agv_mega/include/pins.h is a proposal. Also needed: how the E-stop state is sensed (aux contact/opto, polarity), bumper switch type (NO/NC), TB6600 ENA wiring, level interface for the 6–36 V inductive sensors, contactor MOSFET gate pull-down (must exist), WS2812B LED count, INA226 shunt value. (Electrical/hardware team.)
 - Mechanical measurements: steps/deg (TB6600 microstep DIP setting), steering limits from the hub-motor cable, homing sensor offsets, sonar mounting angles, distance between the two hub modules (track). (Mechanical team; sent by the Pi as firmware config.)
