@@ -32,7 +32,7 @@ lanes:
 | `id` (node, lane) | string | `^[A-Za-z0-9_\-]{1,32}$`, unique within its kind |
 | `x`, `y` | float | metres in the map frame |
 | `type` | enum | `waypoint` \| `station` \| `charger` \| `dock` |
-| `heading` | float, optional | rad in (−π, π]; required for `dock`, optional elsewhere (omitted = any) |
+| `heading` | float, optional | rad, normalised to (−π, π] on load; required for `dock`, optional elsewhere (omitted = any) |
 | `from`, `to` | node id | must exist, `from ≠ to` |
 | `width_m` | float | 0.6 – 10.0 (the AGV is 0.45 m wide) |
 | `direction` | enum | `one_way` (from → to only) \| `two_way` |

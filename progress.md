@@ -6,13 +6,14 @@ _Last updated: 2026-11-24 by Claude Code session 1_
 Phase 0: Foundations
 
 ## In progress
-- Task: P0.3 fleet_api package (Pydantic schemas, Zenoh key helpers, MessagePack codec, TS types) — Windows part first; agv_interfaces ROS package waits for Docker
-- Exact next step: create fleet_api/pyproject.toml + fleet_api/fleet_api/{keys,models,codec,checksum}.py + tests, `pip install -e .[dev]`, pytest/ruff/mypy
+- Task: P0.4 sim/fake_agv — N simulated swerve AGVs, pure Python, fleet API over Zenoh, commands, faults
+- Exact next step: create sim/fake_agv/ package (pyproject, kinematics.py, agv.py state machine, node.py zenoh I/O, __main__.py CLI) + tests
 - Notes: Git 2.56 + Python 3.12.10 installed via winget (user scope). Node LTS install (machine scope) attempted. Repo-local git identity set. In a fresh shell refresh PATH: `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`
 
 ## Done
 - [x] P0.1 Monorepo skeleton, CLAUDE.md, progress.md, LICENSE placeholder, .gitignore, .gitattributes, module READMEs, docs/dev_setup_windows.md
 - [x] P0.2 Specs: docs/architecture, serial_protocol, hub_motor_bus, ros_interfaces, route_graph_format, mission_format, traffic_protocol, fleet_api, backend_api
+- [x] P0.3a fleet_api: keys, models (v1), MessagePack codec, route graph + mission formats with validation and checksums, safety limits, zenoh session helper, TS generator (ui/src/generated/fleet_api.ts). 46 tests incl. real Zenoh loopback pub/sub + query; ruff + mypy strict clean.
 
 ## Next up
 - [ ] P0.3b agv_interfaces ROS package (needs Docker dev container)
@@ -36,4 +37,4 @@ Phase 0: Foundations
 - Sim: (P0.4)
 - Backend: (P1.5)
 - UI: (P1.6)
-- Tests: (P0.3)
+- Tests: `.\.venv\Scripts\python.exe -m pytest fleet_api` (root venv `.venv`, Python 3.12; create with `python -m venv .venv` then `pip install -e "fleet_api[dev,zenoh]"`)
