@@ -1,0 +1,68 @@
+# CLAUDE.md — Fleet Control Station (FCS)
+
+Fleet control for up to 10+ industrial swerve-drive AGVs (Raspberry Pi 5 + Arduino Mega each).
+AGVs are fully autonomous and keep working with the PC off. The PC (Windows) builds maps,
+routes and missions, monitors, shows cameras, drives manually, tunes and troubleshoots.
+
+**Session protocol:** read this file and `progress.md` first; resume the "In progress" task;
+small tasks; after each: tests + lint, update `progress.md`, commit `P<phase>.<task>: <summary>`.
+Full spec: `MASTER_PROMPT.md` (Sections 3, 7 and 9 are binding).
+
+## Architecture (final)
+- **PC = Windows-native, NO ROS.** Backend (Python 3.12, FastAPI, zenoh-python, SQLite) and
+  Tauri 2 app run natively on Windows (must also build on Linux). Never install ROS on Windows.
+- **Fleet API** (`fleet_api/`) is the only PC <-> AGV boundary: Zenoh key expressions
+  `fcs/agv/<id>/...`, MessagePack payloads, versioned Pydantic schemas, generated TS types.
+- **Robots:** ROS 2 Jazzy in Docker on the Pi; `rmw_zenoh` peer-to-peer between AGVs,
+  namespace `/agv_<id>/`. `agv_agent` bridges ROS <-> fleet API.
+- `robot/` is built and tested only in the Docker dev container (or WSL2 Ubuntu 24.04).
+
+## Repository map
+```
+docs/               specs: architecture, protocols, formats, runbooks
+firmware/agv_mega/  Arduino Mega 2560 firmware (PlatformIO)      — native Windows
+robot/              ROS 2 workspace (agv_*) + docker/             — dev container only
+fleet_api/          shared fleet API schema (Python pkg + TS types) — native Windows
+server/fcs_server/  PC backend (FastAPI + zenoh-python)           — native Windows
+ui/                 Tauri 2 + React + TS app                      — native Windows
+sim/                fake_agv (pure Python), Gazebo worlds, scenarios
+deploy/             Windows .msi + service, Linux .deb, Pi setup scripts
+.github/workflows/  CI
+```
+
+## Build / run / test
+Use PowerShell or cross-platform Python/npm scripts for Windows-native parts (no bash-only).
+- fleet_api: `cd fleet_api; python -m pip install -e .[dev]; python -m pytest`  (P0.3)
+- fake_agv:  `python -m fake_agv --count 5`  (P0.4)
+- backend:   (P1.5)
+- ui:        (P1.6)
+- firmware:  `cd firmware/agv_mega; pio test -e native`  (P1.1)
+- robot:     `docker compose -f robot/docker/compose.yaml run --rm dev colcon build`  (P0.5)
+Keep this section current as parts land.
+
+## Coding rules
+- Python: type hints everywhere, ruff + mypy (strict for new modules), pytest.
+- TypeScript: strict, eslint, vitest. C++17 + clang-format. Firmware: non-blocking loop, no `delay()`.
+- Every module has a README (purpose, run command, parameters).
+- Every parameter has a default, units in its name or docs, and validation. No magic numbers in logic.
+- Prefer maintained packages (Nav2, slam_toolbox, robot_localization, rplidar_ros, MediaMTX).
+- Secrets / site settings in uncommitted config files with committed `.example` versions.
+- Unknown hardware facts: interface + mock + `TODO(hardware)` + blocker in `progress.md`. Never invent.
+- Never mark a task done unless its tests pass; hardware-only items are `DONE (sim) – needs hardware test`.
+
+## Hard safety rules (never violate)
+1. Safety never depends on the PC or the network. The hardware E-stop chain and the Arduino
+   watchdog work without the Pi.
+2. The Arduino opens the motor contactor on: bumper hit, a sonar range under the stop distance
+   while moving, Pi heartbeat lost for 200 ms, or an E-stop input.
+3. The base driver sends zero speed to the hub motors if no velocity command arrives for
+   300 ms (manual) or 500 ms (autonomous).
+4. A soft E-stop latches. It must be released deliberately from the UI by an engineer or admin,
+   and the AGV never auto-resumes.
+5. Manual control: dead-man timeout 300 ms, top speed 0.3 m/s by default, and only one
+   controller per AGV (control lock).
+6. Default limits: 0.5 m/s, 0.44 m/s², and steering range from config. No code path may exceed
+   the configured limits.
+7. An AGV never enters a lock zone it cannot confirm is free.
+8. Every state change and command is written to the audit log with the user and time.
+9. Don't write code that bypasses these rules for testing; use the simulator instead.

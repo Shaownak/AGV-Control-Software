@@ -1,0 +1,54 @@
+# --- OS / editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# --- Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Node / UI
+node_modules/
+ui/dist/
+*.tsbuildinfo
+.vite/
+
+# --- Tauri / Rust
+ui/src-tauri/target/
+ui/src-tauri/gen/schemas/
+
+# --- PlatformIO
+firmware/**/.pio/
+
+# --- ROS 2 / colcon
+robot/build/
+robot/install/
+robot/log/
+
+# --- Runtime data, secrets, site config (commit *.example instead)
+*.db
+*.sqlite
+*.log
+.env
+*.local.yaml
+*.local.toml
+secrets/
+data/
+!docs/**/data/
+
+# --- Claude Code local settings
+.claude/settings.local.json
