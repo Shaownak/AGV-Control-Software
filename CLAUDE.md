@@ -40,7 +40,8 @@ In each Python package: `python -m pytest`, `python -m ruff check .`, `python -m
 - backend:   `.\scripts\backend.ps1` (http://127.0.0.1:8470, docs /api/v1/docs; admin password in
   server/data/initial_admin_password.txt on first start). Config: server/config/fcs_server.example.toml
 - ui:        (P1.6)
-- firmware:  `cd firmware/agv_mega; pio test -e native`  (P1.1)
+- firmware:  `cd firmware/agv_mega; ..\..\.venv\Scripts\pio.exe test -e native` (needs WinLibs g++),
+  `pio run -e mega`; keep decisions in lib/ (native-tested), src/ is hardware glue only
 - robot:     `.\scripts\robot.ps1 test` (Docker dev container: colcon build + test); quick check without
   ROS: `python scripts/check_ros_interfaces.py robot/agv_interfaces`
 - all Windows-native checks (same as CI): `.\scripts\setup.ps1` once, then `.\scripts\test.ps1`

@@ -2,7 +2,7 @@
 .SYNOPSIS
   Lint, type-check and test the Windows-native parts of FCS (same checks as CI).
 .PARAMETER Only
-  Limit to some checks: fleet_api, fake_agv, server, interfaces. Default: all.
+  Limit to some checks: fleet_api, fake_agv, server, interfaces, firmware. Default: all.
 .EXAMPLE
   .\scripts\test.ps1
   .\scripts\test.ps1 -Only fake_agv
@@ -13,6 +13,8 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+# Pick up tools installed by winget (WinLibs g++) in this session.
+$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 $py = Join-Path $root ".venv\Scripts\python.exe"
 if (-not (Test-Path $py)) { throw "No .venv - run .\scripts\setup.ps1 first" }
 
@@ -41,6 +43,26 @@ foreach ($pkg in @(@{ Name = "fleet_api"; Dir = "fleet_api" }, @{ Name = "fake_a
 if (Test-Wanted "interfaces") {
     Invoke-Step "agv_interfaces: syntax" "." @("scripts/check_ros_interfaces.py", "robot/agv_interfaces")
     Invoke-Step "scripts: pytest" "." @("-m", "pytest", "-q", "scripts/tests")
+}
+if (Test-Wanted "firmware") {
+    $fw = "firmware/agv_mega"
+    $pio = Join-Path $root ".venv\Scripts\pio.exe"
+    $clang = Join-Path $root ".venv\Scripts\clang-format.exe"
+    $sources = Get-ChildItem -Path (Join-Path $root $fw) -Recurse -Include *.cpp, *.h |
+        Where-Object { $_.FullName -notmatch '[\\/]\.pio[\\/]' } | ForEach-Object { $_.FullName }
+    Write-Host "==> firmware: clang-format" -ForegroundColor Cyan
+    & $clang --dry-run --Werror @sources
+    if ($LASTEXITCODE -ne 0) { $failed.Add("firmware: clang-format") }
+    foreach ($step in @(@("test", "-e", "native"), @("run", "-e", "mega"))) {
+        Write-Host "==> firmware: pio $($step -join ' ')" -ForegroundColor Cyan
+        Push-Location (Join-Path $root $fw)
+        try {
+            & $pio @step
+            if ($LASTEXITCODE -ne 0) { $failed.Add("firmware: pio $($step -join ' ')") }
+        } finally {
+            Pop-Location
+        }
+    }
 }
 
 if ($failed.Count -gt 0) {

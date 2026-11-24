@@ -26,12 +26,12 @@ if (-not (Test-Path $venvPy)) {
 }
 
 & $venvPy -m pip install --upgrade pip --quiet
-& $venvPy -m pip install --quiet -e "fleet_api[dev,zenoh]" -e "sim/fake_agv[dev]" -e "server[dev]"
+& $venvPy -m pip install --quiet -e "fleet_api[dev,zenoh]" -e "sim/fake_agv[dev]" -e "server[dev]" platformio "clang-format==19.1.7"
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 
-foreach ($tool in @("node", "docker")) {
+foreach ($tool in @("g++", "node", "docker")) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
-        Write-Warning "$tool not found - see docs/dev_setup_windows.md (needed for the UI / robot parts)"
+        Write-Warning "$tool not found - see docs/dev_setup_windows.md (g++: firmware native tests; node: UI; docker: robot)"
     }
 }
 Write-Host "Setup complete. Run .\scripts\test.ps1"

@@ -75,6 +75,29 @@ jobs:
       - name: colcon build + test
         run: docker run --rm -v "$PWD/robot:/ws/src/robot" fcs/robot-dev:jazzy bash /ws/src/robot/docker/colcon.sh test
 
-  # Added when the parts exist:
-  #   firmware (P1.1): PlatformIO `pio test -e native`, `pio run -e mega`, clang-format --dry-run
+  firmware:
+    name: Firmware (native tests + Mega build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firmware/agv_mega
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('firmware/agv_mega/platformio.ini') }}
+      - name: Install PlatformIO + clang-format
+        run: python -m pip install platformio "clang-format==19.1.7"
+      - name: clang-format
+        run: find src include lib test -name '*.cpp' -o -name '*.h' | xargs clang-format --dry-run --Werror
+      - name: Native unit tests
+        run: pio test -e native
+      - name: Build for Arduino Mega (1 Mbaud and 115200 fallback)
+        run: pio run -e mega -e mega_115200
+
+  # Added when the part exists:
   #   ui (P1.6): npm ci, eslint, vitest, `npm run tauri build -- --debug` on windows-latest + ubuntu-latest

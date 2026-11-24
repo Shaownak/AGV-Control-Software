@@ -12,10 +12,12 @@ winget install --id Python.Python.3.12 -e --scope user
 winget install --id OpenJS.NodeJS.LTS -e
 winget install --id Rustlang.Rustup -e
 winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-python -m pip install --user platformio
+winget install --id BrechtSanders.WinLibs.POSIX.UCRT -e --scope user   # host g++ for firmware native tests
 ```
 
-Open a new terminal afterwards so `PATH` picks up the tools. WebView2 ships with Windows 11.
+Open a new terminal afterwards so `PATH` picks up the tools, then run `.\scripts\setup.ps1` — it creates
+`.venv` and installs the Python packages plus PlatformIO and clang-format into it. WebView2 ships with
+Windows 11.
 
 ## 2. Docker Desktop (for `robot/`)
 

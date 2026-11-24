@@ -86,26 +86,58 @@ After any of these, the contactor stays open until the cause is gone, `FAULT_CLE
 new `MOTION_ENABLE = 1` arrives. The Mega never re-closes the contactor by itself. On watchdog trip the
 lights switch to the fault pattern.
 
+Details fixed by the implementation (`firmware/agv_mega/lib/fcs_logic/src/fcs_safety.cpp`, unit-tested):
+
+- A `MOTION_ENABLE = 1` that arrives while any stop condition is active is ignored; so is one that arrives
+  before homing finished. Any stop condition (including starting a new homing) withdraws the enable.
+- Before the first heartbeat since boot the contactor is open but `HEARTBEAT_LOST` is **not** latched
+  (no fault on every power-up). Once heartbeats were seen, a 200 ms gap latches it.
+- When heartbeats stop, the last commanded velocity is discarded (treated as standing still).
+- "Moving" = `|v| > moving_threshold_mm_s` **or** `|wz| x spin_radius_mm > moving_threshold_mm_s`.
+  Translating: only sonars within `sonar_cone_cdeg` of the direction of travel count. Spinning in place:
+  every sonar counts. A range of 0 counts as an obstacle (fail safe). If no complete sonar sweep arrived for
+  1 s while moving, `SONAR_STOP` is raised (moving blind).
+- E-stop and bumper inputs act on the first sample; only their release is debounced (50 ms).
+- While an E-stop input is active the stepper drivers are disabled and homing is refused/aborted; while
+  heartbeats are missing the steering holds position.
+- The Mega's own AVR watchdog (120 ms) resets the MCU if the loop hangs; during reset the contactor pin is
+  an input, so the MOSFET gate needs a pull-down (`TODO(hardware)`, see `include/pins.h`).
+
 ## 5. Config keys (`CONFIG_SET`)
 
 Values are rejected (status 2) outside the stated range. Keys that move hardware are locked (status 3)
-while the contactor is closed.
+while the contactor is closed. **Required** keys (R) have no trustworthy default: until the Pi has sent
+every required key since boot, `CONFIG_INVALID` is set, homing is refused and the contactor stays open.
+Cross-key rules: `steer_min_cdeg < steer_max_cdeg`, `battery_critical_mv < battery_low_mv`.
+Source of truth: `firmware/agv_mega/lib/fcs_logic/src/fcs_config.cpp`.
 
 | Key | Name | Unit | Default | Range |
 |---|---|---|---|---|
-| 1 | `steps_per_deg_x1000` | steps/° × 1000 | `TODO(hardware)` (TB6600 microstep × 200 steps/rev × 4:1 belt / 360) | 1 000 – 1 000 000 |
-| 2 | `steer_min_cdeg` | c° | −9 000 (`TODO(hardware)`: measure cable limit) | −18 000 – 0 |
-| 3 | `steer_max_cdeg` | c° | 9 000 (`TODO(hardware)`) | 0 – 18 000 |
+| 1 | `steps_per_deg_x1000` (R) | steps/° × 1000 | placeholder 17 778 (`TODO(hardware)`: TB6600 microstep × 200 steps/rev × 4:1 belt / 360) | 1 000 – 1 000 000 |
+| 2 | `steer_min_cdeg` (R) | c° | placeholder −9 000 (`TODO(hardware)`: measure cable limit) | −18 000 – 0 |
+| 3 | `steer_max_cdeg` (R) | c° | placeholder 9 000 (`TODO(hardware)`) | 0 – 18 000 |
 | 4 | `steer_max_rate_cdeg_s` | c°/s | 18 000 | 100 – 72 000 |
 | 5 | `steer_max_accel_cdeg_s2` | c°/s² | 36 000 | 100 – 360 000 |
-| 6 | `home_offset_cdeg_0` | c° | 0 | −18 000 – 18 000 |
-| 7 | `home_offset_cdeg_1` | c° | 0 | −18 000 – 18 000 |
+| 6 | `home_offset_cdeg_0` (R) | c° (angle of the sensor edge, left module) | placeholder 0 | −18 000 – 18 000 |
+| 7 | `home_offset_cdeg_1` (R) | c° (right module) | placeholder 0 | −18 000 – 18 000 |
 | 8 | `sonar_stop_mm` | mm | 250 | 50 – 2 000 |
 | 9 | `moving_threshold_mm_s` | mm/s | 20 | 1 – 200 |
 | 10 | `battery_low_mv` | mV | 14 000 | 10 000 – 17 000 |
 | 11 | `battery_critical_mv` | mV | 13 200 | 10 000 – 17 000 |
 | 12 | `home_timeout_ms` | ms | 15 000 | 1 000 – 60 000 |
 | 13 | `sonar_max_range_mm` | mm | 4 000 | 500 – 4 000 |
+| 14 | `sonar_cone_cdeg` | c° (half-angle around the direction of travel) | 6 000 | 1 000 – 18 000 |
+| 15 | `battery_hysteresis_mv` | mV (BATTERY_LOW clears above low + this) | 200 | 0 – 2 000 |
+| 16 | `spin_radius_mm` | mm (for the "moving" test while spinning; half diagonal of 600 × 450) | 375 | 50 – 1 000 |
+| 17 | `home_speed_cdeg_s` | c°/s | 3 000 | 100 – 18 000 |
+| 18 | `home_step_cdeg` | c° (zig-zag search increment) | 1 000 | 100 – 9 000 |
+| 19 | `home_search_cdeg` | c° (max search amplitude around the start angle) | 9 000 (`TODO(hardware)`: within the cable range) | 500 – 18 000 |
+| 20–27 | `sonar_angle_cdeg_0..7` (R) | c° (mounting direction of each sonar, 0 = forward, CCW) | placeholders 0, 4 500, … 31 500 (`TODO(hardware)`) | 0 – 35 999 |
+
+Homing (`HOME_REQUEST`): each module sweeps an expanding zig-zag around its start angle (±1, ±2, … ×
+`home_step_cdeg` up to `home_search_cdeg`) and takes the reference on the sensor's inactive→active edge while
+moving in the negative direction, then drives to 0°. Timeout or no edge within the span → `FAILED` /
+`HOMING_FAILED`.
 
 Battery thresholds assume 4S LiPo (3.5 V / 3.3 V per cell). `config_crc` in `HELLO_ACK` lets the Pi detect a
 stale configuration and resend it.
@@ -123,7 +155,7 @@ The Mega overrides the pattern with `FAULT`/`ESTOP` whenever it opens the contac
 1. Pi sends `HELLO` every 200 ms until `HELLO_ACK`; checks protocol version (mismatch ⇒ FAULT, no motion).
 2. Pi sends all `CONFIG_SET` keys; checks every `CONFIG_VALUE` status and `config_crc`.
 3. Pi starts `HEARTBEAT` at 20 Hz and sends `HOME_REQUEST 0x03`.
-4. When both modules report `HOMED`, the agent may send `MOTION_ENABLE 1`.
+4. When both modules report `HOMED`, the agent may send `MOTION_ENABLE 1` (an enable sent earlier is ignored).
 
 ## 8. Pin map
 
