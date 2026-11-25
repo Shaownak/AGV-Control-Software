@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 import time
-from typing import Any
+from typing import Any, ClassVar
 
 import rclpy
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
@@ -22,11 +22,11 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import BatteryState, Imu, Range
 from std_srvs.srv import SetBool, Trigger
 
-from agv_interfaces.msg import AgvStatus, SonarArray, SteeringState
+from agv_interfaces.msg import AgvStatus, BaseStatus, SonarArray, SteeringState
 from agv_interfaces.srv import HomeSteering
 
 from . import mega_config
-from .arduino_link import ArduinoLink, SerialTransport, Transport
+from .arduino_link import ArduinoLink, LinkState, SerialTransport, Transport
 from .core import CoreParams, DriverCore
 from .driver import BaseDriver, BaseSnapshot
 from .hub_motor_bus import BusParams, HubMotorBus, M0601Bus, MockHubMotorBus
@@ -38,6 +38,7 @@ G_M_S2 = 9.80665
 CDEG_TO_RAD = math.pi / 18000.0
 SONAR_COUNT = 8
 DIAG_PERIOD_S = 1.0
+BASE_STATUS_PERIOD_S = 0.1
 # Fixed covariances until calibrated (TODO(hardware): measure on the AGV).
 ODOM_POSE_VAR = 0.01
 ODOM_TWIST_VAR = 0.005
@@ -83,6 +84,7 @@ class BaseDriverNode(Node):
         self.driver = BaseDriver(core, ArduinoLink(transport, mega_values), bus, bus_params)
         self.p = p
         self._next_diag = 0.0
+        self._next_base_status = 0.0
         self._last_reason = ""
 
         self.create_subscription(Twist, "cmd_vel", lambda m: self._on_cmd(m, manual=False), 10)
@@ -96,6 +98,7 @@ class BaseDriverNode(Node):
         self.pub_ranges = [self.create_publisher(Range, f"sonar/range_{i}", qos_profile_sensor_data)
                            for i in range(SONAR_COUNT)]
         self.pub_diag = self.create_publisher(DiagnosticArray, "/diagnostics", 10)
+        self.pub_base = self.create_publisher(BaseStatus, "base_status", 10)
         self.create_service(HomeSteering, "home_steering", self._srv_home)
         self.create_service(SetBool, "motion_enable", self._srv_enable)
         self.create_service(Trigger, "clear_faults", self._srv_clear)
@@ -193,6 +196,9 @@ class BaseDriverNode(Node):
         if snap.blocked_reason != self._last_reason:
             self._last_reason = snap.blocked_reason
             self.get_logger().info(f"motion {'allowed' if snap.motion_allowed else 'blocked: ' + snap.blocked_reason}")
+        if now >= self._next_base_status:
+            self._next_base_status = now + BASE_STATUS_PERIOD_S
+            self._publish_base_status(snap, stamp, now)
         if now >= self._next_diag:
             self._next_diag = now + DIAG_PERIOD_S
             self._publish_diag(snap, stamp)
@@ -281,6 +287,34 @@ class BaseDriverNode(Node):
             # on it (clear_on_max_reading). SonarArray keeps +inf (REP 117).
             m.range = float(max_m) if math.isinf(r) else r
             self.pub_ranges[i].publish(m)
+
+    _LINK_CODES: ClassVar[dict[LinkState, int]] = {
+        LinkState.HELLO: BaseStatus.LINK_HELLO, LinkState.CONFIG: BaseStatus.LINK_CONFIG,
+        LinkState.READY: BaseStatus.LINK_READY, LinkState.FAULT: BaseStatus.LINK_FAULT,
+    }
+
+    def _publish_base_status(self, snap: BaseSnapshot, stamp: Any, now: float) -> None:
+        link = self.driver.link
+        st = link.status
+        msg = BaseStatus()
+        msg.header.stamp = stamp
+        msg.link_state = self._LINK_CODES[link.state]
+        msg.status_fresh = link.status_fresh(now)
+        msg.link_fault_reason = link.fault_reason
+        if st is not None:
+            msg.contactor_closed = bool(st.contactor_closed)
+            msg.fault_bits = int(st.fault_bits)
+            msg.estop_inputs = int(st.estop_inputs)
+            msg.bumpers = int(st.bumpers)
+            msg.homing_state = [int(h) for h in st.homing_state]
+        msg.enable_requested = link.enable_requested
+        msg.motion_allowed = snap.motion_allowed
+        msg.blocked_reason = snap.blocked_reason
+        msg.motor_faults = [int(f) & 0xFF for f in snap.motor_faults]
+        msg.cmd_source = snap.output.source.value
+        msg.rx_crc_errors = link.decoder.stats.crc_errors
+        msg.resyncs = link.stats.resyncs
+        self.pub_base.publish(msg)
 
     def _publish_diag(self, snap: BaseSnapshot, stamp: Any) -> None:
         link = self.driver.link

@@ -3,7 +3,7 @@
 Enables motion (`motion_enable`), sends NavigateToPose goals in the map frame and compares the true position
 (the mock base's exact odometry; map == odom at the start of SLAM) with each goal.
 
-  ros2 run agv_bringup sim_nav_check --ros-args -r __ns:=/agv_1 -p goals:="[5.0, 1.0, 0.0, 5.5, 9.0, 1.57]"
+  ros2 run agv_bringup sim_nav_check --ros-args -r __ns:=/agv_01 -p goals:="[5.0, 1.0, 0.0, 5.5, 9.0, 1.57]"
 Exit code 0 = every goal reached within `tolerance_m`.
 """
 

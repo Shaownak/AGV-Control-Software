@@ -14,6 +14,7 @@ from fleet_api.models import (
     AgvInfo,
     AgvStatus,
     AlarmMsg,
+    CommandName,
     CommandReply,
     CommandRequest,
     ConfigReply,
@@ -54,6 +55,11 @@ SUBSCRIBED_TOPICS = (
     Topic.EVENT,
     Topic.DETECTIONS,
 )
+
+
+# Commands whose reply depends on slow work on the AGV (saving a SLAM map, restarting navigation, running the
+# self-test). They get the config timeout instead of the 2 s command timeout.
+SLOW_COMMANDS = frozenset({CommandName.START_MAPPING, CommandName.STOP_MAPPING, CommandName.SELF_TEST})
 
 
 class FleetLink:
@@ -170,8 +176,11 @@ class FleetLink:
         return out
 
     def command(self, agv_id: int, req: CommandRequest) -> CommandReply | None:
-        """Blocking request/reply; None if the AGV did not answer within command_timeout_s."""
-        for raw in self._query(keys.agv_key(agv_id, Topic.CMD), encode(req), self.settings.command_timeout_s):
+        """Blocking request/reply; None if the AGV did not answer in time (command_timeout_s, or
+        config_timeout_s for commands that do slow work on the AGV, see SLOW_COMMANDS)."""
+        slow = req.command in SLOW_COMMANDS
+        timeout_s = self.settings.config_timeout_s if slow else self.settings.command_timeout_s
+        for raw in self._query(keys.agv_key(agv_id, Topic.CMD), encode(req), timeout_s):
             try:
                 reply = decode(raw, CommandReply)
             except DecodeError as exc:

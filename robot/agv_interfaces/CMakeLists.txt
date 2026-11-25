@@ -11,6 +11,7 @@ find_package(action_msgs REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/AgvState.msg"
   "msg/AgvStatus.msg"
+  "msg/BaseStatus.msg"
   "msg/Alarm.msg"
   "msg/HealthCheck.msg"
   "msg/HealthReport.msg"

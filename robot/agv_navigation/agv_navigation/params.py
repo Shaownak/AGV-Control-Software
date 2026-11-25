@@ -16,15 +16,15 @@ from collections.abc import Mapping
 from typing import Any
 
 import yaml
+from fleet_api.keys import ros_namespace
 
 PLACEHOLDER = "<robot_namespace>"
 _NS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def agv_namespace(agv_id: int) -> str:
-    if not 1 <= agv_id <= 999:
-        raise ValueError("agv_id must be in 1..999")
-    return f"agv_{agv_id}"
+    """ROS namespace without the leading slash, as defined by the fleet API (7 -> "agv_07")."""
+    return ros_namespace(agv_id).lstrip("/")
 
 
 def namespaced_params(text: str, namespace: str, overrides: Mapping[str, Mapping[str, Any]] | None = None) -> str:

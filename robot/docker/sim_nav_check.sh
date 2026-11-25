@@ -15,15 +15,16 @@ export RMW_IMPLEMENTATION=rmw_zenoh_cpp
 ros2 run rmw_zenoh_cpp rmw_zenohd > "$OUT/zenohd.log" 2>&1 &
 ZENOHD=$!
 sleep 2
-ros2 launch agv_bringup agv.launch.py sim:=true nav_mode:=slam > "$OUT/launch.log" 2>&1 &
+ros2 launch agv_bringup agv.launch.py sim:=true agent:=false nav_mode:=slam > "$OUT/launch.log" 2>&1 &
 LAUNCH=$!
 sleep 40   # handshake, homing, lifecycle bring-up
-echo "--- lifecycle: bt_navigator $(ros2 lifecycle get /agv_1/bt_navigator), slam_toolbox $(ros2 lifecycle get /agv_1/slam_toolbox)"
-timeout 400 ros2 run agv_bringup sim_nav_check --ros-args -r __ns:=/agv_1 2>&1 | grep -v "^\s*$"
+echo "--- lifecycle: bt_navigator $(ros2 lifecycle get /agv_01/bt_navigator), slam_toolbox $(ros2 lifecycle get /agv_01/slam_toolbox)"
+timeout 400 ros2 run agv_bringup sim_nav_check --ros-args -r __ns:=/agv_01 2>&1 | grep -v "^\s*$"
 rc=${PIPESTATUS[0]}
-echo "--- map: $(timeout -s KILL 15 ros2 topic echo --once /agv_1/map --field info 2>&1 | grep -E 'width|height' | tr '\n' ' ')"
+echo "--- map: $(timeout -s KILL 15 ros2 topic echo --once /agv_01/map --field info 2>&1 | grep -E 'width|height' | tr '\n' ' ')"
 echo "--- errors in launch.log:"
 grep -E "\[(ERROR|FATAL)\]|process has died" "$OUT/launch.log" | cut -c1-200 | sort | uniq -c | sort -rn | head -15
+disown -a
 kill -INT "$LAUNCH" 2>/dev/null; sleep 5; kill -9 "$LAUNCH" "$ZENOHD" 2>/dev/null
 echo "sim_nav_check exit=$rc"
 exit "$rc"

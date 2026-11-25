@@ -1,0 +1,163 @@
+"""The agent's view of the robot (inputs) and the actions it can take on it (outputs).
+
+`node.py` fills `RobotView` from ROS topics every cycle and implements `RobotPort` with ROS services, actions
+and publishers. Tests use `FakeRobot`. Keeping this boundary small is what lets the agent core run without ROS.
+"""
+
+from __future__ import annotations
+
+import enum
+import math
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from fleet_api.maps import MapDoc, encode_gray_png
+
+HOMED = 2
+HOMING_FAILED = 3
+
+
+class NavResult(enum.Enum):
+    NONE = "none"  # no goal sent yet
+    ACTIVE = "active"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+@dataclass
+class RobotView:
+    """Snapshot of the robot, refreshed by the ROS node every cycle. Ages are seconds since the last message
+    (math.inf = never received)."""
+
+    # base driver (agv_interfaces/BaseStatus)
+    base_age_s: float = math.inf
+    base_link_ready: bool = False
+    base_link_fault: str = ""
+    contactor_closed: bool = False
+    fault_bits: int = 0
+    estop_inputs: int = 0
+    homing_state: tuple[int, int] = (0, 0)
+    motor_faults: tuple[int, int] = (0, 0)
+    # sensors
+    scan_age_s: float = math.inf
+    odom_age_s: float = math.inf
+    imu_age_s: float = math.inf
+    sonar_mm: list[int] = field(default_factory=lambda: [0xFFFF] * 8)
+    # navigation
+    nav_expected: bool = True  # False when no map is stored yet (odom only): boot does not wait for Nav2
+    nav_ready: bool = False  # Nav2 action server available
+    nav_result: NavResult = NavResult.NONE
+    nav_message: str = ""
+    pose: tuple[float, float, float] = (0.0, 0.0, 0.0)  # map frame
+    pose_ok: bool = False  # map -> base_link transform available
+    localization_score: float = 0.0  # 0..1
+    velocity: tuple[float, float, float] = (0.0, 0.0, 0.0)  # base_link frame
+    steering_rad: tuple[float, float] = (0.0, 0.0)
+    path: list[tuple[float, float, float]] = field(default_factory=list)  # current plan, map frame
+    # power
+    battery_pct: float = 0.0
+    battery_v: float = 0.0
+    battery_a: float = 0.0
+    charging: bool = False
+
+    @property
+    def homed(self) -> bool:
+        return self.homing_state == (HOMED, HOMED)
+
+    @property
+    def homing_failed(self) -> bool:
+        return HOMING_FAILED in self.homing_state
+
+
+class RobotPort(Protocol):
+    """Actions on the robot. Each returns (accepted, message); long-running ones report progress via RobotView."""
+
+    def set_motion_enabled(self, enabled: bool) -> tuple[bool, str]: ...
+    def clear_faults(self) -> tuple[bool, str]: ...
+    def home_steering(self) -> tuple[bool, str]: ...
+    def send_teleop(self, vx: float, vy: float, wz: float) -> None: ...
+    def navigate_to(self, x: float, y: float, theta: float) -> tuple[bool, str]: ...
+    def cancel_navigation(self) -> None: ...
+    def set_speed_limit(self, speed_m_s: float) -> None: ...
+    def start_mapping(self) -> tuple[bool, str]: ...
+    def stop_mapping(self, map_id: str, name: str, version: int) -> tuple[MapDoc | None, str]: ...
+    def activate_map(self, doc: MapDoc) -> tuple[bool, str]: ...
+    def reboot(self) -> tuple[bool, str]: ...
+
+
+@dataclass
+class FakeRobot:
+    """In-memory RobotPort + view for tests: records calls, lets tests script the robot's reactions."""
+
+    view: RobotView = field(default_factory=RobotView)
+    calls: list[tuple[str, tuple[object, ...]]] = field(default_factory=list)
+    teleop: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    speed_limit: float = 0.0
+    mapping: bool = False
+    active_map: str = ""
+    nav_accept: bool = True
+
+    def _call(self, name: str, *args: object) -> None:
+        self.calls.append((name, args))
+
+    def called(self, name: str) -> int:
+        return sum(1 for c in self.calls if c[0] == name)
+
+    def set_motion_enabled(self, enabled: bool) -> tuple[bool, str]:
+        self._call("set_motion_enabled", enabled)
+        if not enabled:
+            self.view.contactor_closed = False
+        elif self.view.homed and not self.view.fault_bits and not self.view.estop_inputs:
+            self.view.contactor_closed = True
+        return True, "requested"
+
+    def clear_faults(self) -> tuple[bool, str]:
+        self._call("clear_faults")
+        if not self.view.estop_inputs:
+            self.view.fault_bits = 0
+        return True, "sent"
+
+    def home_steering(self) -> tuple[bool, str]:
+        self._call("home_steering")
+        return True, "homing requested"
+
+    def send_teleop(self, vx: float, vy: float, wz: float) -> None:
+        self.teleop = (vx, vy, wz)
+
+    def navigate_to(self, x: float, y: float, theta: float) -> tuple[bool, str]:
+        self._call("navigate_to", x, y, theta)
+        if not self.nav_accept:
+            return False, "goal rejected"
+        self.view.nav_result = NavResult.ACTIVE
+        return True, "goal sent"
+
+    def cancel_navigation(self) -> None:
+        self._call("cancel_navigation")
+        if self.view.nav_result is NavResult.ACTIVE:
+            self.view.nav_result = NavResult.CANCELLED
+
+    def set_speed_limit(self, speed_m_s: float) -> None:
+        self.speed_limit = speed_m_s
+
+    def start_mapping(self) -> tuple[bool, str]:
+        self._call("start_mapping")
+        self.mapping = True
+        return True, "SLAM started"
+
+    def stop_mapping(self, map_id: str, name: str, version: int) -> tuple[MapDoc | None, str]:
+        self._call("stop_mapping", map_id, version)
+        self.mapping = False
+        img = encode_gray_png(4, 3, bytes([254] * 12))
+        doc = MapDoc(map_id=map_id, version=version, name=name, resolution_m=0.05, width=4, height=3,
+                     image_png=img).with_checksum()
+        return doc, "saved"
+
+    def activate_map(self, doc: MapDoc) -> tuple[bool, str]:
+        self._call("activate_map", doc.map_id)
+        self.active_map = doc.map_id
+        return True, "localizing on map"
+
+    def reboot(self) -> tuple[bool, str]:
+        self._call("reboot")
+        return False, "reboot needs host integration (deploy/pi, P4.3)"

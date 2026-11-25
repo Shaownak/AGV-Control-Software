@@ -1,7 +1,8 @@
 """Full AGV stack in /agv_<id>/: robot description, base driver, LiDAR, localization + Nav2.
 
-On the AGV:   ros2 launch agv_bringup agv.launch.py agv_id:=3 nav_mode:=localization map:=/data/maps/hall.yaml
+On the AGV:   ros2 launch agv_bringup agv.launch.py agv_id:=3          (agent + stored map from /data)
 Headless sim: ros2 launch agv_bringup agv.launch.py sim:=true nav_mode:=slam
+Without the agent (navigation only): ... agent:=false nav_mode:=localization map:=/data/maps/hall.yaml
   sim:=true uses the mock Mega + hub motors and sim_scan (2D raycast of worlds/hall.yaml) instead of the RPLIDAR.
 """
 
@@ -15,6 +16,8 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
+from agv_navigation.params import agv_namespace
+
 TF_REMAPS = [("/tf", "tf"), ("/tf_static", "tf_static")]
 URDF_ARGS = ("track_m", "lidar_x_m", "lidar_y_m", "lidar_z_m", "lidar_yaw_rad")
 LIDAR_BAUD = 256000  # RPLIDAR A2M12
@@ -25,9 +28,7 @@ def _setup(context: LaunchContext) -> list:
     base = get_package_share_directory("agv_base_driver")
     nav = get_package_share_directory("agv_navigation")
     agv_id = int(LaunchConfiguration("agv_id").perform(context))
-    if not 1 <= agv_id <= 999:
-        raise ValueError("agv_id must be in 1..999")
-    ns = f"agv_{agv_id}"
+    ns = agv_namespace(agv_id)  # fleet API convention: /agv_07
     sim = LaunchConfiguration("sim").perform(context).lower() == "true"
     urdf_args = {k: LaunchConfiguration(k).perform(context) for k in URDF_ARGS}
     robot_description = xacro.process_file(os.path.join(bringup, "urdf", "agv.urdf.xacro"),
@@ -56,22 +57,41 @@ def _setup(context: LaunchContext) -> list:
                          "angle_compensate": True,
                          "scan_mode": "Sensitivity"}],
             respawn=True, respawn_delay=2.0))
+    nav_mode = LaunchConfiguration("nav_mode").perform(context)
+    if LaunchConfiguration("agent").perform(context).lower() == "true":
+        # The agent runs the navigation stack itself (switches slam <-> localization for the PC).
+        csv = [e.strip() for e in LaunchConfiguration("zenoh_listen").perform(context).split(",") if e.strip()]
+        connect = [e.strip() for e in LaunchConfiguration("zenoh_connect").perform(context).split(",") if e.strip()]
+        actions.append(Node(
+            package="agv_agent", executable="agv_agent", name="agv_agent", namespace=ns, output="screen",
+            remappings=TF_REMAPS,
+            parameters=[{"agv_id": agv_id, "data_dir": LaunchConfiguration("data_dir").perform(context),
+                         "simulated": sim, "initial_nav_mode": "auto" if nav_mode == "localization" else nav_mode,
+                         "zenoh_listen": csv or [""], "zenoh_connect": connect or [""],
+                         "zenoh_multicast": LaunchConfiguration("zenoh_multicast").perform(context).lower() == "true"}],
+            respawn=True, respawn_delay=2.0))
+        return actions
     actions.append(IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(nav, "launch", "navigation.launch.py")),
-        launch_arguments={"agv_id": str(agv_id),
-                          "mode": LaunchConfiguration("nav_mode").perform(context),
+        launch_arguments={"agv_id": str(agv_id), "mode": "localization" if nav_mode == "auto" else nav_mode,
                           "map": LaunchConfiguration("map").perform(context)}.items()))
     return actions
 
 
 def generate_launch_description() -> LaunchDescription:
     return LaunchDescription([
-        DeclareLaunchArgument("agv_id", default_value="1"),
+        DeclareLaunchArgument("agv_id", default_value="1", description="AGV number; namespace /agv_<2-digit id>"),
         DeclareLaunchArgument("sim", default_value="false", description="mock hardware + simulated LiDAR"),
         DeclareLaunchArgument("world", default_value="", description="sim world YAML (default worlds/hall.yaml)"),
-        DeclareLaunchArgument("nav_mode", default_value="localization",
-                              description="slam | localization | odom_only"),
-        DeclareLaunchArgument("map", default_value="", description="map YAML for nav_mode:=localization"),
+        DeclareLaunchArgument("agent", default_value="true",
+                              description="start agv_agent (fleet API bridge); it then supervises navigation"),
+        DeclareLaunchArgument("nav_mode", default_value="auto",
+                              description="auto (stored map, else odom_only) | slam | localization | odom_only"),
+        DeclareLaunchArgument("map", default_value="", description="map YAML (agent:=false, localization only)"),
+        DeclareLaunchArgument("data_dir", default_value="/data", description="agent's persistent data"),
+        DeclareLaunchArgument("zenoh_listen", default_value="", description="fleet API endpoints, comma separated"),
+        DeclareLaunchArgument("zenoh_connect", default_value="", description="fleet API peers to connect to"),
+        DeclareLaunchArgument("zenoh_multicast", default_value="true", description="multicast scouting"),
         DeclareLaunchArgument("base_params", default_value="", description="base driver params file (per robot)"),
         DeclareLaunchArgument("lidar_port", default_value="/dev/agv_lidar", description="udev symlink (deploy/pi)"),
         # Mounting. TODO(hardware): measure per robot; track_m must match the base driver.

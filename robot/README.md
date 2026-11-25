@@ -17,5 +17,7 @@ Built and tested **only inside the Docker dev container** (or WSL2 Ubuntu 24.04)
 **Build / test (from Windows):**
 - `.\scripts\robot.ps1 test` — colcon build + test in the dev container
 - `.\scripts\robot.ps1 sim-nav` — full stack headless (mock hardware, sim LiDAR, SLAM, Nav2), drives goals
+- `.\scripts\robot.ps1 sim-agent` — agent end to end over the fleet API (SLAM, goals, teleop, map save, STOP ALL)
+- `.\scripts\robot.ps1 sim-serve` — one simulated AGV for the Windows backend / UI on tcp/127.0.0.1:7448
 - `.\scripts\robot.ps1 pi-image` — arm64 runtime image for the Pi (`docker/pi.Dockerfile`, run with `docker/pi.compose.yaml`)
-- `.\scripts	est.ps1 -Only robot` — ROS-free logic on Windows (ruff, mypy, pytest)
+- `.\scripts\test.ps1 -Only robot` — ROS-free logic on Windows (ruff, mypy, pytest)

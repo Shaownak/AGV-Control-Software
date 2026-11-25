@@ -9,6 +9,10 @@
   clean  - delete the build/install/log volumes
   sim-nav  - headless navigation check: mock hardware + simulated LiDAR + SLAM + Nav2, drives goals
              (robot/docker/sim_nav_check.sh; logs in robot/docker/out/)
+  sim-agent - end-to-end agent check: full sim stack + agv_agent driven over the fleet API
+             (robot/docker/agent_e2e.sh / agent_e2e.py; logs in robot/docker/out/)
+  sim-serve - serve one simulated AGV (full stack + agent) to the Windows backend on tcp/127.0.0.1:7448;
+             then: $env:FCS_ZENOH_CONNECT = "tcp/127.0.0.1:7448"; .\scripts\backend.ps1
   pi-image - build the arm64 AGV runtime image fcs/agv-pi:jazzy (buildx + QEMU; slow) and save it to
              robot/docker/out/agv-pi.tar for copying to the Pi
 .EXAMPLE
@@ -16,7 +20,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet("image", "build", "test", "shell", "clean", "sim-nav", "pi-image")]
+    [ValidateSet("image", "build", "test", "shell", "clean", "sim-nav", "sim-agent", "sim-serve", "pi-image")]
     [string]$Action = "test"
 )
 $ErrorActionPreference = "Stop"
@@ -34,6 +38,8 @@ switch ($Action) {
     "shell" { docker compose -f $compose run --rm dev bash }
     "clean" { docker compose -f $compose down --volumes }
     "sim-nav" { docker compose -f $compose run --rm dev bash /ws/src/robot/docker/sim_nav_check.sh }
+    "sim-agent" { docker compose -f $compose run --rm dev bash /ws/src/robot/docker/agent_e2e.sh }
+    "sim-serve" { docker compose -f $compose run --rm -p 7448:7448 dev bash /ws/src/robot/docker/sim_serve.sh }
     "pi-image" {
         $out = Join-Path $root "robot/docker/out"
         New-Item -ItemType Directory -Force $out | Out-Null

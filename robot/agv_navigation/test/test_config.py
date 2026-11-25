@@ -93,7 +93,7 @@ def test_namespacing() -> None:
     scan = ns["local_costmap"]["local_costmap"]["ros__parameters"]["obstacle_layer"]["scan"]
     assert scan["topic"] == "/agv_7/scan"
     assert PLACEHOLDER not in namespaced_params(NAV, "agv_7")
-    assert agv_namespace(12) == "agv_12"
+    assert agv_namespace(12) == "agv_12" and agv_namespace(7) == "agv_07"
     with pytest.raises(ValueError):
         agv_namespace(0)
     with pytest.raises(ValueError):

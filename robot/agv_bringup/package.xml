@@ -22,6 +22,7 @@
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>agv_base_driver</exec_depend>
   <exec_depend>agv_navigation</exec_depend>
+  <exec_depend>agv_agent</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

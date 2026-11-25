@@ -46,7 +46,10 @@ In each Python package: `python -m pytest`, `python -m ruff check .`, `python -m
 - robot:     `.\scripts\robot.ps1 test` (Docker dev container: colcon build + test; `robot.ps1 image` after
   Dockerfile changes). ROS-free robot Python logic on Windows: `.\scripts\test.ps1 -Only robot` (ruff/mypy
   configs in robot/). Headless SLAM + Nav2 goal check: `.\scripts\robot.ps1 sim-nav`; arm64 Pi image:
-  `.\scripts\robot.ps1 pi-image`. Quick interface check without ROS: `python scripts/check_ros_interfaces.py robot/agv_interfaces`
+  `.\scripts\robot.ps1 pi-image`. Agent end to end: `.\scripts\robot.ps1 sim-agent`; one full simulated AGV for
+  the Windows backend/UI: `.\scripts\robot.ps1 sim-serve`, then `$env:FCS_ZENOH_CONNECT="tcp/127.0.0.1:7448"` and
+  `.\scripts\backend.ps1` (REST flow check: `scripts/agent_backend_e2e.py`). Quick interface check without ROS:
+  `python scripts/check_ros_interfaces.py robot/agv_interfaces`. ROS namespace is `/agv_<2-digit id>` (fleet_api.keys)
 - all Windows-native checks (same as CI): `.\scripts\setup.ps1` once, then `.\scripts\test.ps1`
 Keep this section current as parts land.
 

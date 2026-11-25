@@ -64,8 +64,8 @@ jobs:
           cd robot
           python -m ruff check .
           python -m mypy
-          export PYTHONPATH="$PWD/agv_base_driver:$PWD/agv_navigation:$PWD/agv_bringup"
-          for pkg in agv_base_driver agv_navigation agv_bringup; do (cd "$pkg" && python -m pytest -q test); done
+          export PYTHONPATH="$PWD/agv_base_driver:$PWD/agv_navigation:$PWD/agv_bringup:$PWD/agv_agent"
+          for pkg in agv_base_driver agv_navigation agv_bringup agv_agent; do (cd "$pkg" && python -m pytest -q test); done
         shell: bash
 
   robot:

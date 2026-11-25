@@ -1,0 +1,679 @@
+"""AGV agent core: state machine, fleet API command handling, alarms, status/health assembly. No ROS, no Zenoh.
+
+Command semantics follow sim/fake_agv (the backend and UI are developed against it) with these robot-side rules
+(CLAUDE.md hard safety rules):
+- Soft E-stop latches (rule 4): motion disabled, navigation cancelled, manual control dropped. Only RELEASE_ESTOP
+  (engineer) unlatches it, and motion stays disabled until ENABLE_MOTION. It is accepted in every state.
+- Hardware stop conditions come from the Mega (contactor, E-stop inputs, bumpers, sonar stop, heartbeat watchdog):
+  the agent mirrors them as ESTOP / FAULT and cancels navigation, but never re-enables motion by itself.
+- Manual control needs the control lock (one session); teleop is accepted only from the holder in MANUAL, clamped
+  to the manual limit, and replaced by zero when no teleop arrived for the dead-man timeout (rule 5).
+- Every command and state change becomes an event (the PC writes them to the audit log, rule 8).
+"""
+
+from __future__ import annotations
+
+import math
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any
+
+from fleet_api.faults import decode_fault_bits, lookup
+from fleet_api.formats import MissionProgram, RouteGraph
+from fleet_api.limits import SafetyLimits, clamp_velocity
+from fleet_api.maps import MapDoc
+from fleet_api.models import (
+    COMMAND_MIN_ROLE,
+    AgvInfo,
+    AgvState,
+    AgvStatus,
+    AlarmMsg,
+    Battery,
+    CommandName,
+    CommandReply,
+    CommandRequest,
+    ConfigKind,
+    ConfigOp,
+    ConfigReply,
+    ConfigRequest,
+    Envelope,
+    EventMsg,
+    HealthCheck,
+    HealthLevel,
+    HealthReport,
+    LinkInfo,
+    LogLevel,
+    LogRecord,
+    PathMsg,
+    Pose2D,
+    Role,
+    Severity,
+    TeleopMsg,
+    Velocity2D,
+)
+
+from .config_store import ConfigStore, identity, parse_document
+from .robot import NavResult, RobotPort, RobotView
+from .system_health import SystemSample
+
+# Mega faults that open the contactor (docs/serial_protocol.md section 3-4).
+STOPPING_CODES = frozenset({"ESTOP-A", "ESTOP-B", "BUMPER", "SONAR-STOP", "HEARTBEAT-LOST", "HOMING-FAILED",
+                            "BATTERY-CRITICAL"})
+ESTOP_CODES = frozenset({"ESTOP-A", "ESTOP-B"})
+MOTION_TASK_STATES = (AgvState.IDLE, AgvState.PAUSED, AgvState.RUNNING_MISSION)
+MAX_PATH_POSES = 200
+
+
+@dataclass(frozen=True)
+class AgentParams:
+    name: str = ""
+    sw_version: str = "0.1.0"
+    simulated: bool = False
+    boot_timeout_s: float = 90.0  # base driver + Nav2 must be up by then, else FAULT
+    base_timeout_s: float = 1.0  # base_status older than this = base driver / Mega link lost
+    scan_timeout_s: float = 1.0  # LiDAR silent this long while not booting = LIDAR-FAIL (stops navigation)
+    cpu_hot_c: float = 80.0
+    disk_full_pct: float = 90.0
+    battery_low_pct: float = 20.0
+    log_buffer: int = 5000
+    capabilities: tuple[str, ...] = ("swerve", "teleop", "slam", "nav2", "collision_monitor", "sonar")
+
+    def __post_init__(self) -> None:
+        for name in ("boot_timeout_s", "base_timeout_s", "scan_timeout_s"):
+            if not getattr(self, name) > 0:
+                raise ValueError(f"{name} must be > 0")
+        if self.log_buffer < 100:
+            raise ValueError("log_buffer must be >= 100")
+
+
+@dataclass
+class _Goal:
+    x: float
+    y: float
+    theta: float
+    label: str
+
+
+@dataclass
+class AgentCore:
+    agv_id: int
+    robot: RobotPort
+    store: ConfigStore
+    now: float
+    params: AgentParams = field(default_factory=AgentParams)
+    limits: SafetyLimits = field(default_factory=SafetyLimits)
+
+    def __post_init__(self) -> None:
+        self.name = self.params.name or f"AGV-{self.agv_id:02d}"
+        self.state = AgvState.BOOTING
+        self.state_since = self.now
+        self.boot_time = self.now
+        self.estop_latched = False
+        self.speed_limit = self.limits.max_speed_m_s
+        self.loaded = False
+        self.signals: set[str] = set()
+        self.control_session = ""
+        self.teleop_target = (0.0, 0.0, 0.0)
+        self.last_teleop = -math.inf
+        self.goal: _Goal | None = None
+        self.mapping = False
+        self.view = RobotView()
+        self.alarms: dict[str, AlarmMsg] = {}
+        self._agent_alarms: set[str] = set()
+        self.outbox: deque[Envelope] = deque()
+        self.logs: deque[LogRecord] = deque(maxlen=self.params.log_buffer)
+        self.link = LinkInfo()
+        self.graph: RouteGraph | None = None
+        self.missions: dict[str, MissionProgram] = {}
+        self._load_stored()
+        self._log(LogLevel.INFO, "agent", f"{self.name} booting")
+
+    # ------------------------------------------------------------------ helpers
+    def _log(self, level: LogLevel, source: str, message: str) -> None:
+        self.logs.append(LogRecord(stamp=self.now, level=level, source=source, message=message))
+
+    def _event(self, kind: str, message: str, user: str = "", **data: Any) -> None:
+        self.outbox.append(EventMsg(agv_id=self.agv_id, stamp=self.now, kind=kind, message=message, user=user,
+                                    data=data))
+        self._log(LogLevel.INFO, "agent", f"{kind}: {message}" + (f" (by {user})" if user else ""))
+
+    def _set_state(self, state: AgvState, reason: str, user: str = "") -> None:
+        if state is self.state:
+            return
+        old, self.state, self.state_since = self.state, state, self.now
+        self._event("state", f"{old.value} -> {state.value}: {reason}", user, old=old.value, new=state.value)
+
+    def _raise_alarm(self, code: str) -> None:
+        if code in self.alarms:
+            return
+        info = lookup(code)
+        msg = AlarmMsg(agv_id=self.agv_id, stamp=self.now, code=code,
+                       severity=info.severity if info else Severity.ERROR,
+                       message=info.title if info else f"Unknown fault {code}",
+                       suggested_fix=info.fix_text if info else "")
+        self.alarms[code] = msg
+        self.outbox.append(msg)
+        level = LogLevel.WARNING if msg.severity in (Severity.INFO, Severity.WARNING) else LogLevel.ERROR
+        self._log(level, "alarm", f"{code}: {msg.message}")
+
+    def _clear_alarm(self, code: str) -> None:
+        msg = self.alarms.pop(code, None)
+        if msg is not None:
+            self.outbox.append(msg.model_copy(update={"active": False, "stamp": self.now}))
+            self._log(LogLevel.INFO, "alarm", f"{code} cleared")
+
+    def _load_stored(self) -> None:
+        gid = self.store.active_id(ConfigKind.ROUTE_GRAPH)
+        if gid and (doc := self.store.get(ConfigKind.ROUTE_GRAPH, gid)) and isinstance(doc.body, dict):
+            self.graph = RouteGraph.model_validate(doc.body)
+        for d in self.store.all(ConfigKind.MISSION):
+            if isinstance(d.body, dict):
+                p = MissionProgram.model_validate(d.body)
+                self.missions[p.mission_id] = p
+        for err in self.store.load_errors:
+            self._log(LogLevel.ERROR, "config", f"could not load {err}")
+
+    def startup_map(self) -> MapDoc | None:
+        """The active map stored on the AGV (used to start localization at boot, PC not needed)."""
+        mid = self.store.active_id(ConfigKind.MAP)
+        doc = self.store.get(ConfigKind.MAP, mid) if mid else None
+        if doc is None or not isinstance(doc.body, dict):
+            return None
+        return MapDoc.model_validate(doc.body)
+
+    # ------------------------------------------------------------------ hardware conditions
+    def _fault_codes(self, view: RobotView) -> set[str]:
+        codes = set(decode_fault_bits(view.fault_bits))
+        if self.state is AgvState.BOOTING:
+            codes.discard("CONFIG-INVALID")  # expected until the base driver has sent the config
+        return codes
+
+    def _hardware_stop(self, view: RobotView) -> tuple[AgvState, str] | None:
+        """A condition that stops the robot right now, or None. ESTOP wins over FAULT."""
+        if view.base_age_s > self.params.base_timeout_s:
+            return AgvState.FAULT, "base driver not responding"
+        codes = self._fault_codes(view)
+        if view.estop_inputs or codes & ESTOP_CODES:
+            return AgvState.ESTOP, "hardware E-stop"
+        if not view.base_link_ready:
+            return AgvState.FAULT, f"Mega link down {view.base_link_fault}".strip()
+        stopping = sorted(codes & STOPPING_CODES)
+        if stopping:
+            return AgvState.FAULT, "Mega fault " + ", ".join(stopping)
+        if "CONFIG-INVALID" in codes:
+            return AgvState.FAULT, "Mega configuration invalid"
+        if any(view.motor_faults):
+            return AgvState.FAULT, "hub motor fault"
+        if view.scan_age_s > self.params.scan_timeout_s:
+            return AgvState.FAULT, "LiDAR silent"
+        return None
+
+    def _sync_alarms(self, view: RobotView, sample: SystemSample | None) -> None:
+        agent: set[str] = set()
+        if self.estop_latched:
+            agent.add("ESTOP-SOFT")
+        if self.state is not AgvState.BOOTING:
+            if view.base_age_s > self.params.base_timeout_s or not view.base_link_ready:
+                agent.add("ARDUINO-LINK")
+            if any(view.motor_faults):
+                agent.add("MOTOR-FAULT")
+            if view.scan_age_s > self.params.scan_timeout_s:
+                agent.add("LIDAR-FAIL")
+            if view.nav_expected and view.nav_ready and not view.pose_ok and not self.mapping:
+                agent.add("LOCALIZATION-LOST")
+        if "NAV-GOAL-FAILED" in self._agent_alarms:
+            agent.add("NAV-GOAL-FAILED")  # stays until the next goal or clear_faults
+        if sample is not None:
+            if sample.cpu_temp_c >= self.params.cpu_hot_c:
+                agent.add("CPU-HOT")
+            if sample.disk_pct >= self.params.disk_full_pct:
+                agent.add("DISK-FULL")
+        if 0 < view.battery_pct < self.params.battery_low_pct and "BATTERY-LOW" not in self._fault_codes(view):
+            agent.add("BATTERY-LOW")
+        self._agent_alarms = agent
+        wanted = agent | (self._fault_codes(view) if view.base_age_s <= self.params.base_timeout_s else set())
+        for code in sorted(wanted - set(self.alarms)):
+            self._raise_alarm(code)
+        for code in sorted(set(self.alarms) - wanted):
+            self._clear_alarm(code)
+
+    def _stop_motion_tasks(self, reason: str) -> None:
+        if self.view.nav_result is NavResult.ACTIVE or self.goal is not None:
+            self.robot.cancel_navigation()
+        self._drop_control(reason)
+
+    def _drop_control(self, reason: str) -> None:
+        if not self.control_session:
+            return
+        self.control_session = ""
+        self.teleop_target = (0.0, 0.0, 0.0)
+        self.robot.send_teleop(0.0, 0.0, 0.0)
+        if self.state is AgvState.MANUAL:
+            self._set_state(AgvState.IDLE, f"manual control ended ({reason})")
+
+    # ------------------------------------------------------------------ cycle
+    def tick(self, now: float, view: RobotView, sample: SystemSample | None = None) -> None:
+        """Called at the agent rate (20 Hz) with a fresh robot view."""
+        self.now, self.view = now, view
+        hw = self._hardware_stop(view)
+        self._sync_alarms(view, sample)
+
+        if self.state is AgvState.BOOTING:
+            nav_ok = view.nav_ready or not view.nav_expected
+            if hw is None and nav_ok:
+                self._set_state(AgvState.IDLE if view.homed else AgvState.HOMING, "boot complete")
+            elif now - self.boot_time > self.params.boot_timeout_s:
+                missing = [n for n, ok in (("base driver", hw is None), ("navigation", nav_ok)) if not ok]
+                reason = hw[1] if hw else "navigation not ready"
+                self._set_state(AgvState.FAULT, f"boot timeout ({', '.join(missing)}): {reason}")
+            return
+
+        if hw is not None:
+            state, reason = hw
+            if self.estop_latched:
+                state = AgvState.ESTOP
+            if self.state is not state:
+                if self.state is AgvState.RUNNING_MISSION and self.goal:
+                    self._event("mission", f"goal {self.goal.label} interrupted: {reason}")
+                self._stop_motion_tasks(reason)
+                self._set_state(state, reason)
+        elif self.estop_latched:
+            self._set_state(AgvState.ESTOP, "soft E-stop latched")
+        elif self.state in (AgvState.FAULT, AgvState.ESTOP):
+            # Cause gone (latched Mega faults clear only after CLEAR_FAULTS). Motion stays disabled: the Mega
+            # needs a new MOTION_ENABLE, which only ENABLE_MOTION sends (no auto-resume).
+            self._set_state(AgvState.IDLE if view.homed else AgvState.HOMING, "fault cleared")
+
+        if self.state is AgvState.HOMING and view.homed:
+            self._set_state(AgvState.IDLE, "steering homed")
+        elif self.state is AgvState.IDLE and not view.homed and hw is None:
+            self._set_state(AgvState.HOMING, "steering not homed")
+
+        if self.state is AgvState.RUNNING_MISSION:
+            if view.nav_result is NavResult.SUCCEEDED:
+                self._event("mission", f"goal {self.goal.label if self.goal else ''} reached")
+                self.goal = None
+                self._set_state(AgvState.IDLE, "goal reached")
+            elif view.nav_result in (NavResult.FAILED, NavResult.CANCELLED):
+                label = self.goal.label if self.goal else ""
+                self._event("mission", f"goal {label} {view.nav_result.value}: {view.nav_message}")
+                if view.nav_result is NavResult.FAILED:
+                    self._agent_alarms.add("NAV-GOAL-FAILED")
+                    self._raise_alarm("NAV-GOAL-FAILED")
+                self.goal = None
+                self._set_state(AgvState.IDLE, f"goal {view.nav_result.value}")
+
+        if self.state is AgvState.MANUAL:
+            if now - self.last_teleop > self.limits.deadman_timeout_s:
+                self.teleop_target = (0.0, 0.0, 0.0)  # dead-man (rule 5)
+            self.robot.send_teleop(*self.teleop_target)
+
+    # ------------------------------------------------------------------ PC -> AGV
+    def handle_command(self, req: CommandRequest, now: float) -> CommandReply:
+        self.now = now
+        required = COMMAND_MIN_ROLE[req.command]
+        data: dict[str, Any] = {}
+        if not req.role.allows(required):
+            ok, msg = False, f"{req.command.value} needs role {required.value}"
+        elif self.state is AgvState.BOOTING and req.command not in (CommandName.PING, CommandName.SOFT_ESTOP):
+            ok, msg = False, "AGV is booting"
+        else:
+            try:
+                ok, msg, data = self._dispatch(req)
+            except (KeyError, TypeError, ValueError) as exc:
+                ok, msg, data = False, f"bad parameters: {exc}", {}
+        self._event("command", f"{req.command.value}: {'ok' if ok else 'rejected'} {msg}".strip(), req.user,
+                    command=req.command.value, ok=ok, role=req.role.value)
+        return CommandReply(agv_id=self.agv_id, stamp=now, request_id=req.request_id, ok=ok, message=msg,
+                            state=self.state, data=data)
+
+    def _dispatch(self, req: CommandRequest) -> tuple[bool, str, dict[str, Any]]:
+        c, p, user = req.command, req.params, req.user
+        v = self.view
+        hw = self._hardware_stop(v) if self.state is not AgvState.BOOTING else None
+        if c is CommandName.PING:
+            return True, "pong", {"agv_stamp": self.now}
+        if c is CommandName.SOFT_ESTOP:
+            self.estop_latched = True
+            self.robot.set_motion_enabled(False)
+            self._stop_motion_tasks("soft E-stop")
+            self.goal = None
+            self._set_state(AgvState.ESTOP, "soft E-stop", user)
+            self._agent_alarms.add("ESTOP-SOFT")
+            self._raise_alarm("ESTOP-SOFT")
+            return True, "soft E-stop latched", {}
+        if c is CommandName.RELEASE_ESTOP:
+            if not self.estop_latched and self.state is not AgvState.ESTOP:
+                return False, "no E-stop latched", {}
+            if v.estop_inputs:
+                return False, "hardware E-stop still pressed", {}
+            if self._fault_codes(v) & ESTOP_CODES:
+                return False, "clear the hardware E-stop fault first (clear_faults)", {}
+            self.estop_latched = False
+            self._agent_alarms.discard("ESTOP-SOFT")
+            self._clear_alarm("ESTOP-SOFT")
+            self._set_state(AgvState.IDLE if v.homed else AgvState.HOMING, "E-stop released", user)
+            return True, "released; motion stays disabled until enabled", {}
+        if c is CommandName.CLEAR_FAULTS:
+            self.robot.clear_faults()
+            self._agent_alarms.discard("NAV-GOAL-FAILED")
+            self._clear_alarm("NAV-GOAL-FAILED")
+            pending = sorted(self._fault_codes(v) & STOPPING_CODES)
+            if v.estop_inputs:
+                return False, "hardware E-stop still pressed", {"active": pending}
+            return True, "fault clear sent to the Mega" + (f" (was: {', '.join(pending)})" if pending else ""), \
+                {"active": pending}
+        if c is CommandName.ENABLE_MOTION:
+            if self.state not in (*MOTION_TASK_STATES, AgvState.MANUAL, AgvState.CHARGING):
+                return False, f"cannot enable motion in {self.state.value}", {}
+            if self.estop_latched or hw is not None:
+                return False, "E-stop or fault active", {}
+            ok, msg = self.robot.set_motion_enabled(True)
+            return ok, "motion enable requested" if ok else msg, {}
+        if c is CommandName.DISABLE_MOTION:
+            self.robot.set_motion_enabled(False)
+            return True, "motion disabled", {}
+        if c is CommandName.PAUSE:
+            if self.state is not AgvState.RUNNING_MISSION:
+                return False, f"nothing to pause in {self.state.value}", {}
+            self.robot.cancel_navigation()
+            self._set_state(AgvState.PAUSED, "paused", user)
+            return True, "paused", {}
+        if c is CommandName.RESUME:
+            if self.state is AgvState.ESTOP or self.estop_latched:
+                return False, "release the E-stop first", {}
+            if self.goal is None or self.state not in (AgvState.PAUSED, AgvState.IDLE):
+                return False, f"nothing to resume in {self.state.value}", {}
+            return self._start_goal(self.goal, user, "resumed")
+        if c is CommandName.SET_SPEED_LIMIT:
+            value = float(p["speed_limit_m_s"])
+            if not math.isfinite(value) or value <= 0:
+                return False, "speed limit must be > 0", {}
+            self.speed_limit = min(value, self.limits.max_speed_m_s)
+            self.robot.set_speed_limit(self.speed_limit)
+            return True, f"speed limit {self.speed_limit:.2f} m/s", {"applied_m_s": self.speed_limit}
+        if c in (CommandName.GOTO_POSE, CommandName.GOTO_NODE):
+            if self.state not in MOTION_TASK_STATES:
+                return False, f"cannot start motion tasks in {self.state.value}", {}
+            if not v.nav_ready:
+                return False, "navigation is not running", {}
+            goal = self._goal_from(c, p)
+            if isinstance(goal, str):
+                return False, goal, {}
+            return self._start_goal(goal, user, c.value)
+        if c is CommandName.START_MISSION:
+            return False, "mission programs run in agv_route (P3.2); use goto_node / goto_pose for now", {}
+        if c is CommandName.CANCEL_MISSION:
+            if self.goal is None and self.state not in (AgvState.RUNNING_MISSION, AgvState.PAUSED):
+                return False, "no mission running", {}
+            self.robot.cancel_navigation()
+            self.goal = None
+            if self.state in (AgvState.RUNNING_MISSION, AgvState.PAUSED):
+                self._set_state(AgvState.IDLE, "mission cancelled", user)
+            return True, "cancelled", {}
+        if c is CommandName.SIGNAL:
+            self.signals.add(str(p["name"]))
+            return True, "signal set", {}
+        if c is CommandName.SET_LOADED:
+            self.loaded = bool(p["loaded"])
+            return True, f"loaded={self.loaded}", {}
+        if c is CommandName.ACQUIRE_CONTROL:
+            session = str(p["session_id"])
+            if not session:
+                return False, "session_id required", {}
+            if self.control_session and self.control_session != session:
+                return False, "control is held by another session", {}
+            if self.state not in (AgvState.IDLE, AgvState.PAUSED, AgvState.MANUAL):
+                return False, f"cannot take manual control in {self.state.value}", {}
+            self.control_session = session
+            self.teleop_target = (0.0, 0.0, 0.0)
+            self._set_state(AgvState.MANUAL, "manual control", user)
+            return True, "control acquired", {}
+        if c is CommandName.RELEASE_CONTROL:
+            if self.control_session != str(p["session_id"]):
+                return False, "not the control holder", {}
+            self._drop_control("released")
+            return True, "control released", {}
+        if c is CommandName.START_MAPPING:
+            if self.mapping:
+                return False, "mapping already running", {}
+            if self.state not in (AgvState.IDLE, AgvState.MANUAL, AgvState.PAUSED):
+                return False, f"cannot start mapping in {self.state.value}", {}
+            ok, msg = self.robot.start_mapping()
+            self.mapping = ok
+            return ok, msg, {}
+        if c is CommandName.STOP_MAPPING:
+            return self._stop_mapping(p, user)
+        if c is CommandName.HOME_STEERING:
+            if self.state not in (AgvState.IDLE, AgvState.FAULT, AgvState.HOMING):
+                return False, f"cannot home in {self.state.value}", {}
+            ok, msg = self.robot.home_steering()
+            if ok and hw is None:
+                self._set_state(AgvState.HOMING, "homing requested", user)
+            return ok, msg, {}
+        if c is CommandName.SELF_TEST:
+            report = self.health(None)
+            errors = [ch.name for ch in report.checks if ch.level is HealthLevel.ERROR]
+            msg = "self-test passed" if not errors else "self-test failed: " + ", ".join(errors)
+            return not errors, msg, {"report": report.model_dump(mode="json")}
+        if c is CommandName.REBOOT:
+            ok, msg = self.robot.reboot()
+            return ok, msg, {}
+        return False, f"unsupported command {c.value}", {}
+
+    def _goal_from(self, c: CommandName, p: dict[str, Any]) -> _Goal | str:
+        if c is CommandName.GOTO_POSE:
+            x, y = float(p["x"]), float(p["y"])
+            theta = float(p.get("theta", self.view.pose[2]))
+            if not all(math.isfinite(a) for a in (x, y, theta)):
+                return "pose must be finite"
+            return _Goal(x, y, theta, f"({x:.2f}, {y:.2f})")
+        if self.graph is None:
+            return "no route graph loaded"
+        node_id = str(p["node_id"])
+        node = next((n for n in self.graph.nodes if n.id == node_id), None)
+        if node is None:
+            return f"unknown node {node_id}"
+        theta = node.heading if node.heading is not None else self.view.pose[2]
+        return _Goal(node.x, node.y, theta, node_id)
+
+    def _start_goal(self, goal: _Goal, user: str, reason: str) -> tuple[bool, str, dict[str, Any]]:
+        ok, msg = self.robot.navigate_to(goal.x, goal.y, goal.theta)
+        if not ok:
+            return False, msg, {}
+        self.goal = goal
+        self._agent_alarms.discard("NAV-GOAL-FAILED")
+        self._clear_alarm("NAV-GOAL-FAILED")
+        self._set_state(AgvState.RUNNING_MISSION, f"{reason} {goal.label}", user)
+        return True, "goal accepted", {}
+
+    def _stop_mapping(self, p: dict[str, Any], user: str) -> tuple[bool, str, dict[str, Any]]:
+        if not self.mapping:
+            return False, "mapping is not running", {}
+        map_id = str(p.get("map_id", ""))
+        version = self.store.next_version(ConfigKind.MAP, map_id) if map_id else 0
+        doc, msg = self.robot.stop_mapping(map_id, str(p.get("name", "")), version)
+        if doc is None:
+            return False, msg, {}
+        ok, smsg = self.store.put(ConfigKind.MAP, doc.map_id, doc.version, doc.to_wire(), doc.checksum)
+        if not ok:
+            return False, smsg, {}
+        self.mapping = False
+        aok, amsg = self.robot.activate_map(doc)
+        if aok:
+            self.store.set_active(ConfigKind.MAP, doc.map_id)
+        self._event("mapping", f"map {doc.map_id} v{doc.version} saved ({doc.width}x{doc.height} px)", user)
+        return True, "map saved" + ("" if aok else f"; localization not started: {amsg}"), {
+            "map_id": doc.map_id, "version": doc.version, "width": doc.width, "height": doc.height,
+            "checksum": doc.checksum}
+
+    def handle_teleop(self, msg: TeleopMsg, now: float) -> bool:
+        """Accept teleop only from the control holder in MANUAL (rule 5)."""
+        if self.state is not AgvState.MANUAL or not self.control_session or msg.session_id != self.control_session:
+            return False
+        self.last_teleop = now
+        if not msg.deadman:
+            self.teleop_target = (0.0, 0.0, 0.0)
+        else:
+            limit = min(self.speed_limit, self.limits.manual_max_speed_m_s)
+            self.teleop_target = clamp_velocity(msg.vx, msg.vy, msg.wz, limit, self.limits.max_yaw_rate_rad_s)
+        return True
+
+    def stop_all(self, user: str, now: float) -> None:
+        if not self.estop_latched:
+            self.handle_command(CommandRequest(command=CommandName.SOFT_ESTOP, user=user, role=Role.OPERATOR), now)
+
+    def handle_config(self, req: ConfigRequest, now: float) -> ConfigReply:
+        self.now = now
+
+        def reply(ok: bool, message: str = "", **kw: Any) -> ConfigReply:
+            return ConfigReply(agv_id=self.agv_id, stamp=now, request_id=req.request_id, ok=ok, message=message, **kw)
+
+        kind = req.kind
+        if req.op is ConfigOp.LIST:
+            return reply(True, items=self.store.items(kind))
+        if req.op is ConfigOp.GET:
+            doc = self.store.get(kind, req.doc_id)
+            if doc is None:
+                return reply(False, f"no {kind.value} {req.doc_id!r}")
+            return reply(True, doc_id=doc.doc_id, version=doc.version, checksum=doc.checksum, body=doc.body)
+        if req.op is ConfigOp.ACTIVATE:
+            return self._activate(req, reply)
+        # PUT
+        if not Role(req.role).allows(Role.ENGINEER):
+            return reply(False, "publishing configuration needs role engineer")
+        if req.body is None:
+            return reply(False, "empty body")
+        doc_id, version, checksum = req.doc_id, req.version, ""
+        parsed = None
+        if kind in ConfigStore.PARSED_KINDS:
+            if not isinstance(req.body, dict):
+                return reply(False, "body must be a document map")
+            err, parsed = parse_document(kind, req.body, self.graph)
+            if parsed is None:
+                return reply(False, err)
+            doc_id, version, checksum = identity(parsed)
+        ok, msg = self.store.put(kind, doc_id, version, req.body, checksum, req.force)
+        if not ok:
+            return reply(False, msg)
+        if isinstance(parsed, RouteGraph) and self.state is not AgvState.RUNNING_MISSION:
+            self.graph = parsed  # activate now; while driving it stays staged until ACTIVATE
+            self.store.set_active(kind, doc_id)
+        elif isinstance(parsed, MissionProgram):
+            self.missions[parsed.mission_id] = parsed
+        self._event("config", f"{kind.value} {doc_id} v{version} stored", req.user)
+        return reply(True, "stored", doc_id=doc_id, version=version, checksum=checksum)
+
+    def _activate(self, req: ConfigRequest, reply: Any) -> ConfigReply:
+        doc = self.store.get(req.kind, req.doc_id)
+        if doc is None or not isinstance(doc.body, dict):
+            return reply(False, f"no {req.kind.value} {req.doc_id!r} stored")  # type: ignore[no-any-return]
+        if req.kind is ConfigKind.ROUTE_GRAPH:
+            self.graph = RouteGraph.model_validate(doc.body)
+        elif req.kind is ConfigKind.MAP:
+            if self.mapping:
+                return reply(False, "stop mapping before activating a map")  # type: ignore[no-any-return]
+            if self.state is AgvState.RUNNING_MISSION:
+                return reply(False, "cannot change the map while driving a goal")  # type: ignore[no-any-return]
+            ok, msg = self.robot.activate_map(MapDoc.model_validate(doc.body))
+            if not ok:
+                return reply(False, msg)  # type: ignore[no-any-return]
+        else:
+            return reply(False, "activate supports route graphs and maps")  # type: ignore[no-any-return]
+        self.store.set_active(req.kind, req.doc_id)
+        self._event("config", f"{req.kind.value} {req.doc_id} activated", req.user)
+        return reply(True, "activated", doc_id=doc.doc_id, version=doc.version)  # type: ignore[no-any-return]
+
+    # ------------------------------------------------------------------ AGV -> PC
+    def status(self) -> AgvStatus:
+        v = self.view
+        return AgvStatus(
+            agv_id=self.agv_id, stamp=self.now, state=self.state,
+            pose=Pose2D(x=v.pose[0], y=v.pose[1], theta=v.pose[2]),
+            velocity=Velocity2D(vx=v.velocity[0], vy=v.velocity[1], wz=v.velocity[2]),
+            battery=Battery(pct=max(0.0, min(100.0, v.battery_pct)), voltage_v=max(0.0, v.battery_v),
+                            current_a=v.battery_a, charging=v.charging),
+            motion_enabled=v.contactor_closed, estop_latched=self.estop_latched, speed_limit_m_s=self.speed_limit,
+            map_id=self.store.active_id(ConfigKind.MAP),
+            route_graph_version=self.graph.version if self.graph else 0,
+            loaded=self.loaded, localization_score=max(0.0, min(1.0, v.localization_score)),
+            fault_bits=v.fault_bits, active_alarms=len(self.alarms), control_session=self.control_session,
+            link=self.link, steering_rad=list(v.steering_rad),
+        )
+
+    def info(self) -> AgvInfo:
+        return AgvInfo(agv_id=self.agv_id, stamp=self.now, name=self.name, sw_version=self.params.sw_version,
+                       capabilities=list(self.params.capabilities), link=self.link, simulated=self.params.simulated)
+
+    def path(self) -> PathMsg:
+        pts = self.view.path if self.state is AgvState.RUNNING_MISSION else []
+        step = max(1, math.ceil(len(pts) / MAX_PATH_POSES))
+        poses = [Pose2D(x=x, y=y, theta=t) for x, y, t in pts[::step]][:MAX_PATH_POSES]
+        return PathMsg(agv_id=self.agv_id, stamp=self.now, poses=poses)
+
+    def health(self, sample: SystemSample | None) -> HealthReport:
+        v, p = self.view, self.params
+
+        def age_check(name: str, age: float, limit: float, ok_msg: str) -> HealthCheck:
+            if math.isinf(age):
+                return HealthCheck(name=name, level=HealthLevel.ERROR, message="no data")
+            level = HealthLevel.OK if age <= limit else HealthLevel.ERROR
+            return HealthCheck(name=name, level=level, message=ok_msg if level is HealthLevel.OK else
+                               f"last message {age:.1f} s ago", value=round(age, 3))
+
+        codes = sorted(self._fault_codes(v))
+        checks = [
+            age_check("base_driver", v.base_age_s, p.base_timeout_s, "base driver running"),
+            HealthCheck(name="mega_link", level=HealthLevel.OK if v.base_link_ready else HealthLevel.ERROR,
+                        message="ready" if v.base_link_ready else (v.base_link_fault or "not ready")),
+            HealthCheck(name="mega_faults", level=HealthLevel.ERROR if set(codes) & STOPPING_CODES
+                        else HealthLevel.WARN if codes else HealthLevel.OK,
+                        message=", ".join(codes) or "none", value=float(v.fault_bits)),
+            HealthCheck(name="steering_homed", level=HealthLevel.OK if v.homed else
+                        HealthLevel.ERROR if v.homing_failed else HealthLevel.WARN,
+                        message="homed" if v.homed else f"homing state {list(v.homing_state)}"),
+            HealthCheck(name="hub_motors", level=HealthLevel.ERROR if any(v.motor_faults) else HealthLevel.OK,
+                        message=f"fault flags {list(v.motor_faults)}" if any(v.motor_faults) else "ok"),
+            age_check("lidar", v.scan_age_s, p.scan_timeout_s, "scan received"),
+            age_check("odometry", v.odom_age_s, 0.5, "odometry received"),
+            age_check("imu", v.imu_age_s, 0.5, "IMU received"),
+            HealthCheck(name="navigation", level=HealthLevel.OK if v.nav_ready else
+                        HealthLevel.ERROR if v.nav_expected else HealthLevel.WARN,
+                        message="Nav2 ready" if v.nav_ready else
+                        "Nav2 not available" if v.nav_expected else "no map yet: map the site first"),
+            HealthCheck(name="localization", level=HealthLevel.OK if v.pose_ok or self.mapping else HealthLevel.WARN,
+                        message="mapping" if self.mapping else ("localized" if v.pose_ok else "no map pose"),
+                        value=round(v.localization_score, 3)),
+            HealthCheck(name="battery", level=HealthLevel.WARN if 0 < v.battery_pct < p.battery_low_pct
+                        else HealthLevel.OK, message=f"{v.battery_pct:.0f} % {v.battery_v:.2f} V",
+                        value=round(v.battery_pct, 1)),
+        ]
+        report = HealthReport(agv_id=self.agv_id, stamp=self.now, checks=checks)
+        if sample is not None:
+            checks.append(HealthCheck(
+                name="cpu_temp", level=HealthLevel.WARN if sample.cpu_temp_c >= p.cpu_hot_c else HealthLevel.OK,
+                message=f"{sample.cpu_temp_c:.0f} C" if sample.cpu_temp_c else "unknown", value=sample.cpu_temp_c))
+            checks.append(HealthCheck(
+                name="disk", level=HealthLevel.WARN if sample.disk_pct >= p.disk_full_pct else HealthLevel.OK,
+                message=f"{sample.disk_pct:.0f} % used", value=round(sample.disk_pct, 1)))
+            report = report.model_copy(update={
+                "checks": checks, "cpu_pct": max(0.0, min(100.0, sample.cpu_pct)), "cpu_temp_c": sample.cpu_temp_c,
+                "mem_pct": max(0.0, min(100.0, sample.mem_pct)), "disk_pct": max(0.0, min(100.0, sample.disk_pct)),
+                "uptime_s": max(0.0, sample.uptime_s)})
+        return report
+
+    def active_alarm_msgs(self) -> list[AlarmMsg]:
+        return list(self.alarms.values())
+
+    def drain_outbox(self) -> list[Envelope]:
+        out = list(self.outbox)
+        self.outbox.clear()
+        return out
+
+    def query_logs(self, since: float, until: float | None, min_level: LogLevel, max_records: int) -> list[LogRecord]:
+        order = list(LogLevel)
+        lo = order.index(min_level)
+        out = [r for r in self.logs if r.stamp >= since and (until is None or r.stamp <= until)
+               and order.index(r.level) >= lo]
+        return out[-max_records:]
+
