@@ -1,0 +1,11 @@
+# udev symlinks for the AGV's USB serial devices (install: /etc/udev/rules.d/, then `udevadm control --reload`).
+# The ROS launch files and pi.compose.yaml use these names, never /dev/ttyUSBn (enumeration order changes).
+# TODO(hardware): confirm vendor/product IDs on the real adapters (`udevadm info -a -n /dev/ttyACM0`).
+# If two adapters share an ID (e.g. two CH340), match on KERNELS== (USB port path) instead.
+
+# Arduino Mega 2560 (genuine board: 2341:0042; CH340 clones: 1a86:7523)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2341", ATTRS{idProduct}=="0042", SYMLINK+="agv_mega", MODE="0660", GROUP="dialout"
+# RPLIDAR A2M12 (Silicon Labs CP210x)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="agv_lidar", MODE="0660", GROUP="dialout"
+# USB-RS485 adapter for the M0601 hub motors. TODO(hardware): adapter model unknown; FTDI FT232R shown.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", SYMLINK+="agv_rs485", MODE="0660", GROUP="dialout"

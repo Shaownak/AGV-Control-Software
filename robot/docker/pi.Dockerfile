@@ -1,0 +1,57 @@
+# AGV runtime image for the Raspberry Pi 5 (linux/arm64). Build from the repo root on the dev PC:
+#   .\scripts\robot.ps1 pi-image            (docker buildx, QEMU emulation; slow the first time)
+# Runs on the Pi with robot/docker/pi.compose.yaml (devices, host network, /data volume).
+# HailoRT / vision are added in P2.2.
+
+ARG ROS_DISTRO=jazzy
+
+# ---- build stage ----------------------------------------------------------------------------------
+FROM ros:${ROS_DISTRO}-ros-base AS build
+ARG DEBIAN_FRONTEND=noninteractive
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3-colcon-common-extensions \
+        ros-jazzy-vision-msgs \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /ws
+COPY robot/agv_interfaces src/agv_interfaces
+COPY robot/agv_base_driver src/agv_base_driver
+COPY robot/agv_navigation src/agv_navigation
+COPY robot/agv_bringup src/agv_bringup
+RUN source /opt/ros/${ROS_DISTRO}/setup.bash \
+    && colcon build --merge-install --install-base /opt/fcs/ws --cmake-args -DBUILD_TESTING=OFF
+
+# ---- runtime stage --------------------------------------------------------------------------------
+FROM ros:${ROS_DISTRO}-ros-base
+ARG DEBIAN_FRONTEND=noninteractive
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3-pip \
+        python3-serial \
+        python3-numpy \
+        python3-yaml \
+        ros-jazzy-rmw-zenoh-cpp \
+        ros-jazzy-vision-msgs \
+        ros-jazzy-navigation2 \
+        ros-jazzy-slam-toolbox \
+        ros-jazzy-robot-localization \
+        ros-jazzy-rplidar-ros \
+        ros-jazzy-xacro \
+        ros-jazzy-robot-state-publisher \
+    && rm -rf /var/lib/apt/lists/*
+COPY fleet_api /opt/fcs/fleet_api
+RUN pip3 install --no-cache-dir --break-system-packages "/opt/fcs/fleet_api[zenoh]"
+COPY --from=build /opt/fcs/ws /opt/fcs/ws
+COPY robot/docker/pi_entrypoint.sh /usr/local/bin/pi_entrypoint.sh
+RUN chmod +x /usr/local/bin/pi_entrypoint.sh
+
+# Site settings come from the environment (pi.compose.yaml / .env on the Pi).
+ENV RMW_IMPLEMENTATION=rmw_zenoh_cpp \
+    ROS_DOMAIN_ID=0 \
+    AGV_ID=1 \
+    NAV_MODE=localization \
+    MAP_YAML="" \
+    FCS_DATA=/data
+VOLUME ["/data"]
+ENTRYPOINT ["/usr/local/bin/pi_entrypoint.sh"]
+CMD ["launch"]

@@ -26,7 +26,7 @@ if (-not (Test-Path $venvPy)) {
 }
 
 & $venvPy -m pip install --upgrade pip --quiet
-& $venvPy -m pip install --quiet -e "fleet_api[dev,zenoh]" -e "sim/fake_agv[dev]" -e "server[dev]" platformio "clang-format==19.1.7"
+& $venvPy -m pip install --quiet -e "fleet_api[dev,zenoh]" -e "sim/fake_agv[dev]" -e "server[dev]" platformio "clang-format==19.1.7" numpy pyserial types-PyYAML  # last three: robot Python checks
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 
 if (Get-Command npm -ErrorAction SilentlyContinue) {

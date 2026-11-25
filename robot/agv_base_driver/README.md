@@ -41,7 +41,8 @@ ros2 launch agv_base_driver base_driver.launch.py agv_id:=1 use_mock_hardware:=t
 Topics are under `/agv_<id>/`:
 
 - Subscribed: `cmd_vel`, `cmd_vel_teleop`, `status`.
-- Published: `odom`, `imu`, `steering_state`, `battery`, `sonar`, `sonar/range_<n>`, and `/diagnostics` (1 Hz).
+- Published: `odom`, `imu`, `steering_state`, `battery`, `sonar` (no echo = +inf), `sonar/range_<n>` (no echo =
+  `max_range`, because Nav2's collision monitor rejects +inf), and `/diagnostics` (1 Hz).
 - Services: `home_steering` (`agv_interfaces/HomeSteering`), `motion_enable` (`std_srvs/SetBool`),
   `clear_faults` (`std_srvs/Trigger`).
 

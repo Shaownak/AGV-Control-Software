@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Entrypoint of the Pi runtime image. "launch" (default) starts the AGV stack; anything else is executed
+# in the sourced ROS environment (e.g. `docker compose run agv bash`).
+set -eo pipefail
+# shellcheck disable=SC1091
+source /opt/ros/jazzy/setup.bash
+# shellcheck disable=SC1091
+source /opt/fcs/ws/setup.bash
+
+if [ "${1:-launch}" = "launch" ]; then
+  shift || true
+  args=("agv_id:=${AGV_ID}" "nav_mode:=${NAV_MODE}")
+  if [ -n "${MAP_YAML}" ]; then
+    args+=("map:=${MAP_YAML}")
+  fi
+  if [ -f "${FCS_DATA}/config/base_driver.yaml" ]; then
+    args+=("base_params:=${FCS_DATA}/config/base_driver.yaml")   # per-robot measured values
+  fi
+  exec ros2 launch agv_bringup agv.launch.py "${args[@]}" "$@"
+fi
+exec "$@"

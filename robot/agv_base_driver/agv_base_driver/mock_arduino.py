@@ -74,6 +74,7 @@ class MockArduino:
         self._hb_at = -1.0
         self._next_status = self._next_batt = self._next_sonar = self._t0
         self.connected = True  # False simulates an unplugged cable
+        self.gyro_z_cdeg_s = 0  # set by the node in mock mode from odometry, so the EKF sees rotation
         self.received: list[Message] = []
 
     # ---- Transport ----------------------------------------------------------------------------------
@@ -203,7 +204,7 @@ class MockArduino:
             ms = int((now - self._t0) * 1000) & 0xFFFFFFFF
             self._send(Status(ms, (round(self.angle_cdeg[0]), round(self.angle_cdeg[1])), tuple(self.homing),  # type: ignore[arg-type]
                               self.bumpers, self.estop, int(self.contactor), self.faults, 0))
-            self._send(Imu((0, 0, 1000), (0, 0, 0), 2500))
+            self._send(Imu((0, 0, 1000), (0, 0, int(self.gyro_z_cdeg_s)), 2500))
         while now >= self._next_batt:
             self._next_batt += BATTERY_PERIOD_S
             self._send(Battery(self.battery_mv, -2000, self.battery_mv * 2))

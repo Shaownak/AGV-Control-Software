@@ -1,0 +1,23 @@
+# AGV stack on the Raspberry Pi 5 (copy to the Pi with the image; see deploy/pi/README.md).
+#   docker compose -f pi.compose.yaml up -d
+# Site values go in a .env file next to this file: AGV_ID, NAV_MODE, MAP_YAML.
+name: fcs-agv
+
+services:
+  agv:
+    image: fcs/agv-pi:jazzy
+    restart: unless-stopped
+    network_mode: host          # rmw_zenoh peer-to-peer discovery and the fleet API need the LAN directly
+    ipc: host
+    environment:
+      AGV_ID: ${AGV_ID:-1}
+      NAV_MODE: ${NAV_MODE:-localization}
+      MAP_YAML: ${MAP_YAML:-}
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+    volumes:
+      - /var/lib/fcs:/data      # maps, per-robot config, logs (survives image updates)
+    devices:
+      # udev symlinks created by the Pi setup (TODO(hardware): vendor/product IDs of the actual adapters)
+      - /dev/agv_mega:/dev/agv_mega
+      - /dev/agv_rs485:/dev/agv_rs485
+      - /dev/agv_lidar:/dev/agv_lidar

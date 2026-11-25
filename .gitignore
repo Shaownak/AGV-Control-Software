@@ -53,3 +53,6 @@ data/
 
 # --- Claude Code local settings
 .claude/settings.local.json
+
+# Pi image export (robot.ps1 pi-image)
+robot/docker/out/

@@ -14,5 +14,8 @@ Built and tested **only inside the Docker dev container** (or WSL2 Ubuntu 24.04)
 | `agv_bringup` | launch files, per-robot params |
 | `docker/` | dev container (amd64) and Pi image (arm64, buildx) |
 
-**Build / test (from Windows):** `docker compose -f robot/docker/compose.yaml run --rm dev` then
-`colcon build && colcon test` (set up in P0.5).
+**Build / test (from Windows):**
+- `.\scripts\robot.ps1 test` — colcon build + test in the dev container
+- `.\scripts\robot.ps1 sim-nav` — full stack headless (mock hardware, sim LiDAR, SLAM, Nav2), drives goals
+- `.\scripts\robot.ps1 pi-image` — arm64 runtime image for the Pi (`docker/pi.Dockerfile`, run with `docker/pi.compose.yaml`)
+- `.\scripts	est.ps1 -Only robot` — ROS-free logic on Windows (ruff, mypy, pytest)

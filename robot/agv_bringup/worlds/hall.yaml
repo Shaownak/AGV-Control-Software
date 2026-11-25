@@ -1,0 +1,14 @@
+# Headless test world for sim_scan: a 30 x 20 m hall with racks, a partition and pillars.
+# Coordinates in metres; the AGV starts at start_pose (its odom origin).
+name: hall
+start_pose: [3.0, 3.0, 0.0]
+walls:
+  - [[0, 0], [30, 0], [30, 20], [0, 20], [0, 0]]
+  - [[15, 0], [15, 6]]            # partition, open above y = 6
+boxes:
+  - [6, 8, 7, 16]                 # rack row 1
+  - [10, 8, 11, 16]               # rack row 2
+  - [20, 4, 26, 5]                # rack along the bottom
+  - [20, 12, 21, 13]              # pillars
+  - [25, 12, 26, 13]
+  - [22, 16, 24, 18]              # parked pallet

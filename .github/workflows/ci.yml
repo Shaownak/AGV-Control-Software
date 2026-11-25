@@ -60,12 +60,12 @@ jobs:
           python -m pytest -q scripts/tests
       - name: robot Python (ROS-free logic)
         run: |
-          python -m pip install pyserial
+          python -m pip install pyserial numpy types-PyYAML
           cd robot
           python -m ruff check .
           python -m mypy
-          cd agv_base_driver
-          PYTHONPATH=. python -m pytest -q test
+          export PYTHONPATH="$PWD/agv_base_driver:$PWD/agv_navigation:$PWD/agv_bringup"
+          for pkg in agv_base_driver agv_navigation agv_bringup; do (cd "$pkg" && python -m pytest -q test); done
         shell: bash
 
   robot:

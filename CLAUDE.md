@@ -45,7 +45,8 @@ In each Python package: `python -m pytest`, `python -m ruff check .`, `python -m
   `pio run -e mega`; keep decisions in lib/ (native-tested), src/ is hardware glue only
 - robot:     `.\scripts\robot.ps1 test` (Docker dev container: colcon build + test; `robot.ps1 image` after
   Dockerfile changes). ROS-free robot Python logic on Windows: `.\scripts\test.ps1 -Only robot` (ruff/mypy
-  configs in robot/). Quick interface check without ROS: `python scripts/check_ros_interfaces.py robot/agv_interfaces`
+  configs in robot/). Headless SLAM + Nav2 goal check: `.\scripts\robot.ps1 sim-nav`; arm64 Pi image:
+  `.\scripts\robot.ps1 pi-image`. Quick interface check without ROS: `python scripts/check_ros_interfaces.py robot/agv_interfaces`
 - all Windows-native checks (same as CI): `.\scripts\setup.ps1` once, then `.\scripts\test.ps1`
 Keep this section current as parts land.
 

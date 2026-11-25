@@ -70,10 +70,12 @@ class BaseDriverNode(Node):
         )
         bus_params = BusParams(max_rpm=p["motor_max_rpm"], invert=tuple(p["motor_invert"]))  # type: ignore[arg-type]
         transport: Transport
+        self._mock_mega: MockArduino | None = None
         bus: HubMotorBus
         if p["use_mock_hardware"]:
             self.get_logger().warn("use_mock_hardware=true: simulated Mega and hub motors, nothing moves")
-            transport, bus = MockArduino(), MockHubMotorBus(bus_params)
+            self._mock_mega = MockArduino()
+            transport, bus = self._mock_mega, MockHubMotorBus(bus_params)
         else:
             transport = SerialTransport(p["serial_port"], p["serial_baud"])
             bus = M0601Bus(p["rs485_port"], params=bus_params)  # TODO(hardware): raises until implemented
@@ -170,6 +172,8 @@ class BaseDriverNode(Node):
     def _tick(self) -> None:
         now = time.monotonic()
         snap = self.driver.step(now)
+        if self._mock_mega is not None:  # simulated gyro = odometry yaw rate (keeps the EKF consistent in sim)
+            self._mock_mega.gyro_z_cdeg_s = max(-32768, min(32767, round(snap.odom.wz_rad_s / CDEG_TO_RAD)))
         stamp = self.get_clock().now().to_msg()
         self._publish_odom(snap, stamp)
         self._publish_steering(snap, stamp)
@@ -272,7 +276,10 @@ class BaseDriverNode(Node):
             m.field_of_view = float(self.p["sonar_fov_rad"])
             m.min_range = float(self.p["sonar_min_range_m"])
             m.max_range = float(max_m)
-            m.range = r
+            # No echo -> max_range on the Range topics: Nav2's collision monitor treats +inf as an invalid source
+            # and stops the robot, while max_range lies far outside its zones and the costmap range layer clears
+            # on it (clear_on_max_reading). SonarArray keeps +inf (REP 117).
+            m.range = float(max_m) if math.isinf(r) else r
             self.pub_ranges[i].publish(m)
 
     def _publish_diag(self, snap: BaseSnapshot, stamp: Any) -> None:

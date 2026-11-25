@@ -21,6 +21,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-ament-lint-common \
         ros-jazzy-rmw-zenoh-cpp \
         ros-jazzy-vision-msgs \
+        ros-jazzy-navigation2 \
+        ros-jazzy-nav2-bringup \
+        ros-jazzy-slam-toolbox \
+        ros-jazzy-robot-localization \
+        ros-jazzy-rplidar-ros \
+        ros-jazzy-xacro \
+        ros-jazzy-robot-state-publisher \
+        ros-jazzy-rmw-fastrtps-cpp \
+        python3-numpy \
+        python3-yaml \
     && rm -rf /var/lib/apt/lists/*
 
 # fleet_api is used by agv_agent's bridge (zenoh-python + msgpack + pydantic, no ROS on the PC side).

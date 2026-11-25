@@ -1,0 +1,35 @@
+# robot_localization EKF: wheel odometry (agv_base_driver /odom) + MPU9250 gyro (/imu) -> odom -> base_link TF.
+# AMCL (or slam_toolbox) publishes map -> odom on top. 2D mode: the floor is flat (ramps < 2.5 deg).
+ekf_filter_node:
+  ros__parameters:
+    frequency: 50.0
+    sensor_timeout: 0.1
+    two_d_mode: true
+    publish_tf: true
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: odom
+    print_diagnostics: true
+    # Swerve odometry measures vx, vy and wz directly; fuse velocities only (differential poses drift less).
+    odom0: odom
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, true,
+                   false, false, false]
+    odom0_queue_size: 5
+    odom0_differential: false
+    odom0_relative: false
+    # Gyro z only: accelerometers on a vibrating steel frame add noise, and the magnetometer is off.
+    imu0: imu
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_queue_size: 10
+    imu0_differential: false
+    imu0_relative: false
+    imu0_remove_gravitational_acceleration: true
+    use_control: false
