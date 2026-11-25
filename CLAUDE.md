@@ -43,8 +43,9 @@ In each Python package: `python -m pytest`, `python -m ruff check .`, `python -m
   After backend API changes: `python -m fcs_server.openapi` then `npm run gen:api` (a server test checks it)
 - firmware:  `cd firmware/agv_mega; ..\..\.venv\Scripts\pio.exe test -e native` (needs WinLibs g++),
   `pio run -e mega`; keep decisions in lib/ (native-tested), src/ is hardware glue only
-- robot:     `.\scripts\robot.ps1 test` (Docker dev container: colcon build + test); quick check without
-  ROS: `python scripts/check_ros_interfaces.py robot/agv_interfaces`
+- robot:     `.\scripts\robot.ps1 test` (Docker dev container: colcon build + test; `robot.ps1 image` after
+  Dockerfile changes). ROS-free robot Python logic on Windows: `.\scripts\test.ps1 -Only robot` (ruff/mypy
+  configs in robot/). Quick interface check without ROS: `python scripts/check_ros_interfaces.py robot/agv_interfaces`
 - all Windows-native checks (same as CI): `.\scripts\setup.ps1` once, then `.\scripts\test.ps1`
 Keep this section current as parts land.
 

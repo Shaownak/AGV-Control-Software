@@ -15,6 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3-colcon-common-extensions \
         python3-pip \
         python3-pytest \
+        python3-serial \
         python3-rosdep \
         ros-jazzy-ament-lint-auto \
         ros-jazzy-ament-lint-common \

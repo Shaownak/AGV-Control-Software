@@ -1,4 +1,5 @@
 // Native unit tests: COBS, CRC16, frames and every message of docs/serial_protocol.md.
+#include <stdio.h>
 #include <string.h>
 #include <unity.h>
 
@@ -296,6 +297,42 @@ static void test_seq_tracker() {
   TEST_ASSERT_EQUAL(3, t.lost());
 }
 
+// Golden frames shared with the Pi-side codec (robot/agv_base_driver/test/test_protocol.py).
+static void check_golden(const uint8_t* got, size_t n, const char* hex) {
+  const size_t len = strlen(hex) / 2;
+  TEST_ASSERT_EQUAL(len, n);
+  for (size_t i = 0; i < len; ++i) {
+    unsigned v = 0;
+    sscanf(hex + 2 * i, "%2x", &v);
+    TEST_ASSERT_EQUAL_HEX8(static_cast<uint8_t>(v), got[i]);
+  }
+}
+
+static void test_golden_frames_match_pi_codec() {
+  uint8_t frame[kMaxFrame];
+  Heartbeat hb;
+  hb.pi_time_ms = 0x01020304;
+  hb.agv_state = 3;
+  hb.vx_mm_s = -500;
+  hb.vy_mm_s = 250;
+  hb.wz_mrad_s = -1000;
+  check_golden(frame, encode_message(hb, 7, frame, sizeof(frame)), "0c01070b04030201030cfefa0518fc381700");
+  Status s;
+  s.mega_time_ms = 123456;
+  s.steer_angle_cdeg[0] = 1234;
+  s.steer_angle_cdeg[1] = -4321;
+  s.homing_state[0] = 2;
+  s.homing_state[1] = 3;
+  s.bumpers = 0x0A;
+  s.estop_inputs = 1;
+  s.contactor_closed = 1;
+  s.fault_bits = 0x1234;
+  s.crc_errors = 65000;
+  check_golden(frame, encode_message(s, 200, frame, sizeof(frame)),
+               "0781c81340e2010cd2041fef02030a010134120105e8fdbbc500");
+  check_golden(frame, encode_message(Hello{}, 0, frame, sizeof(frame)), "0208050101132200");
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_crc_check_value);
@@ -311,5 +348,6 @@ int main() {
   RUN_TEST(test_decoder_overflow);
   RUN_TEST(test_max_payload_frame);
   RUN_TEST(test_seq_tracker);
+  RUN_TEST(test_golden_frames_match_pi_codec);
   return UNITY_END();
 }

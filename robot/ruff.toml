@@ -1,0 +1,14 @@
+# Lint settings for the robot-side Python packages (ament_python; kept out of setup.py/pyproject so colcon
+# builds are unaffected). Run from robot/: python -m ruff check .
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF"]
+
+[lint.per-file-ignores]
+"*/test/*" = ["E501"]
+"*/launch/*" = ["N999"]
+
+[lint.isort]
+known-first-party = ["agv_base_driver"]

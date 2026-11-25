@@ -1,0 +1,44 @@
+# agv_base_driver parameters. Units are in the names. Limits may be lowered per site, never raised
+# above the defaults in fleet_api.limits (0.5 m/s, 0.44 m/s^2, manual 0.3 m/s, timeouts 0.3 / 0.5 s).
+/**:
+  base_driver:
+    ros__parameters:
+      loop_rate_hz: 50.0
+      use_mock_hardware: true          # TODO(hardware): false once the M0601 RS485 protocol is implemented
+      serial_port: /dev/agv_mega       # udev symlink, see deploy/pi
+      serial_baud: 1000000             # must match FCS_SERIAL_BAUD (1 Mbaud default, 115200 fallback build)
+      rs485_port: /dev/agv_rs485
+      track_m: 0.40                    # TODO(hardware): distance between the two steering axes
+      wheel_diameter_m: 0.102
+      max_speed_m_s: 0.5
+      max_accel_m_s2: 0.44
+      max_yaw_rate_rad_s: 1.0
+      max_yaw_accel_rad_s2: 1.5
+      manual_max_speed_m_s: 0.3
+      cmd_timeout_manual_s: 0.3
+      cmd_timeout_auto_s: 0.5
+      motor_max_rpm: 115.0
+      motor_invert: [false, true]      # TODO(hardware): mounting direction of each hub motor
+      odom_frame: odom
+      base_frame: base_link
+      battery_empty_v: 13.2            # 4S LiPo, 3.3 V/cell
+      battery_full_v: 16.8
+      sonar_fov_rad: 0.26
+      sonar_min_range_m: 0.02
+      # Mega configuration (docs/serial_protocol.md section 5), sent at every link start-up.
+      # TODO(hardware): required keys below are placeholders until measured on the AGV.
+      mega:
+        steps_per_deg_x1000: 17778
+        steer_min_cdeg: -9000
+        steer_max_cdeg: 9000
+        home_offset_cdeg_0: 0
+        home_offset_cdeg_1: 0
+        sonar_stop_mm: 250
+        sonar_angle_cdeg_0: 0
+        sonar_angle_cdeg_1: 4500
+        sonar_angle_cdeg_2: 9000
+        sonar_angle_cdeg_3: 13500
+        sonar_angle_cdeg_4: 18000
+        sonar_angle_cdeg_5: 22500
+        sonar_angle_cdeg_6: 27000
+        sonar_angle_cdeg_7: 31500

@@ -2,7 +2,7 @@
 .SYNOPSIS
   Lint, type-check and test the Windows-native parts of FCS (same checks as CI).
 .PARAMETER Only
-  Limit to some checks: fleet_api, fake_agv, server, interfaces, firmware, ui. Default: all.
+  Limit to some checks: fleet_api, fake_agv, server, interfaces, robot, firmware, ui. Default: all.
 .EXAMPLE
   .\scripts\test.ps1
   .\scripts\test.ps1 -Only fake_agv
@@ -43,6 +43,14 @@ foreach ($pkg in @(@{ Name = "fleet_api"; Dir = "fleet_api" }, @{ Name = "fake_a
 if (Test-Wanted "interfaces") {
     Invoke-Step "agv_interfaces: syntax" "." @("scripts/check_ros_interfaces.py", "robot/agv_interfaces")
     Invoke-Step "scripts: pytest" "." @("-m", "pytest", "-q", "scripts/tests")
+}
+if (Test-Wanted "robot") {
+    # ROS-free logic of the robot Python packages (the ROS node itself is tested in the dev container).
+    Invoke-Step "robot: ruff" "robot" @("-m", "ruff", "check", ".")
+    Invoke-Step "robot: mypy" "robot" @("-m", "mypy")
+    $env:PYTHONPATH = Join-Path $root "robotgv_base_driver"
+    Invoke-Step "agv_base_driver: pytest" "robot/agv_base_driver" @("-m", "pytest", "-q", "test")
+    Remove-Item Env:PYTHONPATH
 }
 if (Test-Wanted "firmware") {
     $fw = "firmware/agv_mega"

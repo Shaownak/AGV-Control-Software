@@ -21,6 +21,8 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw "docker not found - install Docker Desktop (docs/dev_setup_windows.md section 2)"
 }
 $compose = Join-Path $root "robot/docker/compose.yaml"
+# docker writes progress to stderr; with "Stop", Windows PowerShell 5.1 turns that into a terminating error.
+$ErrorActionPreference = "Continue"
 switch ($Action) {
     "image" { docker compose -f $compose build dev }
     "build" { docker compose -f $compose run --rm dev bash /ws/src/robot/docker/colcon.sh build }

@@ -1,0 +1,322 @@
+"""ROS 2 node `base_driver`: wraps BaseDriver (docs/ros_interfaces.md section 4, topics relative to /agv_<id>/).
+
+Subscribes: cmd_vel (autonomous, 500 ms timeout), cmd_vel_teleop (manual, 300 ms timeout), status (AGV state for
+the Mega heartbeat). Publishes: odom, imu, steering_state, battery, sonar, sonar/range_<n>, /diagnostics.
+Services: home_steering, motion_enable (std_srvs/SetBool), clear_faults (std_srvs/Trigger).
+Command timing uses the monotonic clock, not ROS time, so sim time can never stretch a safety timeout.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from typing import Any
+
+import rclpy
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
+from fleet_api.limits import SafetyLimits
+from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import BatteryState, Imu, Range
+from std_srvs.srv import SetBool, Trigger
+
+from agv_interfaces.msg import AgvStatus, SonarArray, SteeringState
+from agv_interfaces.srv import HomeSteering
+
+from . import mega_config
+from .arduino_link import ArduinoLink, SerialTransport, Transport
+from .core import CoreParams, DriverCore
+from .driver import BaseDriver, BaseSnapshot
+from .hub_motor_bus import BusParams, HubMotorBus, M0601Bus, MockHubMotorBus
+from .mock_arduino import MockArduino
+from .protocol import SONAR_NO_ECHO
+from .swerve import SwerveGeometry
+
+G_M_S2 = 9.80665
+CDEG_TO_RAD = math.pi / 18000.0
+SONAR_COUNT = 8
+DIAG_PERIOD_S = 1.0
+# Fixed covariances until calibrated (TODO(hardware): measure on the AGV).
+ODOM_POSE_VAR = 0.01
+ODOM_TWIST_VAR = 0.005
+IMU_GYRO_VAR = 1e-4
+IMU_ACCEL_VAR = 1e-2
+
+
+def _yaw_to_quat(yaw: float) -> tuple[float, float, float, float]:
+    return 0.0, 0.0, math.sin(yaw / 2.0), math.cos(yaw / 2.0)
+
+
+class BaseDriverNode(Node):
+    def __init__(self) -> None:
+        super().__init__("base_driver")
+        p = self._declare_params()
+        mega_values = mega_config.resolve(p["mega"])
+        geometry = SwerveGeometry(
+            track_m=p["track_m"],
+            wheel_diameter_m=p["wheel_diameter_m"],
+            steer_min_rad=mega_values[mega_config.BY_NAME["steer_min_cdeg"].key] * CDEG_TO_RAD,
+            steer_max_rad=mega_values[mega_config.BY_NAME["steer_max_cdeg"].key] * CDEG_TO_RAD,
+        )
+        limits = SafetyLimits(
+            max_speed_m_s=p["max_speed_m_s"],
+            max_accel_m_s2=p["max_accel_m_s2"],
+            max_yaw_rate_rad_s=p["max_yaw_rate_rad_s"],
+            manual_max_speed_m_s=p["manual_max_speed_m_s"],
+            cmd_timeout_manual_s=p["cmd_timeout_manual_s"],
+            cmd_timeout_auto_s=p["cmd_timeout_auto_s"],
+        )
+        bus_params = BusParams(max_rpm=p["motor_max_rpm"], invert=tuple(p["motor_invert"]))  # type: ignore[arg-type]
+        transport: Transport
+        bus: HubMotorBus
+        if p["use_mock_hardware"]:
+            self.get_logger().warn("use_mock_hardware=true: simulated Mega and hub motors, nothing moves")
+            transport, bus = MockArduino(), MockHubMotorBus(bus_params)
+        else:
+            transport = SerialTransport(p["serial_port"], p["serial_baud"])
+            bus = M0601Bus(p["rs485_port"], params=bus_params)  # TODO(hardware): raises until implemented
+        core = DriverCore(CoreParams(limits, geometry, p["max_yaw_accel_rad_s2"]))
+        self.driver = BaseDriver(core, ArduinoLink(transport, mega_values), bus, bus_params)
+        self.p = p
+        self._next_diag = 0.0
+        self._last_reason = ""
+
+        self.create_subscription(Twist, "cmd_vel", lambda m: self._on_cmd(m, manual=False), 10)
+        self.create_subscription(Twist, "cmd_vel_teleop", lambda m: self._on_cmd(m, manual=True), 10)
+        self.create_subscription(AgvStatus, "status", self._on_status, 10)
+        self.pub_odom = self.create_publisher(Odometry, "odom", 10)
+        self.pub_imu = self.create_publisher(Imu, "imu", qos_profile_sensor_data)
+        self.pub_steer = self.create_publisher(SteeringState, "steering_state", 10)
+        self.pub_batt = self.create_publisher(BatteryState, "battery", 10)
+        self.pub_sonar = self.create_publisher(SonarArray, "sonar", qos_profile_sensor_data)
+        self.pub_ranges = [self.create_publisher(Range, f"sonar/range_{i}", qos_profile_sensor_data)
+                           for i in range(SONAR_COUNT)]
+        self.pub_diag = self.create_publisher(DiagnosticArray, "/diagnostics", 10)
+        self.create_service(HomeSteering, "home_steering", self._srv_home)
+        self.create_service(SetBool, "motion_enable", self._srv_enable)
+        self.create_service(Trigger, "clear_faults", self._srv_clear)
+        self._last_imu = self._last_batt = self._last_sonar = None
+        self.create_timer(1.0 / p["loop_rate_hz"], self._tick)
+
+    # ---- parameters ------------------------------------------------------------------------------
+    def _declare_params(self) -> dict[str, Any]:
+        defaults: dict[str, Any] = {
+            "loop_rate_hz": 50.0,
+            "use_mock_hardware": True,  # TODO(hardware): false once the M0601 bus is implemented
+            "serial_port": "/dev/agv_mega",
+            "serial_baud": 1000000,  # firmware default; 115200 with the mega_115200 build
+            "rs485_port": "/dev/agv_rs485",
+            "track_m": 0.40,  # TODO(hardware): distance between the steering axes
+            "wheel_diameter_m": 0.102,
+            "max_speed_m_s": 0.5,
+            "max_accel_m_s2": 0.44,
+            "max_yaw_rate_rad_s": 1.0,
+            "max_yaw_accel_rad_s2": 1.5,
+            "manual_max_speed_m_s": 0.3,
+            "cmd_timeout_manual_s": 0.3,
+            "cmd_timeout_auto_s": 0.5,
+            "motor_max_rpm": 115.0,
+            "motor_invert": [False, True],  # TODO(hardware)
+            "odom_frame": "odom",
+            "base_frame": "base_link",
+            "battery_empty_v": 13.2,
+            "battery_full_v": 16.8,
+            "sonar_fov_rad": 0.26,
+            "sonar_min_range_m": 0.02,
+        }
+        out: dict[str, Any] = {k: self.declare_parameter(k, v).value for k, v in defaults.items()}
+        out["mega"] = {e.name: int(self.declare_parameter(f"mega.{e.name}", e.default).value)
+                       for e in mega_config.ENTRIES}
+        if not 10.0 <= out["loop_rate_hz"] <= 200.0:
+            raise ValueError("loop_rate_hz must be in [10, 200]")
+        if not 0.0 < out["battery_empty_v"] < out["battery_full_v"]:
+            raise ValueError("battery_empty_v must be below battery_full_v")
+        if len(out["motor_invert"]) != 2:
+            raise ValueError("motor_invert needs two entries")
+        return out
+
+    # ---- callbacks -------------------------------------------------------------------------------
+    def _on_cmd(self, msg: Twist, manual: bool) -> None:
+        self.driver.command(msg.linear.x, msg.linear.y, msg.angular.z, manual, time.monotonic())
+
+    def _on_status(self, msg: AgvStatus) -> None:
+        self.driver.agv_state = int(msg.state.value)
+
+    def _srv_home(self, req: HomeSteering.Request, res: HomeSteering.Response) -> HomeSteering.Response:
+        if not self.driver.link.ready:
+            res.ok, res.message = False, f"mega link {self.driver.link.state.value}"
+        else:
+            self.driver.link.home(req.module_mask or 0b11)
+            res.ok, res.message = True, "homing requested"
+        return res
+
+    def _srv_enable(self, req: SetBool.Request, res: SetBool.Response) -> SetBool.Response:
+        if req.data:
+            self.driver.link.request_enable(True)
+            res.success, res.message = True, "enable requested (the Mega closes the contactor only if safe)"
+        else:
+            self.driver.soft_stop()
+            res.success, res.message = True, "motion disabled"
+        return res
+
+    def _srv_clear(self, req: Trigger.Request, res: Trigger.Response) -> Trigger.Response:
+        self.driver.link.clear_faults()
+        res.success, res.message = True, "fault clear sent; motion needs a new enable"
+        return res
+
+    # ---- loop ------------------------------------------------------------------------------------
+    def _tick(self) -> None:
+        now = time.monotonic()
+        snap = self.driver.step(now)
+        stamp = self.get_clock().now().to_msg()
+        self._publish_odom(snap, stamp)
+        self._publish_steering(snap, stamp)
+        link = self.driver.link
+        if link.imu is not None and link.imu is not self._last_imu:
+            self._last_imu = link.imu
+            self._publish_imu(stamp)
+        if link.battery is not None and link.battery is not self._last_batt:
+            self._last_batt = link.battery
+            self._publish_battery(stamp)
+        if link.sonar is not None and link.sonar is not self._last_sonar:
+            self._last_sonar = link.sonar
+            self._publish_sonar(stamp)
+        log = self.get_logger()
+        for entry in link.drain_logs():
+            (log.error if entry.level >= 3 else log.warn if entry.level == 2 else log.info)(f"mega: {entry.text}")
+        if snap.blocked_reason != self._last_reason:
+            self._last_reason = snap.blocked_reason
+            self.get_logger().info(f"motion {'allowed' if snap.motion_allowed else 'blocked: ' + snap.blocked_reason}")
+        if now >= self._next_diag:
+            self._next_diag = now + DIAG_PERIOD_S
+            self._publish_diag(snap, stamp)
+
+    def _publish_odom(self, snap: BaseSnapshot, stamp: Any) -> None:
+        o = snap.odom
+        msg = Odometry()
+        msg.header.stamp = stamp
+        msg.header.frame_id = self.p["odom_frame"]
+        msg.child_frame_id = self.p["base_frame"]
+        msg.pose.pose.position.x, msg.pose.pose.position.y = o.x_m, o.y_m
+        q = _yaw_to_quat(o.yaw_rad)
+        (msg.pose.pose.orientation.x, msg.pose.pose.orientation.y,
+         msg.pose.pose.orientation.z, msg.pose.pose.orientation.w) = q
+        msg.twist.twist.linear.x, msg.twist.twist.linear.y = o.vx_m_s, o.vy_m_s
+        msg.twist.twist.angular.z = o.wz_rad_s
+        for i in (0, 7, 35):
+            msg.pose.covariance[i] = ODOM_POSE_VAR
+            msg.twist.covariance[i] = ODOM_TWIST_VAR
+        for i in (14, 21, 28):  # z, roll, pitch: not observed
+            msg.pose.covariance[i] = msg.twist.covariance[i] = 1e6
+        self.pub_odom.publish(msg)
+
+    def _publish_steering(self, snap: BaseSnapshot, stamp: Any) -> None:
+        msg = SteeringState()
+        msg.header.stamp = stamp
+        msg.angle_rad = [float(a) for a in snap.steer_measured_rad]
+        msg.target_rad = [float(a) for a in snap.output.steer_target_rad]
+        st = self.driver.link.status
+        msg.homing_state = list(st.homing_state) if st is not None else [0, 0]
+        g = self.driver.core.p.geometry
+        msg.wheel_speed_rpm = [float(g.speed_to_rpm(v)) for v in snap.wheel_speed_measured_m_s]
+        self.pub_steer.publish(msg)
+
+    def _publish_imu(self, stamp: Any) -> None:
+        imu = self.driver.link.imu
+        assert imu is not None
+        msg = Imu()
+        msg.header.stamp = stamp
+        msg.header.frame_id = "imu_link"
+        msg.orientation_covariance[0] = -1.0  # MPU6050 raw: no orientation estimate
+        msg.linear_acceleration.x, msg.linear_acceleration.y, msg.linear_acceleration.z = (
+            a * G_M_S2 / 1000.0 for a in imu.accel_mg)
+        msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z = (
+            w * CDEG_TO_RAD for w in imu.gyro_cdeg_s)
+        for i in (0, 4, 8):
+            msg.angular_velocity_covariance[i] = IMU_GYRO_VAR
+            msg.linear_acceleration_covariance[i] = IMU_ACCEL_VAR
+        self.pub_imu.publish(msg)
+
+    def _publish_battery(self, stamp: Any) -> None:
+        b = self.driver.link.battery
+        assert b is not None
+        msg = BatteryState()
+        msg.header.stamp = stamp
+        msg.voltage = b.voltage_mv / 1000.0
+        msg.current = b.current_ma / 1000.0
+        lo, hi = self.p["battery_empty_v"], self.p["battery_full_v"]
+        msg.percentage = float(min(1.0, max(0.0, (msg.voltage - lo) / (hi - lo))))
+        msg.power_supply_technology = BatteryState.POWER_SUPPLY_TECHNOLOGY_LIPO
+        msg.present = True
+        self.pub_batt.publish(msg)
+
+    def _publish_sonar(self, stamp: Any) -> None:
+        s = self.driver.link.sonar
+        assert s is not None
+        max_m = self.driver.link.config[mega_config.BY_NAME["sonar_max_range_mm"].key] / 1000.0
+        ranges = [math.inf if r == SONAR_NO_ECHO else r / 1000.0 for r in s.range_mm]
+        arr = SonarArray()
+        arr.header.stamp = stamp
+        arr.header.frame_id = self.p["base_frame"]
+        arr.range_m = ranges
+        arr.min_range_m = float(self.p["sonar_min_range_m"])
+        arr.max_range_m = float(max_m)
+        self.pub_sonar.publish(arr)
+        for i, r in enumerate(ranges):
+            m = Range()
+            m.header.stamp = stamp
+            m.header.frame_id = f"sonar_{i}_link"
+            m.radiation_type = Range.ULTRASOUND
+            m.field_of_view = float(self.p["sonar_fov_rad"])
+            m.min_range = float(self.p["sonar_min_range_m"])
+            m.max_range = float(max_m)
+            m.range = r
+            self.pub_ranges[i].publish(m)
+
+    def _publish_diag(self, snap: BaseSnapshot, stamp: Any) -> None:
+        link = self.driver.link
+        st = link.status
+        d = DiagnosticStatus()
+        d.name = f"{self.get_namespace().strip('/') or 'agv'}/base_driver"
+        d.hardware_id = "agv_mega"
+        if link.state.value == "fault":
+            d.level, d.message = DiagnosticStatus.ERROR, link.fault_reason
+        elif not snap.motion_allowed:
+            d.level, d.message = DiagnosticStatus.WARN, snap.blocked_reason
+        else:
+            d.level, d.message = DiagnosticStatus.OK, "motion allowed"
+        values = {
+            "link_state": link.state.value,
+            "fault_bits": f"0x{st.fault_bits:08x}" if st else "n/a",
+            "contactor_closed": str(bool(st.contactor_closed)) if st else "n/a",
+            "crc_errors_rx": str(link.decoder.stats.crc_errors),
+            "format_errors_rx": str(link.decoder.stats.format_errors),
+            "mega_crc_errors": str(st.crc_errors) if st else "n/a",
+            "resyncs": str(link.stats.resyncs),
+            "motor_faults": ",".join(str(int(f)) for f in snap.motor_faults),
+            "cmd_source": snap.output.source.value,
+        }
+        d.values = [KeyValue(key=k, value=v) for k, v in values.items()]
+        arr = DiagnosticArray()
+        arr.header.stamp = stamp
+        arr.status = [d]
+        self.pub_diag.publish(arr)
+
+    def destroy_node(self) -> None:
+        self.driver.close()
+        super().destroy_node()
+
+
+def main(args: list[str] | None = None) -> None:
+    rclpy.init(args=args)
+    node = BaseDriverNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
