@@ -44,7 +44,9 @@ validation); publishing re-validates and refuses invalid documents. Publishing r
 (the AGV refuses older versions unless `force`), and every publication is logged and audited.
 | `GET /alarms?active=true&agv_id=` · `POST /alarms/{alarm_id}/ack` | alarms |
 | `GET /params/{agv_id}` · `PUT /params/{agv_id}` · `GET /params/{agv_id}/history` · `POST /params/{agv_id}/rollback/{version}` | versioned parameters |
-| `GET /logs/{agv_id}?since=&until=&level=` · `POST /logs/{agv_id}/export` | logs |
+| `GET /faults` | fault-code library (`fleet_api.faults`): code, severity, category, title, cause, fix steps, Arduino bit |
+| `GET /agvs/{id}/diagnostics` | latest health report + age, decoded Arduino `fault_bits`, active faults with library entries, alarms |
+| `GET /logs/{agv_id}?since=&until=&min_level=&limit=` · `GET /logs/{agv_id}/export` | AGV logs fetched over the fleet API; export = plain-text file (UTC timestamps), audited |
 | `POST /video/{agv_id}/{camera}` `{action}` | start / keepalive / stop → `{whep_url}` |
 | `GET/POST/PATCH/DELETE /users[/{id}]` | users (admin) |
 | `GET /audit?since=&user=&agv_id=` | audit log |

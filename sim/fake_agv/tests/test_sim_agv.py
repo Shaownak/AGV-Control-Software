@@ -235,3 +235,18 @@ def test_fault_bits_use_arduino_meaning(h: Harness) -> None:
     h.agv.inject_fault(FaultKind.LIDAR)  # Pi-side fault: an alarm, but not an Arduino bit
     assert decode_fault_bits(h.agv.status().fault_bits) == ["BUMPER"]
     assert {"BUMPER", "LIDAR-FAIL"} <= set(h.agv.alarms)
+
+
+def test_lidar_loss_stops_and_recovers(h: Harness) -> None:
+    """LIDAR-FAIL stops motion (fault library); it is not latching, so the AGV is IDLE again once scans return."""
+    h.boot()
+    assert h.cmd(CommandName.START_MISSION, mission_id=h.mission.mission_id).ok
+    h.run(3)
+    h.agv.inject_fault(FaultKind.LIDAR)
+    assert h.agv.state is AgvState.FAULT and h.agv.v == (0.0, 0.0, 0.0)
+    h.run(1)
+    assert h.agv.v == (0.0, 0.0, 0.0)
+    h.agv.clear_fault(FaultKind.LIDAR)
+    assert h.agv.state is AgvState.IDLE
+    assert "LIDAR-FAIL" not in h.agv.alarms
+    assert not h.agv.motion_enabled  # an operator re-enables motion deliberately

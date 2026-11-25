@@ -31,6 +31,7 @@ defaults: [config/fcs_server.example.toml](config/fcs_server.example.toml). Impo
 | Fleet | `GET /agvs`, `GET/PATCH/DELETE /agvs/{id}`, `POST /agvs/{id}/commands`, `POST/DELETE /agvs/{id}/control`, `POST /fleet/stop-all` |
 | Records | `GET /alarms`, `POST /alarms/{id}/ack`, `GET /audit`, `GET /events` |
 | Map Studio (P1.7) | maps (list, versions, PNG image, import, publish), SLAM start/stop on an AGV, route graphs and missions (validate, versioned save with optimistic locking, publish, rollback with `force`), `GET /agvs/{id}/config/{kind}`, `POST /agvs/{id}/goal` |
+| Diagnostics (P2.4) | `GET /faults`, `GET /agvs/{id}/diagnostics`, `GET /logs/{id}`, `GET /logs/{id}/export` |
 | WebSocket | `/ws/telemetry?token=` (snapshot, 10 Hz coalesced status, alarms, events, online/offline, subscribable scan/path/health/sonar/detections), `/ws/teleop/{id}?token=&session=` |
 
 Safety-related behaviour: role checks per command (`fleet_api.models.COMMAND_MIN_ROLE`; release E-stop needs

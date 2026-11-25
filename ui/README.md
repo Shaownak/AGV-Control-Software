@@ -31,9 +31,10 @@ packaging with the backend service comes in P4.3). `fcs-ui.exe --kiosk` starts f
 | Fleet Overview | AGV cards (status colour + icon, battery, link type/signal, mission, stale age), live PixiJS map (status-coloured footprints with heading, paths, LiDAR scan of the selected AGV, map image when the PC has the AGV's map, zoom/pan/fit, click to select), context panel (speed, limit, pose, localization, pause/resume, soft E-stop, release E-stop for engineers with confirmation, enable/disable motion, speed-limit slider), alarm drawer (active alarms with suggested fix + acknowledge, recent events) |
 | Manual Drive | take/release the control lock, two virtual joysticks (translate / rotate; holding = dead-man), WASD + QE keyboard, gamepad (hold LB/RB), drive/crab/spin presets, speed slider (≤ 0.3 m/s), dead-man indicator, 20 Hz teleop over `/ws/teleop`, E-STOP, mini-map, camera placeholder |
 | Map Studio (P1.7) | maps on the PC (list with size/resolution/source, import of map_saver images with resolution + origin, delete), SLAM on an AGV (start, stop and save under a map id), publish a map to chosen AGVs (optionally as their active map) with per-AGV results, navigation goals by clicking the map (drag = heading) or a route node, read-only route-graph overlay. Route-graph and zone editing come in P3.1 |
+| Diagnostics (P2.4) | per AGV: health checklist + system metrics + self-test (engineer), active faults with the library's cause and numbered fix steps (alarms and Arduino fault bits), log viewer (time window, level, search, export to a text file), event history; searchable fault-code library |
 | Shortcuts | Space = pause/resume selected AGV, Esc = soft E-stop selected AGV, WASD/QE in Manual Drive |
 | Native (Tauri) | window, tray icon (left click shows, menu Show/Quit), OS notifications for error/critical alarms, full screen / `--kiosk`, strict CSP |
-| Later | Route-graph editor (P3.1), Missions, Tuning, Diagnostics, Settings, camera panel (P2.3), launch at login |
+| Later | Route-graph editor (P3.1), Missions, Tuning, Settings, camera panel (P2.3), launch at login |
 
 ## Layout
 
