@@ -172,6 +172,15 @@ class MockArduino:
             f |= F_HB_LOST
         return f
 
+    def _drive_steering(self, dt: float, enabled: bool) -> None:
+        """Steppers: move toward the target at steer_max_rate (key 4) while enabled, else hold."""
+        if not enabled:
+            return
+        max_step = self.config[4] * dt
+        for i in range(2):
+            err = self.target_cdeg[i] - self.angle_cdeg[i]
+            self.angle_cdeg[i] += math.copysign(min(abs(err), max_step), err)
+
     def _step(self) -> None:
         now = self._clock()
         dt = max(0.0, now - self._last)
@@ -190,11 +199,7 @@ class MockArduino:
         else:
             self.faults &= ~F_CONFIG_INVALID
         hb_ok = self._hb_at >= 0 and not stop & F_HB_LOST
-        if hb_ok and self.homing == [HOMED, HOMED] and not self.estop:
-            max_step = self.config[4] * dt
-            for i in range(2):
-                err = self.target_cdeg[i] - self.angle_cdeg[i]
-                self.angle_cdeg[i] += math.copysign(min(abs(err), max_step), err)
+        self._drive_steering(dt, hb_ok and self.homing == [HOMED, HOMED] and not self.estop)
         # After a long pause (debugger, test time jump) skip the backlog instead of flooding the link.
         self._next_status = max(self._next_status, now - 0.1)
         self._next_batt = max(self._next_batt, now - 0.1)

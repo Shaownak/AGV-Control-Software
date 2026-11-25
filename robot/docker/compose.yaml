@@ -12,6 +12,7 @@ services:
     working_dir: /ws
     volumes:
       - ..:/ws/src/robot
+      - ../../sim/gazebo:/ws/src/sim_gazebo
       - ws_build:/ws/build
       - ws_install:/ws/install
       - ws_log:/ws/log

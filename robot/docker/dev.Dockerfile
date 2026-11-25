@@ -29,6 +29,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-xacro \
         ros-jazzy-robot-state-publisher \
         ros-jazzy-rmw-fastrtps-cpp \
+        ros-jazzy-ros-gz \
+        libegl1 \
+        libgl1-mesa-dri \
         python3-numpy \
         python3-yaml \
     && rm -rf /var/lib/apt/lists/*

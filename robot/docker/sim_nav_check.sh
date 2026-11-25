@@ -6,7 +6,7 @@ set -uo pipefail
 OUT=/ws/src/robot/docker/out
 mkdir -p "$OUT"
 cd /ws
-colcon build --base-paths /ws/src/robot > "$OUT/build.log" 2>&1 || { echo "colcon build failed (see build.log)"; exit 2; }
+colcon build --base-paths /ws/src/robot /ws/src/sim_gazebo > "$OUT/build.log" 2>&1 || { echo "colcon build failed (see build.log)"; exit 2; }
 set +u
 # shellcheck disable=SC1091
 source /ws/install/setup.bash

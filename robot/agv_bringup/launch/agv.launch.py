@@ -30,6 +30,11 @@ def _setup(context: LaunchContext) -> list:
     agv_id = int(LaunchConfiguration("agv_id").perform(context))
     ns = agv_namespace(agv_id)  # fleet API convention: /agv_07
     sim = LaunchConfiguration("sim").perform(context).lower() == "true"
+    gazebo = LaunchConfiguration("gazebo").perform(context).lower() == "true"
+    if sim and gazebo:
+        raise ValueError("sim:=true (2D LiDAR sim) and gazebo:=true are exclusive")
+    clock = {"use_sim_time": gazebo}  # Gazebo drives /clock; every node of the AGV uses it
+    driver_hw = {"hardware": "mock"} if sim else {"hardware": "gazebo"} if gazebo else {}
     urdf_args = {k: LaunchConfiguration(k).perform(context) for k in URDF_ARGS}
     robot_description = xacro.process_file(os.path.join(bringup, "urdf", "agv.urdf.xacro"),
                                            mappings=urdf_args).toxml()
@@ -39,12 +44,14 @@ def _setup(context: LaunchContext) -> list:
 
     actions: list = [
         Node(package="robot_state_publisher", executable="robot_state_publisher", namespace=ns,
-             parameters=[{"robot_description": robot_description}], remappings=TF_REMAPS, output="screen"),
+             parameters=[{"robot_description": robot_description}, clock], remappings=TF_REMAPS, output="screen"),
         Node(package="agv_base_driver", executable="base_driver", name="base_driver", namespace=ns,
-             parameters=[base_params, {"use_mock_hardware": sim, "track_m": float(urdf_args["track_m"])}],
+             parameters=[base_params, {**driver_hw, "track_m": float(urdf_args["track_m"])}, clock],
              output="screen", respawn=True, respawn_delay=1.0),
     ]
-    if sim:
+    if gazebo:
+        pass  # Gazebo publishes the LiDAR scan (agv_gazebo bridge)
+    elif sim:
         world = LaunchConfiguration("world").perform(context) or os.path.join(bringup, "worlds", "hall.yaml")
         actions.append(Node(package="agv_bringup", executable="sim_scan", name="sim_scan", namespace=ns,
                             output="screen", parameters=[{"world_file": world, "laser_pose": laser_pose}]))
@@ -66,22 +73,27 @@ def _setup(context: LaunchContext) -> list:
             package="agv_agent", executable="agv_agent", name="agv_agent", namespace=ns, output="screen",
             remappings=TF_REMAPS,
             parameters=[{"agv_id": agv_id, "data_dir": LaunchConfiguration("data_dir").perform(context),
-                         "simulated": sim, "initial_nav_mode": "auto" if nav_mode == "localization" else nav_mode,
+                         "simulated": sim or gazebo,
+                         "initial_nav_mode": "auto" if nav_mode == "localization" else nav_mode,
                          "zenoh_listen": csv or [""], "zenoh_connect": connect or [""],
-                         "zenoh_multicast": LaunchConfiguration("zenoh_multicast").perform(context).lower() == "true"}],
+                         "zenoh_multicast": LaunchConfiguration("zenoh_multicast").perform(context).lower() == "true"},
+                        clock],
             respawn=True, respawn_delay=2.0))
         return actions
     actions.append(IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(nav, "launch", "navigation.launch.py")),
         launch_arguments={"agv_id": str(agv_id), "mode": "localization" if nav_mode == "auto" else nav_mode,
-                          "map": LaunchConfiguration("map").perform(context)}.items()))
+                          "map": LaunchConfiguration("map").perform(context),
+                          "use_sim_time": str(gazebo).lower()}.items()))
     return actions
 
 
 def generate_launch_description() -> LaunchDescription:
     return LaunchDescription([
         DeclareLaunchArgument("agv_id", default_value="1", description="AGV number; namespace /agv_<2-digit id>"),
-        DeclareLaunchArgument("sim", default_value="false", description="mock hardware + simulated LiDAR"),
+        DeclareLaunchArgument("sim", default_value="false", description="mock hardware + simulated LiDAR (2D)"),
+        DeclareLaunchArgument("gazebo", default_value="false",
+                              description="hardware in Gazebo (use agv_gazebo/gazebo.launch.py, which sets this)"),
         DeclareLaunchArgument("world", default_value="", description="sim world YAML (default worlds/hall.yaml)"),
         DeclareLaunchArgument("agent", default_value="true",
                               description="start agv_agent (fleet API bridge); it then supervises navigation"),

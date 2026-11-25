@@ -19,7 +19,8 @@ from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import BatteryState, Imu, Range
+from sensor_msgs.msg import BatteryState, Imu, JointState, Range
+from std_msgs.msg import Float64
 from std_srvs.srv import SetBool, Trigger
 
 from agv_interfaces.msg import AgvStatus, BaseStatus, SonarArray, SteeringState
@@ -29,6 +30,7 @@ from . import mega_config
 from .arduino_link import ArduinoLink, LinkState, SerialTransport, Transport
 from .core import CoreParams, DriverCore
 from .driver import BaseDriver, BaseSnapshot
+from .gazebo_hw import GazeboHubMotorBus, GazeboMega
 from .hub_motor_bus import BusParams, HubMotorBus, M0601Bus, MockHubMotorBus
 from .mock_arduino import MockArduino
 from .protocol import SONAR_NO_ECHO
@@ -48,6 +50,36 @@ IMU_ACCEL_VAR = 1e-2
 
 def _yaw_to_quat(yaw: float) -> tuple[float, float, float, float]:
     return 0.0, 0.0, math.sin(yaw / 2.0), math.cos(yaw / 2.0)
+
+
+class GazeboIO:
+    """Moves numbers between the Gazebo bridge topics and GazeboMega / GazeboHubMotorBus."""
+
+    def __init__(self, node: Node, mega: GazeboMega, bus: GazeboHubMotorBus, p: dict[str, Any]) -> None:
+        self.mega, self.bus = mega, bus
+        self.steer_joints, self.wheel_joints = list(p["gz_steer_joints"]), list(p["gz_wheel_joints"])
+        self.pub_steer = [node.create_publisher(Float64, t, 10) for t in p["gz_steer_cmd_topics"]]
+        self.pub_wheel = [node.create_publisher(Float64, t, 10) for t in p["gz_wheel_cmd_topics"]]
+        self._joints: dict[str, tuple[float, float]] = {}
+        node.create_subscription(JointState, p["gz_joint_states_topic"], self._on_joints, qos_profile_sensor_data)
+
+    def _on_joints(self, msg: JointState) -> None:
+        for i, name in enumerate(msg.name):
+            pos = msg.position[i] if i < len(msg.position) else 0.0
+            vel = msg.velocity[i] if i < len(msg.velocity) else 0.0
+            self._joints[name] = (pos, vel)
+
+    def before_step(self) -> None:
+        sl, sr = (self._joints.get(j, (0.0, 0.0))[0] for j in self.steer_joints)
+        wl, wr = (self._joints.get(j, (0.0, 0.0))[1] for j in self.wheel_joints)
+        self.mega.set_measured(sl, sr)
+        self.bus.set_measured(wl, wr)
+
+    def after_step(self) -> None:
+        for pub, value in zip(self.pub_steer, self.mega.steering_command_rad(), strict=True):
+            pub.publish(Float64(data=float(value)))
+        for pub, value in zip(self.pub_wheel, self.bus.wheel_commands(), strict=True):
+            pub.publish(Float64(data=float(value)))
 
 
 class BaseDriverNode(Node):
@@ -72,16 +104,24 @@ class BaseDriverNode(Node):
         bus_params = BusParams(max_rpm=p["motor_max_rpm"], invert=tuple(p["motor_invert"]))  # type: ignore[arg-type]
         transport: Transport
         self._mock_mega: MockArduino | None = None
+        self._gz: GazeboIO | None = None
         bus: HubMotorBus
-        if p["use_mock_hardware"]:
-            self.get_logger().warn("use_mock_hardware=true: simulated Mega and hub motors, nothing moves")
-            self._mock_mega = MockArduino()
-            transport, bus = self._mock_mega, MockHubMotorBus(bus_params)
+        clock = self._now
+        if p["hardware"] == "mock":
+            self.get_logger().warn("hardware=mock: simulated Mega and hub motors, nothing moves")
+            self._mock_mega = MockArduino(clock=clock)
+            transport, bus = self._mock_mega, MockHubMotorBus(bus_params, clock=clock)
+        elif p["hardware"] == "gazebo":
+            self.get_logger().info("hardware=gazebo: simulated Mega safety chain, steering and wheels in Gazebo")
+            mega = GazeboMega(clock=clock)
+            gz_bus = GazeboHubMotorBus(mega, bus_params, clock=clock)
+            self._mock_mega, transport, bus = mega, mega, gz_bus
+            self._gz = GazeboIO(self, mega, gz_bus, p)
         else:
             transport = SerialTransport(p["serial_port"], p["serial_baud"])
             bus = M0601Bus(p["rs485_port"], params=bus_params)  # TODO(hardware): raises until implemented
         core = DriverCore(CoreParams(limits, geometry, p["max_yaw_accel_rad_s2"]))
-        self.driver = BaseDriver(core, ArduinoLink(transport, mega_values), bus, bus_params)
+        self.driver = BaseDriver(core, ArduinoLink(transport, mega_values, clock=clock), bus, bus_params)
         self.p = p
         self._next_diag = 0.0
         self._next_base_status = 0.0
@@ -109,7 +149,13 @@ class BaseDriverNode(Node):
     def _declare_params(self) -> dict[str, Any]:
         defaults: dict[str, Any] = {
             "loop_rate_hz": 50.0,
-            "use_mock_hardware": True,  # TODO(hardware): false once the M0601 bus is implemented
+            "use_mock_hardware": True,  # legacy switch, used when `hardware` is empty
+            "hardware": "",  # mock | gazebo | real; "" = mock if use_mock_hardware else real
+            "gz_steer_cmd_topics": ["gz/steer_left_cmd", "gz/steer_right_cmd"],
+            "gz_wheel_cmd_topics": ["gz/wheel_left_cmd", "gz/wheel_right_cmd"],
+            "gz_joint_states_topic": "gz/joint_states",
+            "gz_steer_joints": ["steer_left_joint", "steer_right_joint"],
+            "gz_wheel_joints": ["wheel_left_joint", "wheel_right_joint"],
             "serial_port": "/dev/agv_mega",
             "serial_baud": 1000000,  # firmware default; 115200 with the mega_115200 build
             "rs485_port": "/dev/agv_rs485",
@@ -140,11 +186,22 @@ class BaseDriverNode(Node):
             raise ValueError("battery_empty_v must be below battery_full_v")
         if len(out["motor_invert"]) != 2:
             raise ValueError("motor_invert needs two entries")
+        if not out["hardware"]:
+            out["hardware"] = "mock" if out["use_mock_hardware"] else "real"  # TODO(hardware): real once M0601 exists
+        if out["hardware"] not in ("mock", "gazebo", "real"):
+            raise ValueError("hardware must be mock, gazebo or real")
         return out
+
+    def _now(self) -> float:
+        """Driver time: the monotonic clock on the robot; simulation time under Gazebo (use_sim_time), so wheel
+        commands, odometry and the timeouts all run on the simulated clock."""
+        if self.get_parameter("use_sim_time").value:
+            return float(self.get_clock().now().nanoseconds) * 1e-9
+        return time.monotonic()
 
     # ---- callbacks -------------------------------------------------------------------------------
     def _on_cmd(self, msg: Twist, manual: bool) -> None:
-        self.driver.command(msg.linear.x, msg.linear.y, msg.angular.z, manual, time.monotonic())
+        self.driver.command(msg.linear.x, msg.linear.y, msg.angular.z, manual, self._now())
 
     def _on_status(self, msg: AgvStatus) -> None:
         self.driver.agv_state = int(msg.state.value)
@@ -173,8 +230,12 @@ class BaseDriverNode(Node):
 
     # ---- loop ------------------------------------------------------------------------------------
     def _tick(self) -> None:
-        now = time.monotonic()
+        now = self._now()
+        if self._gz is not None:
+            self._gz.before_step()
         snap = self.driver.step(now)
+        if self._gz is not None:
+            self._gz.after_step()
         if self._mock_mega is not None:  # simulated gyro = odometry yaw rate (keeps the EKF consistent in sim)
             self._mock_mega.gyro_z_cdeg_s = max(-32768, min(32767, round(snap.odom.wz_rad_s / CDEG_TO_RAD)))
         stamp = self.get_clock().now().to_msg()

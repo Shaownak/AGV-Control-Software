@@ -197,7 +197,9 @@ class AgentNode(Node):
         self._next_sample = 0.0
         self._sample = None
         self.monitor = SystemMonitor(str(self.data_dir))
-        self.nav = NavSupervisor(lambda nl: ros2_launch_command(self.agv_id, nl),
+        sim_time = bool(self.get_parameter("use_sim_time").value)
+        sim_arg = f"use_sim_time:={str(sim_time).lower()}"
+        self.nav = NavSupervisor(lambda nl: [*ros2_launch_command(self.agv_id, nl), sim_arg],
                                  log_path=str(self.data_dir / "logs" / "navigation.log"))
         (self.data_dir / "logs").mkdir(parents=True, exist_ok=True)
 

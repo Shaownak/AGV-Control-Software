@@ -53,6 +53,9 @@ if (Test-Wanted "robot") {
     foreach ($pkg in @("agv_base_driver", "agv_navigation", "agv_bringup", "agv_agent")) {
         Invoke-Step "${pkg}: pytest" "robot/$pkg" @("-m", "pytest", "-q", "test")
     }
+    $env:PYTHONPATH = Join-Path $root "sim\gazebo"
+    Invoke-Step "agv_gazebo: ruff" "sim/gazebo" @("-m", "ruff", "check", "--config", "../../robot/ruff.toml", ".")
+    Invoke-Step "agv_gazebo: pytest" "sim/gazebo" @("-m", "pytest", "-q", "test")
     Remove-Item Env:PYTHONPATH
 }
 if (Test-Wanted "firmware") {

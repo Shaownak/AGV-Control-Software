@@ -19,6 +19,7 @@ if (Test-Path $pidFile) {
         }
     }
     Remove-Item $pidFile -Force
+    Remove-Item (Join-Path $root ".run\backend_sim.txt") -Force -ErrorAction SilentlyContinue
 } else {
     Write-Host "Nothing recorded by start.bat (already stopped?)."
 }

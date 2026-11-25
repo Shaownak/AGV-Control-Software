@@ -66,6 +66,9 @@ jobs:
           python -m mypy
           export PYTHONPATH="$PWD/agv_base_driver:$PWD/agv_navigation:$PWD/agv_bringup:$PWD/agv_agent"
           for pkg in agv_base_driver agv_navigation agv_bringup agv_agent; do (cd "$pkg" && python -m pytest -q test); done
+          cd ../../sim/gazebo
+          python -m ruff check --config ../../robot/ruff.toml .
+          PYTHONPATH=. python -m pytest -q test
         shell: bash
 
   robot:
@@ -84,7 +87,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: colcon build + test
-        run: docker run --rm -v "$PWD/robot:/ws/src/robot" fcs/robot-dev:jazzy bash /ws/src/robot/docker/colcon.sh test
+        run: docker run --rm -v "$PWD/robot:/ws/src/robot" -v "$PWD/sim/gazebo:/ws/src/sim_gazebo" fcs/robot-dev:jazzy bash /ws/src/robot/docker/colcon.sh test
 
   firmware:
     name: Firmware (native tests + Mega build)

@@ -32,7 +32,7 @@ deploy/             Windows .msi + service, Linux .deb, Pi setup scripts
 
 ## Build / run / test
 Use PowerShell or cross-platform Python/npm scripts for Windows-native parts (no bash-only).
-One click for the whole app: `start.bat [fake|docker|none] [desktop|browser]` (scripts/start.ps1: simulator,
+One click for the whole app: `start.bat [fake|docker|gazebo|none] [desktop|browser]` (scripts/start.ps1: simulator,
 backend, UI in their own windows; parts already running are reused), `stop.bat` (scripts/stop.ps1) stops all.
 One venv at the repo root: `python -m venv .venv`, then
 `.\scripts\setup.ps1` (editable installs of fleet_api, fake_agv, server).
