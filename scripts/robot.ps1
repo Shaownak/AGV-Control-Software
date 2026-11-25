@@ -39,7 +39,7 @@ switch ($Action) {
     "clean" { docker compose -f $compose down --volumes }
     "sim-nav" { docker compose -f $compose run --rm dev bash /ws/src/robot/docker/sim_nav_check.sh }
     "sim-agent" { docker compose -f $compose run --rm dev bash /ws/src/robot/docker/agent_e2e.sh }
-    "sim-serve" { docker compose -f $compose run --rm -p 7448:7448 dev bash /ws/src/robot/docker/sim_serve.sh }
+    "sim-serve" { docker compose -f $compose run --rm --name fcs-sim-serve -p 7448:7448 dev bash /ws/src/robot/docker/sim_serve.sh }
     "pi-image" {
         $out = Join-Path $root "robot/docker/out"
         New-Item -ItemType Directory -Force $out | Out-Null

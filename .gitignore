@@ -56,3 +56,6 @@ data/
 
 # Pi image export (robot.ps1 pi-image)
 robot/docker/out/
+
+# start.bat / stop.bat bookkeeping
+.run/

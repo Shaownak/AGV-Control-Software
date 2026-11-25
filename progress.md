@@ -75,6 +75,7 @@ Phase 0: Foundations (acceptance blocked on Docker + GitHub remote); Windows-nat
 - P1.4 on the AGV — boot without PC (stored map + last pose -> localized), PC reconnect shows logs/alarms, Map Studio SLAM on the real hall, MPPI overshoot on the Pi 5, STOP ALL over Wi-Fi.
 
 ## How to run (keep current)
+- One click: `start.bat` (fake AGVs + backend + desktop app), `start.bat browser`, `start.bat docker` (real robot stack in Docker), `start.bat none`; `stop.bat` stops everything (scripts/start.ps1, scripts/stop.ps1)
 - Setup: `.\scripts\setup.ps1` (creates .venv; installs fleet_api, fake_agv, server, PlatformIO, clang-format)
 - Sim: `.\scripts\sim.ps1` (= `python -m fake_agv --count 5 --auto-start`; see sim/fake_agv/README.md for faults)
 - Backend: `.\scripts\backend.ps1` (with `.\scripts\sim.ps1` running); API docs http://127.0.0.1:8470/api/v1/docs
