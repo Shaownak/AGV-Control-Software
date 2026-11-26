@@ -62,3 +62,19 @@ describe("StopAllButton", () => {
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer tok");
   });
 });
+
+describe("CameraPanel", () => {
+  it("says when an AGV has no cameras", async () => {
+    const { CameraPanel } = await import("./CameraPanel");
+    render(<CameraPanel agvId={1} cameras={[]} online={true} />);
+    expect(screen.getByText(/no cameras reported/i)).toBeInTheDocument();
+  });
+
+  it("offers one button per camera and is disabled while offline", async () => {
+    const { CameraPanel } = await import("./CameraPanel");
+    render(<CameraPanel agvId={1} cameras={["front", "rear"]} online={false} />);
+    expect(screen.getByRole("button", { name: /front/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /rear/ })).toBeDisabled();
+    expect(screen.getByText(/AGV offline/)).toBeInTheDocument();
+  });
+});

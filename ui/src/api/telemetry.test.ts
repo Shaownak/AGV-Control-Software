@@ -92,3 +92,20 @@ describe("isStale", () => {
     expect(isStale(undefined, CFG, 0)).toBe(true);
   });
 });
+
+describe("detections", () => {
+  it("keeps the latest detections per AGV camera with the receive time", () => {
+    const data = {
+      v: 1,
+      stamp: 1,
+      agv_id: 2,
+      camera: "front",
+      image_width: 1280,
+      image_height: 720,
+      detections: [{ class_name: "person", score: 0.9, x: 1, y: 2, w: 3, h: 4, range_m: null }],
+    };
+    const d = applyMessage(emptyTelemetry(), { type: "detections", agv_id: 2, camera: "front", data }, 777);
+    expect(d.detections["2:front"]?.rx).toBe(777);
+    expect(d.detections["2:front"]?.msg.detections?.[0]?.class_name).toBe("person");
+  });
+});

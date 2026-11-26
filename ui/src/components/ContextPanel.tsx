@@ -1,4 +1,4 @@
-import { Gamepad2, OctagonX, Pause, Play, Power, PowerOff, ShieldCheck, Video } from "lucide-react";
+import { Gamepad2, OctagonX, Pause, Play, Power, PowerOff, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 
 import { useAuth } from "../api/auth";
@@ -7,6 +7,7 @@ import { runCommand, useNow } from "../hooks";
 import { LIMITS } from "../lib/config";
 import { statusLook } from "../status";
 import { useUi } from "../store";
+import { CameraPanel } from "./CameraPanel";
 import { StatusBadge } from "./StatusBadge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader } from "./ui/card";
@@ -125,9 +126,7 @@ export function ContextPanel() {
           <Gamepad2 className="h-4 w-4" aria-hidden /> Manual drive
         </Button>
 
-        <div className="flex aspect-video items-center justify-center rounded-md border border-dashed border-border text-xs text-muted">
-          <Video className="mr-1 h-4 w-4" aria-hidden /> Camera (Phase 2)
-        </div>
+        <CameraPanel agvId={selected} cameras={agv.info?.cameras ?? []} online={agv.online} />
       </CardContent>
       <ConfirmDialog
         open={confirmRelease}

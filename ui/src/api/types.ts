@@ -1,9 +1,18 @@
 // Shapes of backend responses that are not typed in the OpenAPI schema (they are built from the live
 // registry, see server/src/fcs_server/registry.py `_view`).
 import type { components } from "../generated/api";
-import type { AgvInfo, AgvStatus, AlarmMsg, EventMsg, PathMsg, Role, ScanMsg } from "../generated/fleet_api";
+import type {
+  AgvInfo,
+  AgvStatus,
+  AlarmMsg,
+  DetectionsMsg,
+  EventMsg,
+  PathMsg,
+  Role,
+  ScanMsg,
+} from "../generated/fleet_api";
 
-export type { AgvInfo, AgvStatus, AlarmMsg, EventMsg, PathMsg, Role, ScanMsg };
+export type { AgvInfo, AgvStatus, AlarmMsg, DetectionsMsg, EventMsg, PathMsg, Role, ScanMsg };
 
 export interface AgvView {
   agv_id: number;
@@ -38,6 +47,8 @@ export type HealthCheckOut = components["schemas"]["HealthCheck"];
 export type LogsOut = components["schemas"]["LogsOut"];
 export type LogRecordOut = components["schemas"]["LogRecord"];
 export type EventRecord = components["schemas"]["EventOut"];
+export type VideoReply = components["schemas"]["VideoReply"];
+export type VideoAction = components["schemas"]["VideoAction"];
 
 /** Map metadata (server/src/fcs_server/documents.py `map_meta`). */
 export interface MapMeta {
@@ -92,4 +103,5 @@ export type TelemetryMessage =
   | { type: "event"; event: EventMsg }
   | { type: "scan"; agv_id: number; data: ScanMsg }
   | { type: "path"; agv_id: number; data: PathMsg }
+  | { type: "detections"; agv_id: number; camera: string; data: DetectionsMsg }
   | { type: "dropped"; count: number };

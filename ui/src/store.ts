@@ -10,11 +10,17 @@ interface UiState {
   theme: Theme;
   showScan: boolean;
   showPaths: boolean;
+  /** Camera panel: which AGV camera is open (video + detections), null = closed. */
+  camera: { agvId: number; name: string } | null;
+  showDetections: boolean;
   setScreen: (s: Screen) => void;
   select: (id: number | null) => void;
   toggleTheme: () => void;
   toggleScan: () => void;
   togglePaths: () => void;
+  openCamera: (agvId: number, name: string) => void;
+  closeCamera: () => void;
+  toggleDetections: () => void;
 }
 
 /** View preferences (theme, layers, last screen) are remembered per device. */
@@ -26,13 +32,24 @@ export const useUi = create<UiState>()(
       theme: "dark",
       showScan: false,
       showPaths: true,
+      camera: null,
+      showDetections: true,
       setScreen: (screen) => set({ screen }),
       select: (selected) => set({ selected }),
       toggleTheme: () => set((s) => ({ theme: s.theme === "dark" ? "light" : "dark" })),
       toggleScan: () => set((s) => ({ showScan: !s.showScan })),
       togglePaths: () => set((s) => ({ showPaths: !s.showPaths })),
+      openCamera: (agvId, name) => set({ camera: { agvId, name } }),
+      closeCamera: () => set({ camera: null }),
+      toggleDetections: () => set((s) => ({ showDetections: !s.showDetections })),
     }),
-    { name: "fcs-ui", partialize: (s) => ({ theme: s.theme, showScan: s.showScan, showPaths: s.showPaths, screen: s.screen }) },
+    { name: "fcs-ui", partialize: (s) => ({
+        theme: s.theme,
+        showScan: s.showScan,
+        showPaths: s.showPaths,
+        showDetections: s.showDetections,
+        screen: s.screen,
+      }) },
   ),
 );
 

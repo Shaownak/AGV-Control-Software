@@ -166,6 +166,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agvs/{agv_id}/video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Video
+         * @description Start, keep alive (every few seconds while the camera panel is open) or stop a camera stream. The reply
+         *     carries the WHEP URL the UI plays directly from the AGV; the AGV stops the stream 15 s after the last
+         *     keepalive. Start and stop are audited, keepalives are not.
+         */
+        post: operations["video_api_v1_agvs__agv_id__video_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/alarms": {
         parameters: {
             query?: never;
@@ -1251,6 +1273,43 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /**
+         * VideoAction
+         * @enum {string}
+         */
+        VideoAction: "start" | "keepalive" | "stop";
+        /** VideoBody */
+        VideoBody: {
+            action: components["schemas"]["VideoAction"];
+            /** Camera */
+            camera: string;
+        };
+        /** VideoReply */
+        VideoReply: {
+            /** Agv Id */
+            agv_id: number;
+            /**
+             * Message
+             * @default
+             */
+            message?: string;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Stamp */
+            stamp?: number;
+            /**
+             * V
+             * @default 1
+             */
+            v?: number;
+            /**
+             * Whep Url
+             * @default
+             */
+            whep_url?: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1632,6 +1691,41 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    video_api_v1_agvs__agv_id__video_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agv_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VideoBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoReply"];
                 };
             };
             /** @description Validation Error */

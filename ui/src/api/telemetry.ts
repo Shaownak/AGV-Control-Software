@@ -8,6 +8,7 @@ import type {
   AgvStatus,
   AgvView,
   AlarmMsg,
+  DetectionsMsg,
   EventMsg,
   PathMsg,
   ScanMsg,
@@ -42,6 +43,8 @@ export interface TelemetryData {
   agvs: Record<number, AgvLive>;
   scans: Record<number, ScanMsg>;
   paths: Record<number, PathMsg>;
+  /** Latest detections by "agvId:camera", with the local receive time (ms) for staleness. */
+  detections: Record<string, { msg: DetectionsMsg; rx: number }>;
   /** Active alarms by "agvId:code". */
   alarms: Record<string, AlarmMsg>;
   events: EventMsg[];
@@ -55,6 +58,7 @@ export const emptyTelemetry = (): TelemetryData => ({
   agvs: {},
   scans: {},
   paths: {},
+  detections: {},
   alarms: {},
   events: [],
   config: DEFAULT_CONFIG,
@@ -114,6 +118,8 @@ export function applyMessage(d: TelemetryData, msg: TelemetryMessage, now: numbe
       return { ...d, scans: { ...d.scans, [msg.agv_id]: msg.data } };
     case "path":
       return { ...d, paths: { ...d.paths, [msg.agv_id]: msg.data } };
+    case "detections":
+      return { ...d, detections: { ...d.detections, [`${msg.agv_id}:${msg.camera}`]: { msg: msg.data, rx: now } } };
     case "dropped":
       return { ...d, dropped: d.dropped + msg.count };
   }

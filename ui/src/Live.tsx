@@ -12,7 +12,7 @@ const NOTIFY_SEVERITIES = new Set(["error", "critical"]);
 export function useLiveTelemetry(): void {
   const token = useAuth((s) => s.token);
   const socketRef = useRef<TelemetrySocket | null>(null);
-  const { showPaths, showScan, selected } = useUi();
+  const { showPaths, showScan, selected, camera } = useUi();
 
   useEffect(() => {
     if (!token) return;
@@ -37,8 +37,9 @@ export function useLiveTelemetry(): void {
     const streams: string[] = [];
     if (showPaths) streams.push("path:*");
     if (showScan && selected != null) streams.push(`scan:${selected}`);
+    if (camera) streams.push(`detections:${camera.agvId}`);
     socketRef.current?.setStreams(streams);
-  }, [showPaths, showScan, selected, token]);
+  }, [showPaths, showScan, selected, camera, token]);
 }
 
 function typing(e: KeyboardEvent): boolean {

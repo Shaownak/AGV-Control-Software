@@ -31,6 +31,8 @@ from fleet_api.models import (
     SonarMsg,
     StopAllMsg,
     TeleopMsg,
+    VideoReply,
+    VideoRequest,
 )
 from fleet_api.session import ZenohSettings, open_session
 
@@ -213,6 +215,19 @@ class FleetLink:
         ):
             try:
                 reply = decode(raw, ConfigReply)
+            except DecodeError:
+                continue
+            if reply.request_id == req.request_id:
+                return reply
+        return None
+
+    def video(self, agv_id: int, req: VideoRequest) -> VideoReply | None:
+        """Start / keep alive / stop a camera stream on the AGV (command timeout: the AGV answers at once)."""
+        for raw in self._query(
+            keys.agv_key(agv_id, Topic.VIDEO), encode(req), self.settings.command_timeout_s
+        ):
+            try:
+                reply = decode(raw, VideoReply)
             except DecodeError:
                 continue
             if reply.request_id == req.request_id:

@@ -6,7 +6,16 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
-from fleet_api.models import COMMAND_MIN_ROLE, CommandName, CommandReply, CommandRequest, StopAllMsg
+from fleet_api.models import (
+    COMMAND_MIN_ROLE,
+    CommandName,
+    CommandReply,
+    CommandRequest,
+    StopAllMsg,
+    VideoAction,
+    VideoReply,
+    VideoRequest,
+)
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -142,6 +151,34 @@ def send_command(agv_id: int, body: CommandBody, p: UserDep, st: StateDep) -> Co
     if body.command in LOCK_COMMANDS:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "use POST/DELETE /agvs/{id}/control")
     return run_command(st, p, agv_id, body.command, body.params)
+
+
+class VideoBody(BaseModel):
+    camera: str = Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")
+    action: VideoAction
+
+
+@router.post("/agvs/{agv_id}/video", response_model=VideoReply)
+def video(agv_id: int, body: VideoBody, p: UserDep, st: StateDep) -> VideoReply:
+    """Start, keep alive (every few seconds while the camera panel is open) or stop a camera stream. The reply
+    carries the WHEP URL the UI plays directly from the AGV; the AGV stops the stream 15 s after the last
+    keepalive. Start and stop are audited, keepalives are not."""
+    if not st.registry.exists(agv_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"AGV {agv_id} unknown")
+    reply = st.fleet.video(agv_id, VideoRequest(camera=body.camera, action=body.action))
+    if body.action is not VideoAction.KEEPALIVE:
+        st.store.audit(
+            p.username,
+            p.role.value,
+            f"video_{body.action.value}",
+            agv_id,
+            {"camera": body.camera},
+            ok=bool(reply and reply.ok),
+            message=reply.message if reply else "no reply",
+        )
+    if reply is None:
+        raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, f"AGV {agv_id} did not answer")
+    return reply
 
 
 @router.post("/agvs/{agv_id}/control", response_model=ControlOut)

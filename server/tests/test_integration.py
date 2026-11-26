@@ -209,3 +209,24 @@ def test_stop_all(env: dict[str, Any]) -> None:
     results = r.json()["results"]
     assert set(results) == {"1", "2", "3"}
     assert wait_for(lambda: all(agv(env, i)["status"]["state"] == "ESTOP" for i in (1, 2, 3)), 5.0)
+
+
+def test_video_request_relayed_and_audited(env: dict[str, Any]) -> None:
+    client, op, admin = env["client"], env["op"], env["admin"]
+    r = client.post("/api/v1/agvs/3/video", headers=op, json={"camera": "front", "action": "start"})
+    assert r.status_code == 200, r.text
+    assert r.json()["ok"] is False and "no video" in r.json()["message"]  # fake_agv has no cameras
+    keep = client.post("/api/v1/agvs/3/video", headers=op, json={"camera": "front", "action": "keepalive"})
+    assert keep.status_code == 200
+    assert (
+        client.post(
+            "/api/v1/agvs/99/video", headers=op, json={"camera": "front", "action": "start"}
+        ).status_code
+        == 404
+    )
+    bad = client.post("/api/v1/agvs/3/video", headers=op, json={"camera": "../x", "action": "start"})
+    assert bad.status_code == 422
+    env["app"].state.fcs.store.flush()
+    audit = client.get("/api/v1/audit", headers=admin, params={"agv_id": 3, "limit": 500}).json()
+    actions = [a["action"] for a in audit]
+    assert "video_start" in actions and "video_keepalive" not in actions  # keepalives are not audited

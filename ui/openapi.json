@@ -1379,6 +1379,79 @@
         ],
         "title": "ValidationOut",
         "type": "object"
+      },
+      "VideoAction": {
+        "enum": [
+          "start",
+          "keepalive",
+          "stop"
+        ],
+        "title": "VideoAction",
+        "type": "string"
+      },
+      "VideoBody": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/VideoAction"
+          },
+          "camera": {
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Camera",
+            "type": "string"
+          }
+        },
+        "required": [
+          "camera",
+          "action"
+        ],
+        "title": "VideoBody",
+        "type": "object"
+      },
+      "VideoReply": {
+        "properties": {
+          "agv_id": {
+            "maximum": 999.0,
+            "minimum": 1.0,
+            "title": "Agv Id",
+            "type": "integer"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "stamp": {
+            "title": "Stamp",
+            "type": "number"
+          },
+          "v": {
+            "default": 1,
+            "title": "V",
+            "type": "integer"
+          },
+          "whep_url": {
+            "default": "",
+            "title": "Whep Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agv_id",
+          "request_id",
+          "ok"
+        ],
+        "title": "VideoReply",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -1956,6 +2029,61 @@
           }
         ],
         "summary": "Stop Mapping"
+      }
+    },
+    "/api/v1/agvs/{agv_id}/video": {
+      "post": {
+        "description": "Start, keep alive (every few seconds while the camera panel is open) or stop a camera stream. The reply\ncarries the WHEP URL the UI plays directly from the AGV; the AGV stops the stream 15 s after the last\nkeepalive. Start and stop are audited, keepalives are not.",
+        "operationId": "video_api_v1_agvs__agv_id__video_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agv_id",
+            "required": true,
+            "schema": {
+              "title": "Agv Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoReply"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Video"
       }
     },
     "/api/v1/alarms": {
