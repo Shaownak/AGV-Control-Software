@@ -1,32 +1,47 @@
 #!/usr/bin/env bash
-# Serve one simulated AGV (full ROS stack + agv_agent) to the Windows backend / UI. Windows: .\scripts\robot.ps1 sim-serve
-# The agent listens for the fleet API on tcp/0.0.0.0:7448 (published to the host); start the backend with
-#   $env:FCS_ZENOH_CONNECT = "tcp/127.0.0.1:7448"; .\scripts\backend.ps1
-# SIM_MODE=gazebo serves a Gazebo-simulated AGV instead of the 2D simulator.
-# Data (config store, maps, navigation.log) persists in robot/docker/out/serve_data. Ctrl+C stops everything.
+# Serve simulated AGVs (full ROS stack + agv_agent each) to the Windows backend / UI.
+# Windows: .\scripts\robot.ps1 sim-serve [-Count N] [-Gazebo]
+#   AGV_COUNT=N   number of AGVs (2D simulator; Gazebo serves one). AGV i gets namespace /agv_0i and its fleet API on
+#                 tcp/0.0.0.0:(7447+i), published to the host; start the backend with
+#                 $env:FCS_ZENOH_CONNECT = "tcp/127.0.0.1:7448,tcp/127.0.0.1:7449,..."; .\scripts\backend.ps1
+#   With N > 1 every AGV starts localized on one shared map of the hall (seed_sim), at its own start pose.
+#   SIM_MODE=gazebo serves a Gazebo-simulated AGV instead of the 2D simulator.
+# rmw_zenoh runs peer-to-peer (no router) like on the AGVs. Data persists in robot/docker/out/serve_data/agv_0i.
+# Ctrl+C stops everything.
 set -uo pipefail
 OUT=/ws/src/robot/docker/out
-DATA=${FCS_SIM_DATA:-$OUT/serve_data}
-AGV_ID=${AGV_ID:-1}
-mkdir -p "$OUT" "$DATA"
+DATA_ROOT=${FCS_SIM_DATA:-$OUT/serve_data}
+COUNT=${AGV_COUNT:-1}
+WORLD=/ws/src/robot/agv_bringup/worlds/hall.yaml
+mkdir -p "$OUT" "$DATA_ROOT"
 cd /ws
 colcon build --base-paths /ws/src/robot /ws/src/sim_gazebo > "$OUT/build.log" 2>&1 || { echo "colcon build failed (see build.log)"; exit 2; }
 set +u
 # shellcheck disable=SC1091
 source /ws/install/setup.bash
 set -u
-export RMW_IMPLEMENTATION=rmw_zenoh_cpp
-ros2 run rmw_zenoh_cpp rmw_zenohd > "$OUT/zenohd.log" 2>&1 &
-sleep 2
-echo "AGV $AGV_ID: fleet API on tcp/0.0.0.0:7448, data in $DATA, launch log in $OUT/serve_launch.log"
-trap 'kill -INT %2 2>/dev/null; sleep 5; kill -9 %1 %2 2>/dev/null; pkill -9 -f navigation.launch.py; pkill -9 -f "gz sim"; exit 0' INT TERM
+cleanup() { kill -INT $(jobs -p) 2>/dev/null; sleep 5; kill -9 $(jobs -p) 2>/dev/null; pkill -9 -f navigation.launch.py; pkill -9 -f "gz sim"; exit 0; }
+trap cleanup INT TERM
+
 if [ "${SIM_MODE:-2d}" = "gazebo" ]; then
-  echo "simulator: Gazebo Harmonic (one AGV, agv_01)"
-  ros2 launch agv_gazebo gazebo.launch.py data_dir:="$DATA" \
+  echo "simulator: Gazebo Harmonic, AGV 1 on tcp/0.0.0.0:7448 (log: $OUT/serve_launch.log)"
+  ros2 launch agv_gazebo gazebo.launch.py data_dir:="$DATA_ROOT/agv_01" \
     zenoh_listen:=tcp/0.0.0.0:7448 zenoh_multicast:=false > "$OUT/serve_launch.log" 2>&1 &
 else
-  echo "simulator: 2D (mock hardware + sim_scan)"
-  ros2 launch agv_bringup agv.launch.py sim:=true agv_id:="$AGV_ID" data_dir:="$DATA" \
-    zenoh_listen:=tcp/0.0.0.0:7448 zenoh_multicast:=false > "$OUT/serve_launch.log" 2>&1 &
+  for i in $(seq 1 "$COUNT"); do
+    id2=$(printf "%02d" "$i")
+    data="$DATA_ROOT/agv_$id2"
+    y=$(( 1 + 2 * i ))   # start poses (3, 3), (3, 5), (3, 7) ... along the free strip of the hall
+    pose_arg=""
+    if [ "$COUNT" -gt 1 ]; then
+      ros2 run agv_bringup seed_sim --data "$data" --world "$WORLD" --map-id hall --pose 3.0 "$y" 0.0
+      pose_arg="start_pose:=3.0,$y,0.0"
+    fi
+    port=$(( 7447 + i ))
+    echo "simulator: 2D, AGV $i (/agv_$id2) on tcp/0.0.0.0:$port (log: $OUT/serve_agv_$id2.log)"
+    ros2 launch agv_bringup agv.launch.py sim:=true agv_id:="$i" data_dir:="$data" $pose_arg \
+      zenoh_listen:=tcp/0.0.0.0:$port zenoh_multicast:=false > "$OUT/serve_agv_$id2.log" 2>&1 &
+    sleep 3
+  done
 fi
 wait

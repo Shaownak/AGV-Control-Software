@@ -42,6 +42,7 @@ from fleet_api.models import (
     HealthLevel,
     HealthReport,
     LinkInfo,
+    LinkType,
     LogLevel,
     LogRecord,
     PathMsg,
@@ -75,6 +76,7 @@ class AgentParams:
     cpu_hot_c: float = 80.0
     disk_full_pct: float = 90.0
     battery_low_pct: float = 20.0
+    network_weak_dbm: float = -75.0  # Wi-Fi signal below this while Wi-Fi carries traffic -> NETWORK-WEAK
     log_buffer: int = 5000
     capabilities: tuple[str, ...] = ("swerve", "teleop", "slam", "nav2", "collision_monitor", "sonar")
 
@@ -228,6 +230,9 @@ class AgentCore:
                 agent.add("CPU-HOT")
             if sample.disk_pct >= self.params.disk_full_pct:
                 agent.add("DISK-FULL")
+        if (self.link.type is LinkType.WIFI and self.link.rssi_dbm is not None
+                and self.link.rssi_dbm < self.params.network_weak_dbm):
+            agent.add("NETWORK-WEAK")
         if 0 < view.battery_pct < self.params.battery_low_pct and "BATTERY-LOW" not in self._fault_codes(view):
             agent.add("BATTERY-LOW")
         self._agent_alarms = agent
@@ -307,6 +312,14 @@ class AgentCore:
             if now - self.last_teleop > self.limits.deadman_timeout_s:
                 self.teleop_target = (0.0, 0.0, 0.0)  # dead-man (rule 5)
             self.robot.send_teleop(*self.teleop_target)
+
+    def set_link(self, info: LinkInfo) -> None:
+        """Active network link from the link monitor; a change of link type is a failover event."""
+        if info.type is not self.link.type:
+            old = self.link.type
+            self._event("link", f"network link {old.value} -> {info.type.value}" + (f" ({info.ip})" if info.ip else ""),
+                        old=old.value, new=info.type.value, ip=info.ip)
+        self.link = info
 
     # ------------------------------------------------------------------ PC -> AGV
     def handle_command(self, req: CommandRequest, now: float) -> CommandReply:

@@ -1,0 +1,25 @@
+# NetworkManager profile for the AGV's Wi-Fi link (copy without .example, fill in SSID/PSK, chmod 600 - the real file holds
+# the site secret and is never committed). Higher metric: Wi-Fi carries traffic only when the cable is down, and both
+# links stay connected so the switch-over is a route change (no reconnect delay).
+[connection]
+id=agv-wifi
+type=wifi
+interface-name=wlan0
+autoconnect=true
+autoconnect-priority=50
+
+[wifi]
+mode=infrastructure
+ssid=SITE_SSID
+powersave=2
+
+[wifi-security]
+key-mgmt=wpa-psk
+psk=SITE_PSK
+
+[ipv4]
+method=auto
+route-metric=600
+
+[ipv6]
+method=ignore

@@ -279,3 +279,20 @@ def test_status_reflects_robot(rig: Rig) -> None:
     assert (st.pose.x, st.pose.y, st.pose.theta) == (1.5, -2.0, 0.3)
     assert st.state is AgvState.IDLE and not st.motion_enabled and st.steering_rad == [0.1, -0.1]
     assert rig.core.info().name == "AGV-07"
+
+
+def test_link_failover_event_and_weak_wifi_alarm(rig: Rig) -> None:
+    from fleet_api.models import LinkInfo, LinkType
+
+    rig.core.set_link(LinkInfo(type=LinkType.WIRED, ip="10.0.0.7"))
+    rig.events()
+    rig.core.set_link(LinkInfo(type=LinkType.WIFI, rssi_dbm=-60.0, ip="10.0.1.7"))
+    assert any("wired -> wifi" in e for e in rig.events())
+    rig.tick()
+    assert "NETWORK-WEAK" not in rig.core.alarms and rig.core.status().link.type is LinkType.WIFI
+    rig.core.set_link(LinkInfo(type=LinkType.WIFI, rssi_dbm=-82.0, ip="10.0.1.7"))
+    rig.tick()
+    assert "NETWORK-WEAK" in rig.core.alarms
+    rig.core.set_link(LinkInfo(type=LinkType.WIRED, ip="10.0.0.7"))  # cable back: alarm clears
+    rig.tick()
+    assert "NETWORK-WEAK" not in rig.core.alarms

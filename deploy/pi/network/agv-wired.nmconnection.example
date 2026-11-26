@@ -1,0 +1,16 @@
+# NetworkManager profile for the AGV's wired link (copy to /etc/NetworkManager/system-connections/agv-wired.nmconnection,
+# chmod 600, then `nmcli connection reload`). Lower route metric = preferred: traffic uses the cable while it is plugged.
+[connection]
+id=agv-wired
+type=ethernet
+interface-name=eth0
+autoconnect=true
+autoconnect-priority=100
+
+[ipv4]
+method=auto
+route-metric=100
+# Site with static addressing: method=manual, address1=192.168.10.21/24,192.168.10.1 (TODO(site))
+
+[ipv6]
+method=ignore

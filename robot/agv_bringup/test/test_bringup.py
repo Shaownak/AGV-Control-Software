@@ -67,3 +67,23 @@ def test_urdf_sonar_yaws_match_mega_defaults() -> None:
         yaw = eval(expr[str(i)].strip("${}"), env)  # trusted repo file, simple arithmetic only
         deg = mega_config.BY_NAME[f"sonar_angle_cdeg_{i}"].default / 100.0
         assert math.isclose(math.degrees(yaw) % 360.0, deg, abs_tol=1e-6), i
+
+
+def test_rasterize_marks_walls_and_seed_stores_map(tmp_path: Path) -> None:
+    from fleet_api.models import ConfigKind
+
+    from agv_agent.config_store import ConfigStore
+    from agv_bringup.seed_sim import seed
+    from agv_bringup.world2d import rasterize
+
+    w = World.from_dict({"walls": [[[0, 0], [2, 0], [2, 1], [0, 1], [0, 0]]]})
+    width, height, ox, oy, data = rasterize(w, resolution_m=0.1, margin_m=0.5)
+    assert (width, height) == (30, 20) and (ox, oy) == (-0.5, -0.5)
+    assert data[5 * width + 15] == 100  # wall y=0 at row 5, x=1.0 at column 15
+    assert data[10 * width + 15] == 0  # inside the room: free
+    msg = seed(tmp_path, PKG / "worlds" / "hall.yaml", "hall", (3.0, 5.0, 0.0))
+    assert msg.startswith("seeded")
+    store = ConfigStore(tmp_path / "config")
+    assert store.active_id(ConfigKind.MAP) == "hall"
+    assert "kept" in seed(tmp_path, PKG / "worlds" / "hall.yaml", "hall", (0.0, 0.0, 0.0))  # restart keeps data
+    assert '"y": 5.0' in (tmp_path / "state" / "last_pose.json").read_text()

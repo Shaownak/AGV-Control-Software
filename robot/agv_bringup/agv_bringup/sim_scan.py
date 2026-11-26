@@ -33,6 +33,10 @@ class SimScan(Node):
         if not (1.0 <= self.rate_hz <= 40.0 and 36 <= self.beams <= 4000 and 0 < self.min_range < self.max_range):
             raise ValueError("invalid sim_scan parameters")
         self.world = World.load(world_file)
+        start = list(self.declare_parameter("start_pose", [0.0]).value)  # [x, y, yaw]; [0.0] = the world's
+        if len(start) == 3:
+            self.world = World(self.world.name, (float(start[0]), float(start[1]), float(start[2])),
+                               self.world.segments)
         self.mount = (float(mount[0]), float(mount[1]), float(mount[2]))
         self.odom = (0.0, 0.0, 0.0)
         self.rng = np.random.default_rng(1)

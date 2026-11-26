@@ -32,7 +32,7 @@ deploy/             Windows .msi + service, Linux .deb, Pi setup scripts
 
 ## Build / run / test
 Use PowerShell or cross-platform Python/npm scripts for Windows-native parts (no bash-only).
-One click for the whole app: `start.bat [fake|docker|gazebo|none] [desktop|browser]` (scripts/start.ps1: simulator,
+One click for the whole app: `start.bat [fake|docker|gazebo|none] [desktop|browser] [N]` (N = number of simulated AGVs; docker 1-5 share one map) (scripts/start.ps1: simulator,
 backend, UI in their own windows; parts already running are reused), `stop.bat` (scripts/stop.ps1) stops all.
 One venv at the repo root: `python -m venv .venv`, then
 `.\scripts\setup.ps1` (editable installs of fleet_api, fake_agv, server).
@@ -49,9 +49,11 @@ In each Python package: `python -m pytest`, `python -m ruff check .`, `python -m
   Dockerfile changes). ROS-free robot Python logic on Windows: `.\scripts\test.ps1 -Only robot` (ruff/mypy
   configs in robot/). Headless SLAM + Nav2 goal check: `.\scripts\robot.ps1 sim-nav`; arm64 Pi image:
   `.\scripts\robot.ps1 pi-image`. Agent end to end: `.\scripts\robot.ps1 sim-agent`; one full simulated AGV for
-  the Windows backend/UI: `.\scripts\robot.ps1 sim-serve`, then `$env:FCS_ZENOH_CONNECT="tcp/127.0.0.1:7448"` and
-  `.\scripts\backend.ps1` (REST flow check: `scripts/agent_backend_e2e.py`). Quick interface check without ROS:
-  `python scripts/check_ros_interfaces.py robot/agv_interfaces`. ROS namespace is `/agv_<2-digit id>` (fleet_api.keys)
+  the Windows backend/UI: `.\scripts\robot.ps1 sim-serve [-Count N] [-Gazebo]` (AGV i on tcp/127.0.0.1:7447+i), then
+  `$env:FCS_ZENOH_CONNECT="tcp/127.0.0.1:7448,..."` and `.\scripts\backend.ps1` (REST flow check:
+  `scripts/agent_backend_e2e.py`). Quick interface check without ROS: `python scripts/check_ros_interfaces.py
+  robot/agv_interfaces`. ROS namespace is `/agv_<2-digit id>` (fleet_api.keys). rmw_zenoh is peer-to-peer with no
+  router (agv_bringup/config/rmw_zenoh_peer.json5 via ZENOH_SESSION_CONFIG_URI) - never add a zenohd router.
 - all Windows-native checks (same as CI): `.\scripts\setup.ps1` once, then `.\scripts\test.ps1`
 Keep this section current as parts land.
 

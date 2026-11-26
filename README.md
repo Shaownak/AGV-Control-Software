@@ -23,6 +23,7 @@ Log in as `admin`; the first password is in `server\data\initial_admin_password.
 | `start.bat` | 5 simulated AGVs (fake_agv) + backend + desktop app (the first build of the app takes several minutes) |
 | `start.bat browser` | the same, with the UI in the browser (http://127.0.0.1:1420) |
 | `start.bat docker` | one AGV running the real robot software (ROS 2, Nav2, agent) in Docker. Needs Docker Desktop. It boots without a map: use Map Studio → Start mapping. |
+| `start.bat docker 3` | three AGVs with the real robot software, all on one shared map (1-5 AGVs) |
 | `start.bat gazebo` | the same robot software on a physics-simulated AGV in Gazebo Harmonic (Docker; slower to start) |
 | `start.bat none` | backend + UI only, for real AGVs on the network |
 

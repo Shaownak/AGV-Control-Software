@@ -73,3 +73,27 @@ def raycast(world: World, x: float, y: float, angles: FloatArray, max_range: flo
     dist = np.where(hit, t, np.inf).min(axis=1)
     dist[dist > max_range] = np.inf
     return dist
+
+
+def rasterize(world: World, resolution_m: float = 0.05, margin_m: float = 1.0
+              ) -> tuple[int, int, float, float, list[int]]:
+    """Occupancy grid of the world (0 free, 100 occupied, row 0 = bottom) covering the walls plus a margin.
+
+    Returns (width, height, origin_x, origin_y, data) in the world frame, ready for agv_agent.maps.grid_to_mapdoc.
+    Everything inside the bounds is known (a simulated, already mapped site).
+    """
+    if not 0 < resolution_m <= 1.0:
+        raise ValueError("resolution_m must be in (0, 1]")
+    s = world.segments
+    x0, y0 = float(min(s[:, 0].min(), s[:, 2].min())) - margin_m, float(min(s[:, 1].min(), s[:, 3].min())) - margin_m
+    x1, y1 = float(max(s[:, 0].max(), s[:, 2].max())) + margin_m, float(max(s[:, 1].max(), s[:, 3].max())) + margin_m
+    width, height = math.ceil((x1 - x0) / resolution_m), math.ceil((y1 - y0) / resolution_m)
+    grid = np.zeros((height, width), dtype=np.int8)
+    for ax, ay, bx, by in s:
+        steps = max(1, math.ceil(math.hypot(bx - ax, by - ay) / (resolution_m / 2)))
+        t = np.linspace(0.0, 1.0, steps + 1)
+        cols = np.floor((ax + (bx - ax) * t - x0) / resolution_m).astype(int)
+        rows = np.floor((ay + (by - ay) * t - y0) / resolution_m).astype(int)
+        ok = (cols >= 0) & (cols < width) & (rows >= 0) & (rows < height)
+        grid[rows[ok], cols[ok]] = 100
+    return width, height, x0, y0, [int(v) for v in grid.ravel()]

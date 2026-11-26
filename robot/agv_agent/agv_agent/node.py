@@ -48,6 +48,7 @@ from .bridge import BridgeRates, FleetBridge
 from .config_store import ConfigStore
 from .convert import localization_score, quaternion_yaw, scan_to_msg, sonar_to_msg
 from .core import AgentCore, AgentParams
+from .link import LinkMonitor
 from .maps import grid_to_mapdoc, write_map_server_files
 from .nav_supervisor import NavLaunch, NavSupervisor, ros2_launch_command
 from .robot import NavResult, RobotView
@@ -197,6 +198,7 @@ class AgentNode(Node):
         self._next_sample = 0.0
         self._sample = None
         self.monitor = SystemMonitor(str(self.data_dir))
+        self.link_monitor = LinkMonitor(list(p["wired_interfaces"]), list(p["wifi_interfaces"]))
         sim_time = bool(self.get_parameter("use_sim_time").value)
         sim_arg = f"use_sim_time:={str(sim_time).lower()}"
         self.nav = NavSupervisor(lambda nl: [*ros2_launch_command(self.agv_id, nl), sim_arg],
@@ -253,6 +255,7 @@ class AgentNode(Node):
             "boot_timeout_s": 90.0, "max_speed_m_s": 0.5, "manual_max_speed_m_s": 0.3, "sonar_max_range_m": 4.0,
             "laser_frame": "laser", "manage_navigation": True,
             "zenoh_mode": "peer", "zenoh_listen": [""], "zenoh_connect": [""], "zenoh_multicast": True,
+            "wired_interfaces": ["eth0"], "wifi_interfaces": ["wlan0"],  # TODO(hardware): Pi interface names
         }
         out = {k: self.declare_parameter(k, v).value for k, v in defaults.items()}
         for k in ("zenoh_listen", "zenoh_connect"):  # ROS cannot declare an empty string array by default value
@@ -431,7 +434,12 @@ class AgentNode(Node):
         if now_mono >= self._next_sample:
             self._next_sample = now_mono + 1.0
             self._sample = self.monitor.sample()
+            link = self.link_monitor.sample().info
+        else:
+            link = None
         with self.lock:
+            if link is not None:
+                self.core.set_link(link)
             self.core.tick(now, self.view, self._sample)
             self.bridge.publish(scan_msg, sonar_msg, self._sample)
             state = self.core.state

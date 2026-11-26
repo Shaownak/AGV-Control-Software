@@ -18,15 +18,21 @@
 .PARAMETER Gazebo
   With sim-agent / sim-serve: simulate the AGV in Gazebo Harmonic (physics, steering and wheel joints,
   GPU LiDAR; package sim/gazebo) instead of the fast 2D simulator.
+.PARAMETER Count
+  With sim-serve (2D simulator): number of AGVs, 1-5. AGV i publishes its fleet API on 127.0.0.1:(7447+i); with
+  more than one they all start localized on one shared map of the hall.
 .EXAMPLE
   .\scripts\robot.ps1 test
   .\scripts\robot.ps1 sim-agent -Gazebo
+  .\scripts\robot.ps1 sim-serve -Count 3
 #>
 [CmdletBinding()]
 param(
     [ValidateSet("image", "build", "test", "shell", "clean", "sim-nav", "sim-agent", "sim-serve", "pi-image")]
     [string]$Action = "test",
-    [switch]$Gazebo
+    [switch]$Gazebo,
+    [ValidateRange(1, 5)]
+    [int]$Count = 1
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -48,7 +54,9 @@ switch ($Action) {
         docker compose -f $compose run --rm -e "SIM_MODE=$simMode" dev bash /ws/src/robot/docker/agent_e2e.sh
     }
     "sim-serve" {
-        docker compose -f $compose run --rm --name fcs-sim-serve -p 7448:7448 -e "SIM_MODE=$simMode" dev `
+        $n = if ($Gazebo) { 1 } else { $Count }
+        $ports = @(1..$n | ForEach-Object { "-p"; "$(7447 + $_):$(7447 + $_)" })
+        docker compose -f $compose run --rm --name fcs-sim-serve @ports -e "SIM_MODE=$simMode" -e "AGV_COUNT=$n" dev `
             bash /ws/src/robot/docker/sim_serve.sh
     }
     "pi-image" {

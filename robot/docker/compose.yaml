@@ -18,6 +18,9 @@ services:
       - ws_log:/ws/log
     environment:
       RMW_IMPLEMENTATION: rmw_zenoh_cpp
+      # Peer-to-peer rmw_zenoh, no router (same config as on the AGVs)
+      ZENOH_SESSION_CONFIG_URI: /ws/src/robot/agv_bringup/config/rmw_zenoh_peer.json5
+      ZENOH_ROUTER_CHECK_ATTEMPTS: "-1"
       ROS_DOMAIN_ID: "0"
     stdin_open: true
     tty: true

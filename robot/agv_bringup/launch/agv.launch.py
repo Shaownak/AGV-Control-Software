@@ -40,6 +40,10 @@ def _setup(context: LaunchContext) -> list:
                                            mappings=urdf_args).toxml()
     base_params = LaunchConfiguration("base_params").perform(context) or os.path.join(
         base, "config", "base_driver.yaml")
+    start_txt = LaunchConfiguration("start_pose").perform(context)
+    start_pose = [float(v) for v in start_txt.split(",")] if start_txt else [0.0]
+    if len(start_pose) not in (1, 3):
+        raise ValueError("start_pose must be x,y,yaw")
     laser_pose = [float(urdf_args["lidar_x_m"]), float(urdf_args["lidar_y_m"]), float(urdf_args["lidar_yaw_rad"])]
 
     actions: list = [
@@ -54,7 +58,8 @@ def _setup(context: LaunchContext) -> list:
     elif sim:
         world = LaunchConfiguration("world").perform(context) or os.path.join(bringup, "worlds", "hall.yaml")
         actions.append(Node(package="agv_bringup", executable="sim_scan", name="sim_scan", namespace=ns,
-                            output="screen", parameters=[{"world_file": world, "laser_pose": laser_pose}]))
+                            output="screen", parameters=[{"world_file": world, "laser_pose": laser_pose,
+                                                          "start_pose": start_pose}]))
     else:
         actions.append(Node(
             package="rplidar_ros", executable="rplidar_node", name="rplidar", namespace=ns, output="screen",
@@ -95,6 +100,8 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("gazebo", default_value="false",
                               description="hardware in Gazebo (use agv_gazebo/gazebo.launch.py, which sets this)"),
         DeclareLaunchArgument("world", default_value="", description="sim world YAML (default worlds/hall.yaml)"),
+        DeclareLaunchArgument("start_pose", default_value="",
+                              description="sim:=true start pose in the world 'x,y,yaw' (default: the world's)"),
         DeclareLaunchArgument("agent", default_value="true",
                               description="start agv_agent (fleet API bridge); it then supervises navigation"),
         DeclareLaunchArgument("nav_mode", default_value="auto",

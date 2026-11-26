@@ -14,8 +14,8 @@ set +u
 source /ws/install/setup.bash
 set -u
 export RMW_IMPLEMENTATION=rmw_zenoh_cpp
-ros2 run rmw_zenoh_cpp rmw_zenohd > "$OUT/zenohd.log" 2>&1 &
-ZENOHD=$!
+# rmw_zenoh runs peer-to-peer (no router): ZENOH_SESSION_CONFIG_URI from compose.yaml
+ZENOHD=
 sleep 2
 if [ "${SIM_MODE:-2d}" = "gazebo" ]; then
   echo "simulator: Gazebo Harmonic (physics, joints, GPU LiDAR)"

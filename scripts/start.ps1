@@ -13,11 +13,13 @@
   desktop - the Tauri desktop app (default; the first build takes several minutes)
   browser - the same UI in the default browser at http://127.0.0.1:1420
 .PARAMETER Count
-  Number of fake AGVs (Sim fake), default 5.
+  Number of simulated AGVs. 0 (default) = 5 for fake, 1 for docker and gazebo. docker allows 1-5 (each runs the
+  full robot stack; they share one map of the hall); gazebo is always 1.
 .EXAMPLE
   .\start.bat                     # fake AGVs + backend + desktop app
   .\start.bat browser             # ... UI in the browser
   .\start.bat docker browser      # real robot stack in Docker + backend + browser UI
+  .\start.bat docker 3            # three AGVs with the real robot stack on one map
 #>
 [CmdletBinding()]
 param(
@@ -25,9 +27,12 @@ param(
     [string]$Sim = "fake",
     [ValidateSet("desktop", "browser")]
     [string]$Ui = "desktop",
-    [ValidateRange(1, 20)]
-    [int]$Count = 5
+    [ValidateRange(0, 20)]
+    [int]$Count = 0
 )
+if ($Count -eq 0) { $Count = if ($Sim -eq "fake") { 5 } else { 1 } }
+if ($Sim -eq "gazebo") { $Count = 1 }
+if ($Sim -eq "docker" -and $Count -gt 5) { $Count = 5 }
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -132,10 +137,11 @@ switch ($Sim) {
     { $_ -in "docker", "gazebo" } {
         $label = if ($Sim -eq "gazebo") { "in Gazebo" } else { "2D simulation" }
         $gz = if ($Sim -eq "gazebo") { " -Gazebo" } else { "" }
-        Write-Step "Simulated AGV with the real robot software (Docker, $label)"
+        Write-Step "Simulated AGVs with the real robot software (Docker, $label, $Count AGV(s))"
         if (Test-Port $DockerAgvPort) { Write-Host "    already running on port $DockerAgvPort" }
-        else { Start-Window "robot stack (Docker)" "& '.\scripts\robot.ps1' sim-serve$gz" }
-        $zenohConnect = "tcp/127.0.0.1:$DockerAgvPort"
+        else { Start-Window "robot stack (Docker)" "& '.\scripts\robot.ps1' sim-serve$gz -Count $Count" }
+        # AGV i publishes its fleet API on port 7447+i
+        $zenohConnect = (1..$Count | ForEach-Object { "tcp/127.0.0.1:$($DockerAgvPort - 1 + $_)" }) -join ","
     }
     "none" { Write-Step "No simulator: the backend looks for real AGVs (server config)" }
 }

@@ -104,3 +104,31 @@ OFFLINE is assigned by the PC when the AGV's liveliness token disappears; the AG
 - **AGV:** Raspberry Pi OS Bookworm 64-bit host; Docker with the arm64 ROS 2 image; devices passed through
   (`/dev/hailo0`, `/dev/agv_mega`, `/dev/agv_rs485`, `/dev/agv_lidar`, `/dev/video*` via udev names).
 - **Development:** Windows-native for PC parts and firmware; Docker Desktop dev container for `robot/`.
+
+## 8. Middleware and network
+
+**AGV to AGV (`rmw_zenoh`, peer-to-peer).** Every ROS node on an AGV opens a Zenoh *peer* session with
+`agv_bringup/config/rmw_zenoh_peer.json5` (set through `ZENOH_SESSION_CONFIG_URI`, plus `ZENOH_ROUTER_CHECK_ATTEMPTS=-1`):
+
+- no router;
+- listen on all interfaces;
+- multicast scouting on the LAN.
+
+AGVs discover each other directly, so no machine (PC or AGV) is a single point of failure. Each AGV's topics live
+under `/agv_<2-digit id>/`; fleet-wide traffic topics (`/fleet/...`) are shared. Verified between two containers on
+one network with no router.
+
+**PC to AGV (fleet API, `zenoh-python`).** The agent holds a liveliness token `fcs/agv/<id>/alive`. The backend
+discovers AGVs in one of two ways:
+
+- **multicast scouting** (`zenoh_multicast_scouting = true` in the backend config): the site default, so new AGVs
+  appear by themselves;
+- **a fixed list** (`zenoh_connect`): when multicast is blocked, or in development, e.g. the Docker AGVs on
+  `tcp/127.0.0.1:7448…`.
+
+**Wired / Wi-Fi.** Both links stay up and Linux route metrics prefer the cable (`deploy/pi/network`). Zenoh
+listens on all interfaces and reconnects, so a cable pull is a route change, not an outage. The agent reports the
+active link, IP and Wi-Fi signal, logs every failover as an event and raises `NETWORK-WEAK` below -75 dBm.
+
+**Simulation.** `robot.ps1 sim-serve -Count N` runs N AGVs (2D simulator) with the same peer config, all localized
+on one shared map of the hall (`seed_sim`), each with its fleet API on `127.0.0.1:(7447+i)`.

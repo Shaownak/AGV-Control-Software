@@ -14,6 +14,7 @@ setup(
         (f"share/{PACKAGE}/launch", glob("launch/*.launch.py")),
         (f"share/{PACKAGE}/urdf", glob("urdf/*.xacro")),
         (f"share/{PACKAGE}/worlds", glob("worlds/*.yaml")),
+        (f"share/{PACKAGE}/config", glob("config/*.json5")),
     ],
     install_requires=["setuptools"],
     zip_safe=True,
@@ -23,5 +24,6 @@ setup(
     license="Proprietary",
     tests_require=["pytest"],
     entry_points={"console_scripts": ["sim_scan = agv_bringup.sim_scan:main",
-                                  "sim_nav_check = agv_bringup.sim_nav_check:main"]},
+                                  "sim_nav_check = agv_bringup.sim_nav_check:main",
+                                  "seed_sim = agv_bringup.seed_sim:main"]},
 )

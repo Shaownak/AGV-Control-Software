@@ -47,7 +47,10 @@ COPY robot/docker/pi_entrypoint.sh /usr/local/bin/pi_entrypoint.sh
 RUN chmod +x /usr/local/bin/pi_entrypoint.sh
 
 # Site settings come from the environment (pi.compose.yaml / .env on the Pi).
+# rmw_zenoh peer-to-peer between AGVs, no router (agv_bringup/config/rmw_zenoh_peer.json5).
 ENV RMW_IMPLEMENTATION=rmw_zenoh_cpp \
+    ZENOH_SESSION_CONFIG_URI=/opt/fcs/ws/share/agv_bringup/config/rmw_zenoh_peer.json5 \
+    ZENOH_ROUTER_CHECK_ATTEMPTS=-1 \
     ROS_DOMAIN_ID=0 \
     AGV_ID=1 \
     NAV_MODE=localization \

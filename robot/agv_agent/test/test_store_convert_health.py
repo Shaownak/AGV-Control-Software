@@ -105,7 +105,8 @@ def test_nav_supervisor_starts_restarts_and_switches(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         NavLaunch("localization")
     marker = tmp_path / "runs.txt"
-    script = f"open(r'{marker}', 'a').write('x'); import time, sys; time.sleep(float(sys.argv[1]))"
+    # close the file before sleeping: a child stopped mid-sleep must already have written its mark
+    script = f"f = open(r'{marker}', 'a'); f.write('x'); f.close(); import time, sys; time.sleep(float(sys.argv[1]))"
     sup = NavSupervisor(lambda nl: [sys.executable, "-c", script, "30" if nl.mode == "slam" else "0"],
                         stop_timeout_s=5.0, restart_delay_s=0.0)
     import time
@@ -113,7 +114,7 @@ def test_nav_supervisor_starts_restarts_and_switches(tmp_path: Path) -> None:
     sup.start(NavLaunch("slam"))
     assert sup.running
     deadline = time.monotonic() + 10
-    while not marker.exists() and time.monotonic() < deadline:  # child has started
+    while not (marker.exists() and marker.read_text()) and time.monotonic() < deadline:  # child wrote its mark
         time.sleep(0.05)
     sup.start(NavLaunch("odom_only"))  # switch: old child stopped, new one exits at once
     deadline = time.monotonic() + 10
@@ -124,3 +125,30 @@ def test_nav_supervisor_starts_restarts_and_switches(tmp_path: Path) -> None:
     assert sup.restarts == 1
     sup.stop()
     assert not sup.running and marker.read_text().count("x") >= 2
+
+
+def test_link_monitor_picks_lowest_metric_up_route(tmp_path: Path) -> None:
+    from fleet_api.models import LinkType
+
+    from agv_agent.link import LinkMonitor
+
+    sysnet, proc = tmp_path / "sys", tmp_path / "proc"
+    for iface, state in (("eth0", "up"), ("wlan0", "up")):
+        (sysnet / iface).mkdir(parents=True)
+        (sysnet / iface / "operstate").write_text(state + "\n")
+    proc.mkdir()
+    header = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n"
+    routes = ("eth0\t00000000\t0100000A\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"
+              "wlan0\t00000000\t0101000A\t0003\t0\t0\t600\t00000000\t0\t0\t0\n"
+              "eth0\t0000000A\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n")
+    (proc / "route").write_text(header + routes)
+    (proc / "wireless").write_text("Inter-| sta-|   Quality        |   Discarded packets\n face | tus | link level noise |\n"
+                                   " wlan0: 0000   54.  -63.  -256        0      0      0      0      0        0\n")
+    mon = LinkMonitor(["eth0"], ["wlan0"], str(sysnet), str(proc))
+    st = mon.sample()
+    assert st.info.type is LinkType.WIRED and st.wired_up and st.wifi_up  # wired preferred (metric 100)
+    (sysnet / "eth0" / "operstate").write_text("down\n")  # cable unplugged -> Wi-Fi route carries traffic
+    st = mon.sample()
+    assert st.info.type is LinkType.WIFI and st.info.rssi_dbm == -63.0 and not st.wired_up
+    (sysnet / "wlan0" / "operstate").write_text("down\n")
+    assert mon.sample().info.type is LinkType.UNKNOWN
