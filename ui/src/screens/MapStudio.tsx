@@ -1,11 +1,21 @@
-// Map Studio v1 (P1.7): maps on the PC (list, import, delete), SLAM on an AGV, publish a map to AGVs,
-// and navigation goals by clicking the map. The route-graph editor comes in P3.1 (graphs are shown read-only).
+// Map Studio: maps on the PC (list, import, delete), SLAM on an AGV, publish a map to AGVs, navigation goals by
+// clicking the map (P1.7), and the route-graph editor (P3.1: nodes, lanes, validation, versioned save, publish).
 import { Crosshair, FileUp, Map as MapIcon, Play, Send, Square, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { useAuth } from "../api/auth";
 import { ApiError } from "../api/client";
-import { sendGoal, startMapping, useDeleteMap, useImportMap, useMaps, usePublishMap, useRouteGraphForMap, useStopMapping } from "../api/queries";
+import {
+  sendGoal,
+  startMapping,
+  useDeleteMap,
+  useImportMap,
+  useMaps,
+  usePublishMap,
+  useRouteGraphForMap,
+  useRouteGraphs,
+  useStopMapping,
+} from "../api/queries";
 import { useTelemetry } from "../api/telemetry";
 import type { MapMeta } from "../api/types";
 import { Button } from "../components/ui/button";
@@ -13,7 +23,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card"
 import { ConfirmDialog } from "../components/ui/dialog";
 import { cn } from "../lib/utils";
 import { FleetMap, type MapPick } from "../map/FleetMap";
+import { useRouteEditor } from "../map/useRouteEditor";
 import { toast, useUi } from "../store";
+import { RouteEditorPanel } from "./RouteEditorPanel";
 import { describeGoal, goalBody, ID_PATTERN, readFileBase64, summarizePublish, validateImport, type Goal, type ImportForm } from "./mapStudioLogic";
 
 const field = "h-9 w-full rounded-md border border-border bg-panel-2 px-2 text-sm text-fg outline-none focus:border-st-idle";
@@ -410,6 +422,12 @@ export function MapStudio() {
   const effective = selected ?? maps.data?.[0]?.map_id ?? null;
   const meta = maps.data?.find((m) => m.map_id === effective) ?? null;
   const graph = useRouteGraphForMap(effective);
+  const [mode, setMode] = useState<"maps" | "routes">("maps");
+  const graphs = useRouteGraphs();
+  const graphIds = useMemo(() => (graphs.data ?? []).map((g) => g.doc_id).sort(), [graphs.data]);
+  const mapGraphId = (graphs.data ?? []).find((g) => g.ref_id === effective)?.doc_id ?? null;
+  const editor = useRouteEditor(mode === "routes" ? effective : null, mode === "routes" ? mapGraphId : null);
+  const editing = mode === "routes" && !!effective;
 
   return (
     <div className="grid h-full min-h-0 grid-cols-[19rem_1fr_21rem] gap-3 p-3">
@@ -417,26 +435,40 @@ export function MapStudio() {
       <div className="flex min-h-0 flex-col gap-2">
         <div className="flex items-center gap-3 text-sm text-muted">
           <span className="font-medium text-fg">{meta ? `${meta.name || meta.map_id} · v${meta.version}` : "No map selected"}</span>
-          {graph.data && (
+          {!editing && graph.data && (
             <span>
-              Route graph {graph.data.graph_id} v{graph.data.version} (read-only; editor in a later phase)
+              Route graph {graph.data.graph_id} v{graph.data.version}
             </span>
           )}
+          <span className="flex-1" />
+          <div className="flex gap-1" role="tablist" aria-label="Map Studio mode">
+            <Button size="sm" variant={mode === "maps" ? "primary" : "default"} onClick={() => setMode("maps")} aria-pressed={mode === "maps"}>
+              Maps &amp; goals
+            </Button>
+            <Button size="sm" variant={mode === "routes" ? "primary" : "default"} onClick={() => setMode("routes")} aria-pressed={mode === "routes"} disabled={!effective}>
+              Route editor
+            </Button>
+          </div>
         </div>
         <FleetMap
           className="min-h-0 grow"
           map={effective ? { id: effective, version: meta?.version } : null}
-          graph={graph.data ?? null}
-          goal={goal}
-          onPick={(p: MapPick) => setGoal({ x: p.x, y: p.y, theta: p.theta, nodeId: p.nodeId })}
+          graph={editing ? editor.graph : (graph.data ?? null)}
+          goal={editing ? null : goal}
+          onPick={editing ? undefined : (p: MapPick) => setGoal({ x: p.x, y: p.y, theta: p.theta, nodeId: p.nodeId })}
+          editor={editing ? editor.mapHooks : undefined}
           toolbar={false}
         />
       </div>
-      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
-        <MappingCard onSaved={setSelected} />
-        <PublishCard map={meta} />
-        <GoalCard goal={goal} onClear={() => setGoal(null)} />
-      </div>
+      {editing ? (
+        <RouteEditorPanel ed={editor} graphIds={graphIds} />
+      ) : (
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+          <MappingCard onSaved={setSelected} />
+          <PublishCard map={meta} />
+          <GoalCard goal={goal} onClear={() => setGoal(null)} />
+        </div>
+      )}
     </div>
   );
 }

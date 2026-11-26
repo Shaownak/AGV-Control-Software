@@ -12,6 +12,7 @@ import type { RouteGraph } from "../generated/fleet_api";
 import { isStale, useTelemetry } from "../api/telemetry";
 import { Button } from "../components/ui/button";
 import { apiBase } from "../lib/config";
+import { laneAt, type Selection } from "./graphEdit";
 import { cn } from "../lib/utils";
 import { TONE_CLASS, statusLook } from "../status";
 import { useUi } from "../store";
@@ -60,7 +61,22 @@ export interface FleetMapProps {
   onPick?: (pick: MapPick) => void;
   /** Show the Paths / LiDAR / fit toolbar (default true). */
   toolbar?: boolean;
+  /** Makes the route-graph overlay editable (Map Studio route editor). */
+  editor?: GraphEditorHooks;
 }
+
+export interface GraphEditorHooks {
+  selection: Selection;
+  /** First node of a lane being drawn: a dashed line follows the pointer until the second node is clicked. */
+  laneFrom: string | null;
+  /** A node is dragged (done = released). */
+  onNodeDrag: (id: string, x: number, y: number, done: boolean) => void;
+  /** Click (no drag) on the map: what is under the pointer. */
+  onClick: (pick: { x: number; y: number; nodeId: string | null; laneId: string | null }) => void;
+}
+
+const SELECT_COLOR = 0xfacc15;
+const LANE_PICK_PX = 8;
 
 interface MapMeta {
   map_id: string;
@@ -88,18 +104,20 @@ function mapBounds(m: MapMeta): Bounds {
   return [m.origin.x, m.origin.y, m.origin.x + m.width * m.resolution_m, m.origin.y + m.height * m.resolution_m];
 }
 
-export function FleetMap({ className, map, graph, goal, onPick, toolbar = true }: FleetMapProps) {
+export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, editor }: FleetMapProps) {
   const host = useRef<HTMLDivElement>(null);
   // Latest props for the per-frame draw loop (updated after render, never during it).
-  const propsRef = useRef<{ map: FleetMapProps["map"]; graph: RouteGraph | null; goal: FleetMapProps["goal"]; onPick?: (p: MapPick) => void }>({
-    map,
-    graph: graph ?? null,
-    goal,
-    onPick,
-  });
+  const propsRef = useRef<{
+    map: FleetMapProps["map"];
+    graph: RouteGraph | null;
+    goal: FleetMapProps["goal"];
+    onPick?: (p: MapPick) => void;
+    editor?: GraphEditorHooks;
+  }>({ map, graph: graph ?? null, goal, onPick, editor });
   useEffect(() => {
-    propsRef.current = { map, graph: graph ?? null, goal, onPick };
+    propsRef.current = { map, graph: graph ?? null, goal, onPick, editor };
   });
+  const pointerWorld = useRef<[number, number] | null>(null);
   const viewRef = useRef<View>({ cx: 15, cy: 10, scale: 20, width: 800, height: 600 });
   const fitRequested = useRef(true);
   const userMoved = useRef(false);
@@ -206,10 +224,50 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true }
               .fill({ color: 0xe6e9ef, alpha: 0.8 });
           }
         }
+        const ed = propsRef.current.editor;
         for (const n of gNodes) {
           const [sx, sy] = worldToScreen(view, n.x, n.y);
-          const r = n.type === "waypoint" ? 3 : 6;
+          const r = n.type === "waypoint" ? (ed ? 5 : 3) : ed ? 8 : 6;
           graphLayer.circle(sx, sy, r).fill({ color: NODE_COLORS[n.type ?? "waypoint"] ?? 0x8b95a5 }).stroke({ width: 1, color: 0x000000, alpha: 0.6 });
+          if (ed && n.heading != null) {
+            graphLayer
+              .moveTo(sx, sy)
+              .lineTo(sx + Math.cos(n.heading) * (r + 8), sy - Math.sin(n.heading) * (r + 8))
+              .stroke({ width: 2, color: 0xe6e9ef, alpha: 0.9 });
+          }
+        }
+        if (ed) {
+          const sel = ed.selection;
+          const ringId = sel?.kind === "node" ? sel.id : ed.laneFrom;
+          const ring = ringId ? nodes.get(ringId) : undefined;
+          if (ring) {
+            const [sx, sy] = worldToScreen(view, ring.x, ring.y);
+            graphLayer.circle(sx, sy, 12).stroke({ width: 2.5, color: SELECT_COLOR });
+          }
+          if (sel?.kind === "lane") {
+            const lane = (g.lanes ?? []).find((l) => l.id === sel.id);
+            const a = lane && nodes.get(lane.from);
+            const b = lane && nodes.get(lane.to);
+            if (a && b) {
+              const [ax, ay] = worldToScreen(view, a.x, a.y);
+              const [bx, by] = worldToScreen(view, b.x, b.y);
+              graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 3, color: SELECT_COLOR, alpha: 0.9 });
+            }
+          }
+          const from = ed.laneFrom ? nodes.get(ed.laneFrom) : undefined;
+          const pw = pointerWorld.current;
+          if (from && pw) {
+            const [ax, ay] = worldToScreen(view, from.x, from.y);
+            const [bx, by] = worldToScreen(view, pw[0], pw[1]);
+            const len = Math.hypot(bx - ax, by - ay);
+            for (let t = 0; t < len; t += 12) {
+              const t2 = Math.min(len, t + 6);
+              graphLayer
+                .moveTo(ax + ((bx - ax) * t) / len, ay + ((by - ay) * t) / len)
+                .lineTo(ax + ((bx - ax) * t2) / len, ay + ((by - ay) * t2) / len);
+            }
+            graphLayer.stroke({ width: 2, color: SELECT_COLOR, alpha: 0.9 });
+          }
         }
       }
 
@@ -324,7 +382,15 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true }
       }
     };
 
-    let dragging: { x: number; y: number; moved: boolean; startX: number; startY: number; picking: boolean } | null = null;
+    let dragging: {
+      x: number;
+      y: number;
+      moved: boolean;
+      startX: number;
+      startY: number;
+      picking: boolean;
+      node: string | null; // route editor: node being dragged
+    } | null = null;
     const toWorld = (e: PointerEvent): [number, number] => {
       const rect = el.getBoundingClientRect();
       return screenToWorld(viewRef.current, e.clientX - rect.left, e.clientY - rect.top);
@@ -334,19 +400,30 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true }
         const p = a.status?.pose;
         return p && hitsAgv(wx, wy, p.x ?? 0, p.y ?? 0, p.theta ?? 0);
       });
+    const nodeAt = (wx: number, wy: number) =>
+      nearestWithin(propsRef.current.graph?.nodes ?? [], wx, wy, NODE_PICK_PX / viewRef.current.scale);
     const onDown = (e: PointerEvent) => {
       // With onPick, a left-button drag that does not start on an AGV sets a goal heading instead of panning.
+      // In the route editor a drag that starts on a node moves the node; shift-drag always pans.
       const [wx, wy] = toWorld(e);
-      const picking = !!propsRef.current.onPick && e.button === 0 && !e.shiftKey && !agvAt(wx, wy);
-      dragging = { x: e.clientX, y: e.clientY, moved: false, startX: e.clientX, startY: e.clientY, picking };
+      const editing = !!propsRef.current.editor && e.button === 0 && !e.shiftKey;
+      const node = editing ? (nodeAt(wx, wy)?.id ?? null) : null;
+      const picking = !editing && !!propsRef.current.onPick && e.button === 0 && !e.shiftKey && !agvAt(wx, wy);
+      dragging = { x: e.clientX, y: e.clientY, moved: false, startX: e.clientX, startY: e.clientY, picking, node };
       (e.target as Element).setPointerCapture(e.pointerId);
     };
     const onMove = (e: PointerEvent) => {
+      if (propsRef.current.editor) pointerWorld.current = toWorld(e);
       if (!dragging) return;
       const dx = e.clientX - dragging.x;
       const dy = e.clientY - dragging.y;
       if (Math.abs(dx) + Math.abs(dy) > 3) dragging.moved = true;
-      if (!dragging.picking) {
+      if (dragging.node) {
+        if (dragging.moved) {
+          const [wx, wy] = toWorld(e);
+          propsRef.current.editor?.onNodeDrag(dragging.node, wx, wy, false);
+        }
+      } else if (!dragging.picking) {
         if (dragging.moved) userMoved.current = true;
         viewRef.current = panBy(viewRef.current, dx, dy);
       }
@@ -359,6 +436,19 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true }
       if (!d) return;
       const rect = el.getBoundingClientRect();
       const [wx, wy] = toWorld(e);
+      const ed = propsRef.current.editor;
+      if (ed && d.node && d.moved) {
+        ed.onNodeDrag(d.node, wx, wy, true);
+        return;
+      }
+      if (ed && !d.moved && e.button === 0) {
+        const g = propsRef.current.graph;
+        const node = nodeAt(wx, wy);
+        const lane = !node && g ? laneAt(g, wx, wy, LANE_PICK_PX / viewRef.current.scale) : null;
+        ed.onClick({ x: wx, y: wy, nodeId: node?.id ?? null, laneId: lane?.id ?? null });
+        return;
+      }
+      if (ed) return;
       const onPickNow = propsRef.current.onPick;
       if (d.picking && onPickNow) {
         const [sx, sy] = screenToWorld(viewRef.current, d.startX - rect.left, d.startY - rect.top);
