@@ -51,6 +51,9 @@ from fleet_api.models import (
     Severity,
     TeleopMsg,
     Velocity2D,
+    VideoAction,
+    VideoReply,
+    VideoRequest,
 )
 
 from .config_store import ConfigStore, identity, parse_document
@@ -78,7 +81,13 @@ class AgentParams:
     battery_low_pct: float = 20.0
     network_weak_dbm: float = -75.0  # Wi-Fi signal below this while Wi-Fi carries traffic -> NETWORK-WEAK
     log_buffer: int = 5000
-    capabilities: tuple[str, ...] = ("swerve", "teleop", "slam", "nav2", "collision_monitor", "sonar")
+    capabilities: tuple[str, ...] = ("swerve", "teleop", "slam", "nav2", "collision_monitor", "sonar", "vision")
+    cameras: tuple[str, ...] = ("front", "rear")
+    expect_hailo: bool = False  # True on a real AGV with the AI HAT+: any other detector raises HAILO-FAIL
+    video_host: str = ""  # host in the WHEP URL; "" = the AGV's current IP (LinkInfo.ip)
+    video_port: int = 8889
+    video_keepalive_s: float = 15.0  # stream stops this long after the last start/keepalive (docs/fleet_api.md)
+    vision_timeout_s: float = 3.0
 
     def __post_init__(self) -> None:
         for name in ("boot_timeout_s", "base_timeout_s", "scan_timeout_s"):
@@ -125,6 +134,7 @@ class AgentCore:
         self.outbox: deque[Envelope] = deque()
         self.logs: deque[LogRecord] = deque(maxlen=self.params.log_buffer)
         self.link = LinkInfo()
+        self.video_requests: dict[str, float] = {}  # camera -> last start/keepalive
         self.graph: RouteGraph | None = None
         self.missions: dict[str, MissionProgram] = {}
         self._load_stored()
@@ -230,6 +240,12 @@ class AgentCore:
                 agent.add("CPU-HOT")
             if sample.disk_pct >= self.params.disk_full_pct:
                 agent.add("DISK-FULL")
+        if self.state is not AgvState.BOOTING and self.params.cameras:
+            if view.vision_age_s > self.params.vision_timeout_s or not all(
+                    view.camera_ok.get(c, False) for c in self.params.cameras):
+                agent.add("CAMERA-FAIL")
+            elif self.params.expect_hailo and any(b != "hailo" for b in view.detector_backend.values()):
+                agent.add("HAILO-FAIL")
         if (self.link.type is LinkType.WIFI and self.link.rssi_dbm is not None
                 and self.link.rssi_dbm < self.params.network_weak_dbm):
             agent.add("NETWORK-WEAK")
@@ -260,6 +276,7 @@ class AgentCore:
     def tick(self, now: float, view: RobotView, sample: SystemSample | None = None) -> None:
         """Called at the agent rate (20 Hz) with a fresh robot view."""
         self.now, self.view = now, view
+        self._expire_video(now)
         hw = self._hardware_stop(view)
         self._sync_alarms(view, sample)
 
@@ -520,6 +537,39 @@ class AgentCore:
             "map_id": doc.map_id, "version": doc.version, "width": doc.width, "height": doc.height,
             "checksum": doc.checksum}
 
+    def handle_video(self, req: VideoRequest, now: float) -> VideoReply:
+        """Start / keep alive / stop a camera stream (WebRTC via MediaMTX). Streams run only while someone watches:
+        they stop `video_keepalive_s` after the last start or keepalive (see tick)."""
+        self.now = now
+
+        def reply(ok: bool, message: str, url: str = "") -> VideoReply:
+            return VideoReply(agv_id=self.agv_id, stamp=now, request_id=req.request_id, ok=ok, whep_url=url,
+                              message=message)
+
+        if req.camera not in self.params.cameras:
+            return reply(False, f"unknown camera {req.camera!r} (have {', '.join(self.params.cameras)})")
+        if req.action is VideoAction.STOP:
+            if self.video_requests.pop(req.camera, None) is not None:
+                self.robot.stop_video(req.camera)
+            return reply(True, "stopped")
+        ok, path = self.robot.start_video(req.camera)
+        if not ok:
+            self.video_requests.pop(req.camera, None)
+            return reply(False, path)
+        first = req.camera not in self.video_requests
+        self.video_requests[req.camera] = now
+        if first:
+            self._event("video", f"camera {req.camera} streaming", camera=req.camera)
+        host = self.params.video_host or self.link.ip or "127.0.0.1"
+        return reply(True, "streaming", f"http://{host}:{self.params.video_port}/{path}/whep")
+
+    def _expire_video(self, now: float) -> None:
+        for camera, last in list(self.video_requests.items()):
+            if now - last > self.params.video_keepalive_s:
+                del self.video_requests[camera]
+                self.robot.stop_video(camera)
+                self._event("video", f"camera {camera} stream stopped (no viewer)", camera=camera)
+
     def handle_teleop(self, msg: TeleopMsg, now: float) -> bool:
         """Accept teleop only from the control holder in MANUAL (rule 5)."""
         if self.state is not AgvState.MANUAL or not self.control_session or msg.session_id != self.control_session:
@@ -616,7 +666,8 @@ class AgentCore:
 
     def info(self) -> AgvInfo:
         return AgvInfo(agv_id=self.agv_id, stamp=self.now, name=self.name, sw_version=self.params.sw_version,
-                       capabilities=list(self.params.capabilities), link=self.link, simulated=self.params.simulated)
+                       capabilities=list(self.params.capabilities), cameras=list(self.params.cameras),
+                       link=self.link, simulated=self.params.simulated)
 
     def path(self) -> PathMsg:
         pts = self.view.path if self.state is AgvState.RUNNING_MISSION else []

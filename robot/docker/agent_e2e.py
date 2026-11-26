@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -27,6 +28,7 @@ from fleet_api.models import (
     ConfigOp,
     ConfigReply,
     ConfigRequest,
+    DetectionsMsg,
     EventMsg,
     HealthReport,
     LogChunk,
@@ -34,6 +36,9 @@ from fleet_api.models import (
     Role,
     StopAllMsg,
     TeleopMsg,
+    VideoAction,
+    VideoReply,
+    VideoRequest,
 )
 from fleet_api.session import ZenohSettings, open_session
 
@@ -96,7 +101,12 @@ class Pc:
 
     def drive(self, x: float, y: float, timeout: float = 150.0) -> float:
         t0 = time.monotonic()
-        reply = self.cmd(CommandName.GOTO_POSE, role=Role.OPERATOR, x=x, y=y, theta=0.0)
+        end = time.monotonic() + 90
+        while True:  # right after a map switch Nav2 is still starting: the agent refuses goals until it is up
+            reply = self.cmd(CommandName.GOTO_POSE, role=Role.OPERATOR, x=x, y=y, theta=0.0)
+            if reply.ok or "navigation is not running" not in reply.message or time.monotonic() > end:
+                break
+            time.sleep(2)
         assert reply.ok, reply.message
         self.wait("RUNNING_MISSION", lambda s: s.state is AgvState.RUNNING_MISSION, 5)
         self.wait(f"goal ({x}, {y})", lambda s: s.state is not AgvState.RUNNING_MISSION, timeout)
@@ -181,6 +191,41 @@ def main() -> int:
     time.sleep(2)
     with pc.lock:
         assert pc.status is not None and not pc.status.motion_enabled  # never auto-resumes
+
+    step("video on demand + detections (synthetic cameras, simulated detector)")
+    seen: list[DetectionsMsg] = []
+    det_sub = pc.s.declare_subscriber(keys.agv_key(AGV, Topic.DETECTIONS, "front"),
+                                      lambda smp: seen.append(decode(smp.payload.to_bytes(), DetectionsMsg)))
+    time.sleep(2.0)
+    assert seen and any(d.class_name == "person" for d in seen[-1].detections), "no person detections"
+    print(f"  {len(seen)} detection messages in 2 s, classes {sorted({d.class_name for d in seen[-1].detections})}")
+    det_sub.undeclare()
+
+    def video(action: VideoAction) -> VideoReply:
+        req = VideoRequest(camera="front", action=action)
+        for r in pc.s.get(keys.agv_key(AGV, Topic.VIDEO), payload=encode(req), timeout=10):
+            if r.ok is not None:
+                return decode(r.ok.payload.to_bytes(), VideoReply)
+        raise AssertionError("no video reply")
+
+    def publishing() -> bool:
+        cmd = ["ffprobe", "-v", "error", "-rtsp_transport", "tcp", "-show_entries", "stream=codec_name,width,height",
+               "-of", "csv=p=0", "rtsp://127.0.0.1:8554/agv_01_front"]
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        return out.returncode == 0 and "h264" in out.stdout
+
+    assert not publishing(), "stream must not run before anyone asks"
+    rep = video(VideoAction.START)
+    assert rep.ok, rep.message
+    print(f"  WHEP URL: {rep.whep_url}")
+    end = time.monotonic() + 15
+    while not publishing() and time.monotonic() < end:
+        time.sleep(1)
+    assert publishing(), "stream not published to MediaMTX"
+    print("  H.264 stream published to MediaMTX while requested")
+    time.sleep(20)  # no keepalive: the agent stops the stream after 15 s
+    assert not publishing(), "stream still running without a viewer"
+    print("  stream stopped by itself after the keepalive timeout")
 
     step("logs and health")
     chunks = [decode(r.ok.payload.to_bytes(), LogChunk) for r in pc.s.get(

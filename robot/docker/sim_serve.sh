@@ -25,7 +25,7 @@ trap cleanup INT TERM
 
 if [ "${SIM_MODE:-2d}" = "gazebo" ]; then
   echo "simulator: Gazebo Harmonic, AGV 1 on tcp/0.0.0.0:7448 (log: $OUT/serve_launch.log)"
-  ros2 launch agv_gazebo gazebo.launch.py data_dir:="$DATA_ROOT/agv_01" \
+  ros2 launch agv_gazebo gazebo.launch.py data_dir:="$DATA_ROOT/agv_01" video_host:=127.0.0.1 \
     zenoh_listen:=tcp/0.0.0.0:7448 zenoh_multicast:=false > "$OUT/serve_launch.log" 2>&1 &
 else
   for i in $(seq 1 "$COUNT"); do
@@ -38,9 +38,11 @@ else
       pose_arg="start_pose:=3.0,$y,0.0"
     fi
     port=$(( 7447 + i ))
+    mtx=$([ "$i" -eq 1 ] && echo true || echo false)   # one MediaMTX serves every AGV in this container
     echo "simulator: 2D, AGV $i (/agv_$id2) on tcp/0.0.0.0:$port (log: $OUT/serve_agv_$id2.log)"
     ros2 launch agv_bringup agv.launch.py sim:=true agv_id:="$i" data_dir:="$data" $pose_arg \
-      zenoh_listen:=tcp/0.0.0.0:$port zenoh_multicast:=false > "$OUT/serve_agv_$id2.log" 2>&1 &
+      zenoh_listen:=tcp/0.0.0.0:$port zenoh_multicast:=false video_host:=127.0.0.1 mediamtx:="$mtx" \
+      > "$OUT/serve_agv_$id2.log" 2>&1 &
     sleep 3
   done
 fi

@@ -1,0 +1,29 @@
+# MediaMTX on the AGV (agv_vision): the vision node publishes each camera over RTSP only while someone watches;
+# the PC plays it over WebRTC: http://<agv-ip>:8889/<agv_XX_camera>/whep  (H.264, no transcoding).
+# Any key can be overridden with an environment variable MTX_<KEY> (e.g. MTX_WEBRTCADDITIONALHOSTS=127.0.0.1 in sim).
+logLevel: warn
+api: no
+metrics: no
+pprof: no
+playback: no
+
+rtsp: yes
+rtspAddress: 127.0.0.1:8554        # local only: the vision node publishes, nobody else needs RTSP
+protocols: [tcp]
+rtmp: no
+hls: no
+srt: no
+
+webrtc: yes
+webrtcAddress: :8889               # WHEP endpoint for the PC (HTTP)
+webrtcLocalUDPAddress: :8189       # media (ICE UDP)
+webrtcLocalTCPAddress: ""
+webrtcIPsFromInterfaces: yes
+webrtcAdditionalHosts: []
+webrtcICEServers2: []              # site LAN: no STUN/TURN needed
+
+pathDefaults:
+  source: publisher
+  overridePublisher: yes
+paths:
+  all_others:

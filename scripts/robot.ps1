@@ -56,6 +56,9 @@ switch ($Action) {
     "sim-serve" {
         $n = if ($Gazebo) { 1 } else { $Count }
         $ports = @(1..$n | ForEach-Object { "-p"; "$(7447 + $_):$(7447 + $_)" })
+        # MediaMTX video (WHEP on 8889, WebRTC media on 8189/udp); the container IP is not reachable from Windows,
+        # so the WebRTC candidate is 127.0.0.1 (published ports)
+        $ports += @("-p", "8889:8889", "-p", "8189:8189/udp", "-e", "MTX_WEBRTCADDITIONALHOSTS=127.0.0.1")
         docker compose -f $compose run --rm --name fcs-sim-serve @ports -e "SIM_MODE=$simMode" -e "AGV_COUNT=$n" dev `
             bash /ws/src/robot/docker/sim_serve.sh
     }

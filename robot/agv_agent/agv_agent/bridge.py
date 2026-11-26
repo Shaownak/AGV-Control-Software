@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,6 +23,7 @@ from fleet_api.models import (
     CommandRequest,
     ConfigReply,
     ConfigRequest,
+    DetectionsMsg,
     Envelope,
     LogChunk,
     LogMsg,
@@ -32,7 +33,6 @@ from fleet_api.models import (
     SonarMsg,
     StopAllMsg,
     TeleopMsg,
-    VideoReply,
     VideoRequest,
 )
 from fleet_api.session import ZenohSettings, open_session
@@ -52,6 +52,7 @@ class BridgeRates:
     scan_hz: float = 5.0
     sonar_hz: float = 4.0
     slow_hz: float = 1.0
+    detections_hz: float = 5.0
     alarm_repeat_s: float = 10.0
 
     def __post_init__(self) -> None:
@@ -153,8 +154,9 @@ class FleetBridge:
             req = decode(query.payload.to_bytes(), VideoRequest)
         except (DecodeError, AttributeError):
             return
-        reply = VideoReply(agv_id=self.core.agv_id, request_id=req.request_id, ok=False,
-                           message="video streaming arrives with agv_vision (P2.2)")
+        with self.lock:
+            reply = self.core.handle_video(req, self.clock())
+            self._flush_outbox()
         query.reply(query.key_expr, encode(reply))
 
     def _on_teleop(self, sample: Any) -> None:
@@ -200,7 +202,8 @@ class FleetBridge:
                 self._put(Topic.LOG, LogMsg(agv_id=self.core.agv_id, stamp=rec.stamp, record=rec))
         self._log_sent = len(records)
 
-    def publish(self, scan: ScanMsg | None, sonar: SonarMsg | None, sample: SystemSample | None) -> None:
+    def publish(self, scan: ScanMsg | None, sonar: SonarMsg | None, sample: SystemSample | None,
+                detections: Mapping[str, DetectionsMsg] | None = None) -> None:
         """Called once per agent loop, after core.tick(), with the lock held by the caller."""
         r, t = self.rates, self._tick
         self._tick += 1
@@ -212,6 +215,10 @@ class FleetBridge:
             self._put(Topic.SCAN, scan)
         if sonar is not None and t % r.divisor(r.sonar_hz) == 0:
             self._put(Topic.SONAR, sonar)
+        if detections and t % r.divisor(r.detections_hz) == 0:
+            for camera, msg in detections.items():
+                if self.session is not None:
+                    self.session.put(keys.agv_key(self.core.agv_id, Topic.DETECTIONS, camera), encode(msg))
         if t % r.divisor(r.slow_hz) == 0:
             self._put(Topic.INFO, self.core.info())
             self._put(Topic.PATH, self.core.path())

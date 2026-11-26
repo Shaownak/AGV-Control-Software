@@ -19,6 +19,7 @@ COPY robot/agv_base_driver src/agv_base_driver
 COPY robot/agv_navigation src/agv_navigation
 COPY robot/agv_bringup src/agv_bringup
 COPY robot/agv_agent src/agv_agent
+COPY robot/agv_vision src/agv_vision
 RUN source /opt/ros/${ROS_DISTRO}/setup.bash \
     && colcon build --merge-install --install-base /opt/fcs/ws --cmake-args -DBUILD_TESTING=OFF
 
@@ -39,7 +40,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-rplidar-ros \
         ros-jazzy-xacro \
         ros-jazzy-robot-state-publisher \
+        python3-opencv \
+        ffmpeg \
+        curl \
     && rm -rf /var/lib/apt/lists/*
+# MediaMTX for on-demand WebRTC video (pinned official release). HailoRT for the AI HAT+: TODO(hardware) - install
+# the HailoRT .deb + Python wheel from the Hailo developer zone matching the host driver, and mount /dev/hailo0.
+ARG MEDIAMTX_VERSION=1.9.3
+RUN arch="$(dpkg --print-architecture)"; case "$arch" in amd64) m=amd64;; arm64) m=arm64v8;; *) exit 1;; esac; \
+    curl -fsSL "https://github.com/bluenviron/mediamtx/releases/download/v${MEDIAMTX_VERSION}/mediamtx_v${MEDIAMTX_VERSION}_linux_${m}.tar.gz" \
+      | tar -xz -C /usr/local/bin mediamtx
 COPY fleet_api /opt/fcs/fleet_api
 RUN pip3 install --no-cache-dir --break-system-packages "/opt/fcs/fleet_api[zenoh]"
 COPY --from=build /opt/fcs/ws /opt/fcs/ws

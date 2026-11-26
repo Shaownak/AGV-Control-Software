@@ -21,3 +21,7 @@ services:
       - /dev/agv_mega:/dev/agv_mega
       - /dev/agv_rs485:/dev/agv_rs485
       - /dev/agv_lidar:/dev/agv_lidar
+      # cameras (TODO(hardware): udev names for the two Rapoo C260) and the Hailo-8 on the AI HAT+
+      - /dev/video0:/dev/video0
+      - /dev/video2:/dev/video2
+      - /dev/hailo0:/dev/hailo0

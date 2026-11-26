@@ -26,7 +26,8 @@ from agv_agent.system_health import SystemSample
 def healthy_view() -> RobotView:
     return RobotView(base_age_s=0.05, base_link_ready=True, homing_state=(HOMED, HOMED), scan_age_s=0.1,
                      odom_age_s=0.02, imu_age_s=0.02, nav_ready=True, pose_ok=True, localization_score=0.9,
-                     battery_pct=80.0, battery_v=15.8)
+                     battery_pct=80.0, battery_v=15.8, camera_ok={"front": True, "rear": True},
+                     detector_backend={"front": "mock", "rear": "mock"}, vision_age_s=0.5)
 
 
 class Rig:
@@ -296,3 +297,37 @@ def test_link_failover_event_and_weak_wifi_alarm(rig: Rig) -> None:
     rig.core.set_link(LinkInfo(type=LinkType.WIRED, ip="10.0.0.7"))  # cable back: alarm clears
     rig.tick()
     assert "NETWORK-WEAK" not in rig.core.alarms
+
+
+def test_video_on_demand_keepalive_and_expiry(rig: Rig) -> None:
+    from fleet_api.models import LinkInfo, LinkType, VideoAction, VideoRequest
+
+    rig.core.set_link(LinkInfo(type=LinkType.WIRED, ip="10.0.0.7"))
+    reply = rig.core.handle_video(VideoRequest(camera="front", action=VideoAction.START), rig.t)
+    assert reply.ok and reply.whep_url == "http://10.0.0.7:8889/agv_07_front/whep"
+    assert not rig.core.handle_video(VideoRequest(camera="side", action=VideoAction.START), rig.t).ok
+    rig.tick(10.0)
+    assert rig.core.handle_video(VideoRequest(camera="front", action=VideoAction.KEEPALIVE), rig.t).ok
+    rig.tick(10.0)
+    assert rig.robot.called("stop_video") == 0  # kept alive
+    rig.tick(6.0)  # 16 s since the last keepalive
+    assert rig.robot.called("stop_video") == 1 and "front" not in rig.core.video_requests
+    rig.core.handle_video(VideoRequest(camera="rear", action=VideoAction.START), rig.t)
+    assert rig.core.handle_video(VideoRequest(camera="rear", action=VideoAction.STOP), rig.t).ok
+    assert rig.robot.called("stop_video") == 2
+    rig.robot.view.camera_ok["rear"] = False
+    reply = rig.core.handle_video(VideoRequest(camera="rear", action=VideoAction.START), rig.t)
+    assert not reply.ok and "no frames" in reply.message
+
+
+def test_camera_and_hailo_alarms(tmp_path: Path) -> None:
+    r = Rig(tmp_path, expect_hailo=True)
+    r.tick(0.1)  # boot, then alarms are evaluated
+    assert "HAILO-FAIL" in r.core.alarms  # detectors are "mock", not the Hailo
+    r.robot.view.detector_backend = {"front": "hailo", "rear": "hailo"}
+    r.tick()
+    assert "HAILO-FAIL" not in r.core.alarms
+    r.robot.view.camera_ok["front"] = False
+    r.tick()
+    assert "CAMERA-FAIL" in r.core.alarms and r.core.state is AgvState.IDLE  # cameras never stop the robot
+    assert r.core.info().cameras == ["front", "rear"]

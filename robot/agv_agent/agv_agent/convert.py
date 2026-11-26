@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from typing import Any
 
-from fleet_api.models import Pose2D, ScanMsg, SonarMsg
+from fleet_api.models import Detection, DetectionsMsg, Pose2D, ScanMsg, SonarMsg
 
 MAX_SCAN_POINTS = 360  # ScanMsg limit (docs/fleet_api.md)
 NO_RETURN_MM = 0
@@ -54,3 +55,19 @@ def localization_score(cov_xx: float, cov_yy: float, cov_tt: float) -> float:
         return 0.0
     spread = math.sqrt(cov_xx + cov_yy) + 0.5 * math.sqrt(cov_tt)
     return max(0.0, min(1.0, math.exp(-2.0 * spread)))
+
+
+def detections_to_msg(agv_id: int, stamp: float, camera: str, width: int, height: int, array: Any) -> DetectionsMsg:
+    """vision_msgs/Detection2DArray (box centre + size, class name in hypothesis.class_id) -> DetectionsMsg
+    (top-left pixel boxes)."""
+    dets: list[Detection] = []
+    for d in array.detections:
+        if not d.results:
+            continue
+        hyp = d.results[0].hypothesis
+        w, h = max(0.0, float(d.bbox.size_x)), max(0.0, float(d.bbox.size_y))
+        dets.append(Detection(class_name=str(hyp.class_id), score=max(0.0, min(1.0, float(hyp.score))),
+                              x=float(d.bbox.center.position.x) - w / 2.0, y=float(d.bbox.center.position.y) - h / 2.0,
+                              w=w, h=h))
+    return DetectionsMsg(agv_id=agv_id, stamp=stamp, camera=camera, image_width=width, image_height=height,
+                         detections=dets)

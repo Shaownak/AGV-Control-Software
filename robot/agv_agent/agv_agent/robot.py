@@ -60,6 +60,10 @@ class RobotView:
     battery_v: float = 0.0
     battery_a: float = 0.0
     charging: bool = False
+    # vision (vision/health): camera -> frames arriving; camera -> detector backend ("hailo", "cpu", "mock", "none")
+    camera_ok: dict[str, bool] = field(default_factory=dict)
+    detector_backend: dict[str, str] = field(default_factory=dict)
+    vision_age_s: float = math.inf
 
     @property
     def homed(self) -> bool:
@@ -84,6 +88,8 @@ class RobotPort(Protocol):
     def stop_mapping(self, map_id: str, name: str, version: int) -> tuple[MapDoc | None, str]: ...
     def activate_map(self, doc: MapDoc) -> tuple[bool, str]: ...
     def reboot(self) -> tuple[bool, str]: ...
+    def start_video(self, camera: str) -> tuple[bool, str]: ...  # (ok, stream path or error)
+    def stop_video(self, camera: str) -> None: ...
 
 
 @dataclass
@@ -161,3 +167,12 @@ class FakeRobot:
     def reboot(self) -> tuple[bool, str]:
         self._call("reboot")
         return False, "reboot needs host integration (deploy/pi, P4.3)"
+
+    def start_video(self, camera: str) -> tuple[bool, str]:
+        self._call("start_video", camera)
+        if not self.view.camera_ok.get(camera, False):
+            return False, f"camera {camera} has no frames"
+        return True, f"agv_07_{camera}"
+
+    def stop_video(self, camera: str) -> None:
+        self._call("stop_video", camera)

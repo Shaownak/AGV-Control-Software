@@ -30,6 +30,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-robot-state-publisher \
         ros-jazzy-rmw-fastrtps-cpp \
         ros-jazzy-ros-gz \
+        python3-opencv \
+        ffmpeg \
+        curl \
         libegl1 \
         libgl1-mesa-dri \
         python3-numpy \
@@ -37,6 +40,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # fleet_api is used by agv_agent's bridge (zenoh-python + msgpack + pydantic, no ROS on the PC side).
+# MediaMTX (WebRTC/WHEP video server for agv_vision): official release binary, pinned (not packaged in Ubuntu).
+ARG MEDIAMTX_VERSION=1.9.3
+RUN arch="$(dpkg --print-architecture)"; case "$arch" in amd64) m=amd64;; arm64) m=arm64v8;; *) exit 1;; esac; \
+    curl -fsSL "https://github.com/bluenviron/mediamtx/releases/download/v${MEDIAMTX_VERSION}/mediamtx_v${MEDIAMTX_VERSION}_linux_${m}.tar.gz" \
+      | tar -xz -C /usr/local/bin mediamtx && mediamtx --help > /dev/null
+
 COPY fleet_api /opt/fcs/fleet_api
 RUN pip3 install --no-cache-dir --break-system-packages "/opt/fcs/fleet_api[zenoh]"
 

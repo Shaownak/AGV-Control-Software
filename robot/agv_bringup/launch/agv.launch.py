@@ -69,6 +69,12 @@ def _setup(context: LaunchContext) -> list:
                          "angle_compensate": True,
                          "scan_mode": "Sensitivity"}],
             respawn=True, respawn_delay=2.0))
+    if LaunchConfiguration("vision").perform(context).lower() == "true":
+        vision = get_package_share_directory("agv_vision")
+        actions.append(IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(os.path.join(vision, "launch", "vision.launch.py")),
+            launch_arguments={"agv_id": str(agv_id), "mock": str(sim or gazebo).lower(),
+                              "mediamtx": LaunchConfiguration("mediamtx").perform(context)}.items()))
     nav_mode = LaunchConfiguration("nav_mode").perform(context)
     if LaunchConfiguration("agent").perform(context).lower() == "true":
         # The agent runs the navigation stack itself (switches slam <-> localization for the PC).
@@ -81,7 +87,8 @@ def _setup(context: LaunchContext) -> list:
                          "simulated": sim or gazebo,
                          "initial_nav_mode": "auto" if nav_mode == "localization" else nav_mode,
                          "zenoh_listen": csv or [""], "zenoh_connect": connect or [""],
-                         "zenoh_multicast": LaunchConfiguration("zenoh_multicast").perform(context).lower() == "true"},
+                         "zenoh_multicast": LaunchConfiguration("zenoh_multicast").perform(context).lower() == "true",
+                         "video_host": LaunchConfiguration("video_host").perform(context)},
                         clock],
             respawn=True, respawn_delay=2.0))
         return actions
@@ -111,6 +118,11 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("zenoh_listen", default_value="", description="fleet API endpoints, comma separated"),
         DeclareLaunchArgument("zenoh_connect", default_value="", description="fleet API peers to connect to"),
         DeclareLaunchArgument("zenoh_multicast", default_value="true", description="multicast scouting"),
+        DeclareLaunchArgument("vision", default_value="true", description="cameras + detection + video (agv_vision)"),
+        DeclareLaunchArgument("mediamtx", default_value="true",
+                              description="start MediaMTX (false when another AGV in the same sim container runs it)"),
+        DeclareLaunchArgument("video_host", default_value="",
+                              description="host in WHEP URLs (default: the AGV's IP; 127.0.0.1 for Docker sims)"),
         DeclareLaunchArgument("base_params", default_value="", description="base driver params file (per robot)"),
         DeclareLaunchArgument("lidar_port", default_value="/dev/agv_lidar", description="udev symlink (deploy/pi)"),
         # Mounting. TODO(hardware): measure per robot; track_m must match the base driver.

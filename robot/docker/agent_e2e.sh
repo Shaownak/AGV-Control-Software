@@ -20,11 +20,11 @@ sleep 2
 if [ "${SIM_MODE:-2d}" = "gazebo" ]; then
   echo "simulator: Gazebo Harmonic (physics, joints, GPU LiDAR)"
   ros2 launch agv_gazebo gazebo.launch.py data_dir:="$DATA" zenoh_listen:=tcp/0.0.0.0:7448 \
-    zenoh_multicast:=false > "$OUT/agent_launch.log" 2>&1 &
+    zenoh_multicast:=false video_host:=127.0.0.1 > "$OUT/agent_launch.log" 2>&1 &
 else
   echo "simulator: 2D (mock hardware + sim_scan)"
   ros2 launch agv_bringup agv.launch.py sim:=true data_dir:="$DATA" zenoh_listen:=tcp/0.0.0.0:7448 \
-    zenoh_multicast:=false > "$OUT/agent_launch.log" 2>&1 &
+    zenoh_multicast:=false video_host:=127.0.0.1 > "$OUT/agent_launch.log" 2>&1 &
 fi
 LAUNCH=$!
 timeout 900 python3 /ws/src/robot/docker/agent_e2e.py tcp/127.0.0.1:7448

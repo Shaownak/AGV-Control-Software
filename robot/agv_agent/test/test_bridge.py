@@ -44,7 +44,8 @@ class Agent:
 
     def __init__(self, tmp: Path) -> None:
         view = RobotView(base_age_s=0.05, base_link_ready=True, homing_state=(HOMED, HOMED), scan_age_s=0.1,
-                         odom_age_s=0.02, imu_age_s=0.02, nav_ready=True, pose_ok=True, battery_pct=70.0)
+                         odom_age_s=0.02, imu_age_s=0.02, nav_ready=True, pose_ok=True, battery_pct=70.0,
+                         camera_ok={"front": True, "rear": True}, vision_age_s=0.5)
         self.robot = FakeRobot(view=view)
         self.lock = threading.RLock()
         self.core = AgentCore(3, self.robot, ConfigStore(tmp / "cfg"), time.time())
@@ -147,3 +148,22 @@ def test_config_and_logs(agent_and_pc: tuple[Agent, Any]) -> None:
     assert not _query(pc, Topic.CONFIG, old, ConfigReply)[0].ok  # older version refused
     chunks = _query(pc, Topic.LOGS, LogQuery(since=0.0), LogChunk)
     assert any("booting" in r.message for c in chunks for r in c.records)
+
+
+def test_video_and_detections_over_zenoh(agent_and_pc: tuple[Agent, Any]) -> None:
+    from fleet_api.models import Detection, DetectionsMsg, VideoAction, VideoReply, VideoRequest
+
+    agent, pc = agent_and_pc
+    got: list[DetectionsMsg] = []
+    sub = pc.declare_subscriber(keys.agv_key(3, Topic.DETECTIONS, "front"),
+                                lambda s: got.append(decode(s.payload.to_bytes(), DetectionsMsg)))
+    det = DetectionsMsg(agv_id=3, camera="front", image_width=1280, image_height=720,
+                        detections=[Detection(class_name="person", score=0.9, x=10, y=20, w=30, h=60)])
+    with agent.lock:
+        for _ in range(8):
+            agent.bridge.publish(None, None, None, {"front": det})
+    time.sleep(0.3)
+    assert got and got[0].detections[0].class_name == "person"
+    reply = _query(pc, Topic.VIDEO, VideoRequest(camera="front", action=VideoAction.START), VideoReply)[0]
+    assert reply.ok and reply.whep_url.endswith("/agv_07_front/whep")
+    sub.undeclare()

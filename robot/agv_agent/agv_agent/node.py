@@ -23,7 +23,7 @@ import rclpy
 from action_msgs.msg import GoalStatus
 from fleet_api.limits import SafetyLimits
 from fleet_api.maps import MapDoc
-from fleet_api.models import AgvState
+from fleet_api.models import AgvState, DetectionsMsg
 from fleet_api.session import ZenohSettings
 from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from lifecycle_msgs.msg import State
@@ -39,14 +39,16 @@ from rclpy.time import Time
 from sensor_msgs.msg import BatteryState, Imu, LaserScan
 from std_srvs.srv import SetBool, Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
+from vision_msgs.msg import Detection2DArray
 
 from agv_interfaces.msg import AgvStatus as AgvStatusMsg
 from agv_interfaces.msg import BaseStatus, SonarArray, SteeringState
+from agv_interfaces.msg import HealthReport as VisionHealth
 from agv_interfaces.srv import HomeSteering
 
 from .bridge import BridgeRates, FleetBridge
 from .config_store import ConfigStore
-from .convert import localization_score, quaternion_yaw, scan_to_msg, sonar_to_msg
+from .convert import detections_to_msg, localization_score, quaternion_yaw, scan_to_msg, sonar_to_msg
 from .core import AgentCore, AgentParams
 from .link import LinkMonitor
 from .maps import grid_to_mapdoc, write_map_server_files
@@ -176,6 +178,21 @@ class RosRobot:
     def reboot(self) -> tuple[bool, str]:
         return False, "reboot needs host integration (deploy/pi, P4.3)"
 
+    # ---- video (agv_vision camera_<name>/stream) -----------------------------------------------
+    def start_video(self, camera: str) -> tuple[bool, str]:
+        client = self.n.cli_stream.get(camera)
+        if client is None or not client.service_is_ready():
+            return False, f"vision node not running for camera {camera}"
+        if not self.n.view.camera_ok.get(camera, False):
+            return False, f"camera {camera} has no frames"
+        client.call_async(SetBool.Request(data=True))  # start or keepalive
+        return True, f"agv_{self.n.agv_id:02d}_{camera}"
+
+    def stop_video(self, camera: str) -> None:
+        client = self.n.cli_stream.get(camera)
+        if client is not None and client.service_is_ready():
+            client.call_async(SetBool.Request(data=False))
+
 
 class AgentNode(Node):
     def __init__(self) -> None:
@@ -211,7 +228,10 @@ class AgentNode(Node):
         limits = SafetyLimits(max_speed_m_s=p["max_speed_m_s"], manual_max_speed_m_s=p["manual_max_speed_m_s"])
         self.core = AgentCore(self.agv_id, self.robot, ConfigStore(self.data_dir / "config"), time.time(),
                               AgentParams(name=p["name"], simulated=p["simulated"],
-                                          boot_timeout_s=p["boot_timeout_s"]), limits)
+                                          boot_timeout_s=p["boot_timeout_s"],
+                                          cameras=tuple(c for c in p["cameras"] if c),
+                                          expect_hailo=bool(p["expect_hailo"]), video_host=p["video_host"],
+                                          video_port=int(p["video_port"])), limits)
         settings = ZenohSettings(mode=p["zenoh_mode"], listen=list(p["zenoh_listen"]),
                                  connect=list(p["zenoh_connect"]), multicast_scouting=p["zenoh_multicast"])
         self.bridge = FleetBridge(self.core, settings, self.lock, BridgeRates(loop_hz=LOOP_HZ))
@@ -236,6 +256,13 @@ class AgentNode(Node):
         self.cli_enable = self.create_client(SetBool, "motion_enable")
         self.cli_clear = self.create_client(Trigger, "clear_faults")
         self.cli_home = self.create_client(HomeSteering, "home_steering")
+        cams = [c for c in p["cameras"] if c]
+        self.cli_stream = {c: self.create_client(SetBool, f"camera_{c}/stream") for c in cams}
+        for c in cams:
+            self.create_subscription(Detection2DArray, f"camera_{c}/detections",
+                                     lambda m, cam=c: self._store(f"det_{cam}", m), 10)
+        self.create_subscription(VisionHealth, "vision/health", lambda m: self._store("vision", m), 10)
+        self._det_sent: dict[str, float] = {}
         self.nav_client = ActionClient(self, NavigateToPose, "navigate_to_pose")
         # The action server exists before bt_navigator is active (an inactive one rejects goals): poll its state.
         self.cli_bt_state = self.create_client(GetState, "bt_navigator/get_state")
@@ -256,6 +283,8 @@ class AgentNode(Node):
             "laser_frame": "laser", "manage_navigation": True,
             "zenoh_mode": "peer", "zenoh_listen": [""], "zenoh_connect": [""], "zenoh_multicast": True,
             "wired_interfaces": ["eth0"], "wifi_interfaces": ["wlan0"],  # TODO(hardware): Pi interface names
+            "cameras": ["front", "rear"], "camera_width": 1280, "camera_height": 720,  # must match agv_vision
+            "expect_hailo": False, "video_host": "", "video_port": 8889,
         }
         out = {k: self.declare_parameter(k, v).value for k, v in defaults.items()}
         for k in ("zenoh_listen", "zenoh_connect"):  # ROS cannot declare an empty string array by default value
@@ -400,10 +429,30 @@ class AgentNode(Node):
             v.path = [(ps.pose.position.x, ps.pose.position.y,
                        quaternion_yaw(ps.pose.orientation.x, ps.pose.orientation.y, ps.pose.orientation.z,
                                       ps.pose.orientation.w)) for ps in plan.poses]
+        v.vision_age_s = self._age("vision", now)
+        if (vh := m.get("vision")) is not None:
+            for chk in vh.checks:
+                if chk.name.startswith("camera_"):
+                    v.camera_ok[chk.name[7:]] = chk.level == 0 and v.vision_age_s <= 3.0
+                elif chk.name.startswith("detector_"):
+                    v.detector_backend[chk.name[9:]] = chk.message.split(":", 1)[0]
         if (bat := m.get("battery")) is not None:
             v.battery_pct = float(bat.percentage) * 100.0 if math.isfinite(bat.percentage) else 0.0
             v.battery_v, v.battery_a = float(bat.voltage), float(bat.current)
             v.charging = bat.current > CHARGING_CURRENT_A
+
+    def _detections(self, now: float) -> dict[str, DetectionsMsg]:
+        """Latest Detection2DArray per camera (new since the last call) as fleet API DetectionsMsg."""
+        out: dict[str, DetectionsMsg] = {}
+        for camera in self.cli_stream:
+            key = f"det_{camera}"
+            msg, t = self._msgs.get(key), self._last.get(key, 0.0)
+            if msg is None or self._det_sent.get(camera) == t:
+                continue
+            self._det_sent[camera] = t
+            out[camera] = detections_to_msg(self.agv_id, now, camera, int(self.p["camera_width"]),
+                                            int(self.p["camera_height"]), msg)
+        return out
 
     def _laser_mount_yaw(self) -> float:
         if self._laser_yaw is None:
@@ -441,7 +490,7 @@ class AgentNode(Node):
             if link is not None:
                 self.core.set_link(link)
             self.core.tick(now, self.view, self._sample)
-            self.bridge.publish(scan_msg, sonar_msg, self._sample)
+            self.bridge.publish(scan_msg, sonar_msg, self._sample, self._detections(now))
             state = self.core.state
         self._publish_ros_status(state)
         self._publish_initial_pose(now_mono)
