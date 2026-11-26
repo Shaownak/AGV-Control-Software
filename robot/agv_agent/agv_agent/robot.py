@@ -82,6 +82,8 @@ class RobotPort(Protocol):
     def home_steering(self) -> tuple[bool, str]: ...
     def send_teleop(self, vx: float, vy: float, wz: float) -> None: ...
     def navigate_to(self, x: float, y: float, theta: float) -> tuple[bool, str]: ...
+    def follow_path(self, poses: list[tuple[float, float, float]], heading: bool = True) -> tuple[bool, str]: ...
+    # ^ route lanes (agv_route); heading=False: position-only goal check
     def cancel_navigation(self) -> None: ...
     def set_speed_limit(self, speed_m_s: float) -> None: ...
     def start_mapping(self) -> tuple[bool, str]: ...
@@ -103,6 +105,7 @@ class FakeRobot:
     mapping: bool = False
     active_map: str = ""
     nav_accept: bool = True
+    paths: list[list[tuple[float, float, float]]] = field(default_factory=list)
 
     def _call(self, name: str, *args: object) -> None:
         self.calls.append((name, args))
@@ -137,6 +140,14 @@ class FakeRobot:
             return False, "goal rejected"
         self.view.nav_result = NavResult.ACTIVE
         return True, "goal sent"
+
+    def follow_path(self, poses: list[tuple[float, float, float]], heading: bool = True) -> tuple[bool, str]:
+        self._call("follow_path", len(poses), poses[-1] if poses else None, heading)
+        if not self.nav_accept:
+            return False, "path rejected"
+        self.paths.append(poses)
+        self.view.nav_result = NavResult.ACTIVE
+        return True, "path sent"
 
     def cancel_navigation(self) -> None:
         self._call("cancel_navigation")

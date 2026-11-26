@@ -88,7 +88,8 @@ def _setup(context: LaunchContext) -> list:
                          "initial_nav_mode": "auto" if nav_mode == "localization" else nav_mode,
                          "zenoh_listen": csv or [""], "zenoh_connect": connect or [""],
                          "zenoh_multicast": LaunchConfiguration("zenoh_multicast").perform(context).lower() == "true",
-                         "video_host": LaunchConfiguration("video_host").perform(context)},
+                         "video_host": LaunchConfiguration("video_host").perform(context),
+                         "traffic_mode": LaunchConfiguration("traffic_mode").perform(context)},
                         clock],
             respawn=True, respawn_delay=2.0))
         return actions
@@ -118,6 +119,9 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("zenoh_listen", default_value="", description="fleet API endpoints, comma separated"),
         DeclareLaunchArgument("zenoh_connect", default_value="", description="fleet API peers to connect to"),
         DeclareLaunchArgument("zenoh_multicast", default_value="true", description="multicast scouting"),
+        DeclareLaunchArgument("traffic_mode", default_value="peer",
+                              description="peer = zone locks via agv_traffic (none granted until it runs) | "
+                                          "solo = the only AGV on the site"),
         DeclareLaunchArgument("vision", default_value="true", description="cameras + detection + video (agv_vision)"),
         DeclareLaunchArgument("mediamtx", default_value="true",
                               description="start MediaMTX (false when another AGV in the same sim container runs it)"),

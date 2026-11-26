@@ -23,7 +23,8 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-PASS_THROUGH = ("nav_mode", "data_dir", "zenoh_listen", "zenoh_connect", "zenoh_multicast", "agent", "video_host")
+PASS_THROUGH = ("nav_mode", "data_dir", "zenoh_listen", "zenoh_connect", "zenoh_multicast", "agent", "video_host",
+                "traffic_mode")
 
 
 def _setup(context: LaunchContext) -> list:
@@ -61,5 +62,6 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("zenoh_connect", default_value=""),
         DeclareLaunchArgument("zenoh_multicast", default_value="true"),
         DeclareLaunchArgument("video_host", default_value=""),
+        DeclareLaunchArgument("traffic_mode", default_value="solo", description="Gazebo serves one AGV"),
         OpaqueFunction(function=_setup),
     ])

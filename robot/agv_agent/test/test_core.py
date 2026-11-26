@@ -195,8 +195,11 @@ def test_goto_node_uses_route_graph(rig: Rig, tmp_path: Path) -> None:
     put = ConfigRequest(op=ConfigOp.PUT, kind=ConfigKind.ROUTE_GRAPH, body=graph.to_doc(), user="eng",
                         role=Role.ENGINEER)
     assert rig.core.handle_config(put, rig.t).ok
+    rig.robot.view.pose = (1.5, 2.0, 0.0)  # on lane AB
     assert rig.cmd(CommandName.GOTO_NODE, node_id="A").ok
-    assert rig.robot.calls[-1] == ("navigate_to", (1.0, 2.0, 0.5))
+    rig.tick()  # the route runs in agv_route: along lane AB with Nav2 FollowPath, not a free navigate_to
+    assert rig.robot.called("navigate_to") == 0
+    assert rig.robot.paths[-1][-1] == pytest.approx((1.0, 2.0, 0.5))
     assert rig.core.status().route_graph_version == 3
     # persisted: a new agent on the same store has the graph active
     again = AgentCore(7, FakeRobot(), ConfigStore(tmp_path / "config"), 0.0)

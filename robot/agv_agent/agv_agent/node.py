@@ -3,7 +3,8 @@
 Subscribes: base_status, odom, imu, scan, sonar, battery, steering_state, plan, amcl_pose, map (latest SLAM map).
 Publishes:  status (agv_interfaces/AgvStatus, read by the base driver for the Mega heartbeat), cmd_vel_teleop,
             speed_limit (nav2_msgs/SpeedLimit), initialpose.
-Uses:       base driver services (motion_enable, clear_faults, home_steering), Nav2 navigate_to_pose, TF map->base_link.
+Uses:       base driver services (motion_enable, clear_faults, home_steering), Nav2 navigate_to_pose (map goals),
+            Nav2 follow_path (route lanes from agv_route), TF map->base_link.
 Supervises: the navigation launch (slam / localization / odom_only), see nav_supervisor.py.
 
 Persistent data (`data_dir`, the Pi's /var/lib/fcs): config store, map_server files, last pose (so localization
@@ -25,10 +26,10 @@ from fleet_api.limits import SafetyLimits
 from fleet_api.maps import MapDoc
 from fleet_api.models import AgvState, DetectionsMsg
 from fleet_api.session import ZenohSettings
-from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from lifecycle_msgs.msg import State
 from lifecycle_msgs.srv import GetState
-from nav2_msgs.action import NavigateToPose
+from nav2_msgs.action import FollowPath, NavigateToPose
 from nav2_msgs.msg import SpeedLimit
 from nav_msgs.msg import OccupancyGrid, Odometry
 from nav_msgs.msg import Path as PathMsg
@@ -101,19 +102,41 @@ class RosRobot:
         self.n.pub_speed.publish(SpeedLimit(percentage=False, speed_limit=float(speed_m_s)))
 
     # ---- navigation ----------------------------------------------------------------------------
+    def _pose(self, x: float, y: float, theta: float) -> PoseStamped:
+        ps = PoseStamped()
+        ps.header.frame_id = "map"
+        ps.header.stamp = self.n.get_clock().now().to_msg()
+        ps.pose.position.x, ps.pose.position.y = float(x), float(y)
+        ps.pose.orientation.z, ps.pose.orientation.w = math.sin(theta / 2), math.cos(theta / 2)
+        return ps
+
+    def _send(self, client: Any, goal: Any) -> None:
+        # A new goal supersedes the previous one (Nav2 preempts it; its late result is ignored by generation).
+        self._goal_gen += 1
+        gen = self._goal_gen
+        self.nav_result, self.nav_message = NavResult.ACTIVE, ""
+        client.send_goal_async(goal).add_done_callback(lambda f: self._on_accepted(f, gen))
+
     def navigate_to(self, x: float, y: float, theta: float) -> tuple[bool, str]:
         if not self.n.nav_client.server_is_ready():
             return False, "navigation is not running"
         goal = NavigateToPose.Goal()
-        goal.pose.header.frame_id = "map"
-        goal.pose.header.stamp = self.n.get_clock().now().to_msg()
-        goal.pose.pose.position.x, goal.pose.pose.position.y = float(x), float(y)
-        goal.pose.pose.orientation.z, goal.pose.pose.orientation.w = math.sin(theta / 2), math.cos(theta / 2)
-        self._goal_gen += 1
-        gen = self._goal_gen
-        self.nav_result, self.nav_message = NavResult.ACTIVE, ""
-        self.n.nav_client.send_goal_async(goal).add_done_callback(lambda f: self._on_accepted(f, gen))
+        goal.pose = self._pose(x, y, theta)
+        self._send(self.n.nav_client, goal)
         return True, "goal sent"
+
+    def follow_path(self, poses: list[tuple[float, float, float]], heading: bool = True) -> tuple[bool, str]:
+        """Drive along a route path (lanes) with the Nav2 controller only: no free planning off the lanes."""
+        if not self.n.follow_client.server_is_ready():
+            return False, "controller (follow_path) is not running"
+        goal = FollowPath.Goal()
+        goal.path.header.frame_id = "map"
+        goal.path.header.stamp = self.n.get_clock().now().to_msg()
+        goal.path.poses = [self._pose(x, y, t) for x, y, t in poses]
+        goal.controller_id = self.n.p["follow_controller_id"]
+        goal.goal_checker_id = self.n.p["follow_goal_checker_id" if heading else "follow_position_checker_id"]
+        self._send(self.n.follow_client, goal)
+        return True, "path sent"
 
     def _on_accepted(self, fut: Any, gen: int) -> None:
         handle = fut.result()
@@ -231,7 +254,8 @@ class AgentNode(Node):
                                           boot_timeout_s=p["boot_timeout_s"],
                                           cameras=tuple(c for c in p["cameras"] if c),
                                           expect_hailo=bool(p["expect_hailo"]), video_host=p["video_host"],
-                                          video_port=int(p["video_port"])), limits)
+                                          video_port=int(p["video_port"]),
+                                          traffic_mode=p["traffic_mode"]), limits)
         settings = ZenohSettings(mode=p["zenoh_mode"], listen=list(p["zenoh_listen"]),
                                  connect=list(p["zenoh_connect"]), multicast_scouting=p["zenoh_multicast"])
         self.bridge = FleetBridge(self.core, settings, self.lock, BridgeRates(loop_hz=LOOP_HZ))
@@ -264,6 +288,7 @@ class AgentNode(Node):
         self.create_subscription(VisionHealth, "vision/health", lambda m: self._store("vision", m), 10)
         self._det_sent: dict[str, float] = {}
         self.nav_client = ActionClient(self, NavigateToPose, "navigate_to_pose")
+        self.follow_client = ActionClient(self, FollowPath, "follow_path")
         # The action server exists before bt_navigator is active (an inactive one rejects goals): poll its state.
         self.cli_bt_state = self.create_client(GetState, "bt_navigator/get_state")
         self._bt_active = False
@@ -285,10 +310,16 @@ class AgentNode(Node):
             "wired_interfaces": ["eth0"], "wifi_interfaces": ["wlan0"],  # TODO(hardware): Pi interface names
             "cameras": ["front", "rear"], "camera_width": 1280, "camera_height": 720,  # must match agv_vision
             "expect_hailo": False, "video_host": "", "video_port": 8889,
+            # peer = zone locks through agv_traffic (P3.3; until it runs no zone is granted), solo = only AGV on site
+            "traffic_mode": "peer",
+            "follow_controller_id": "FollowPath", "follow_goal_checker_id": "general_goal_checker",  # nav2.yaml
+            "follow_position_checker_id": "position_goal_checker",
         }
         out = {k: self.declare_parameter(k, v).value for k, v in defaults.items()}
         for k in ("zenoh_listen", "zenoh_connect"):  # ROS cannot declare an empty string array by default value
             out[k] = [e for e in out[k] if e]
+        if out["traffic_mode"] not in ("peer", "solo"):
+            raise ValueError("traffic_mode must be peer or solo")
         if out["initial_nav_mode"] not in ("auto", "slam", "odom_only"):
             raise ValueError("initial_nav_mode must be auto, slam or odom_only")
         return out

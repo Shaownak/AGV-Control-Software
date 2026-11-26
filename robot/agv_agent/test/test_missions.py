@@ -1,0 +1,135 @@
+"""Missions and goto_node through agv_route in the agent: lanes, zone locks, pause/resume, E-stop, progress."""
+
+from pathlib import Path
+
+import pytest
+from fleet_api.formats import MissionProgram, RouteGraph
+from fleet_api.models import AgvState, CommandName, ConfigKind, ConfigOp, ConfigRequest, MissionRunState, Role
+from test_core import Rig
+
+from agv_agent.robot import NavResult
+
+
+def hall() -> RouteGraph:
+    """A(0,0) - B(4,0) - C(8,0) with an intersection zone X on B-C; charger Q at (0,4) joined to A."""
+    return RouteGraph.model_validate({
+        "graph_id": "hall", "version": 1, "map_id": "hall",
+        "nodes": [{"id": "A", "x": 0.0, "y": 0.0, "type": "station"}, {"id": "B", "x": 4.0, "y": 0.0},
+                  {"id": "C", "x": 8.0, "y": 0.0, "type": "station"},
+                  {"id": "Q", "x": 0.0, "y": 4.0, "type": "charger"}],
+        "lanes": [{"id": "AB", "from": "A", "to": "B", "width_m": 1.2, "speed_limit": 0.5},
+                  {"id": "BC", "from": "B", "to": "C", "width_m": 1.2, "speed_limit": 0.3, "lock_zone_id": "X"},
+                  {"id": "AQ", "from": "A", "to": "Q", "width_m": 1.2, "speed_limit": 0.5}]}).with_checksum()
+
+
+class MissionRig(Rig):
+    def put(self, kind: ConfigKind, doc: dict[str, object]) -> None:
+        req = ConfigRequest(op=ConfigOp.PUT, kind=kind, body=doc, user="eng", role=Role.ENGINEER)
+        assert self.core.handle_config(req, self.t).ok
+
+    def drive(self, seconds: float) -> None:
+        """Tick; the fake controller reaches the end of each path it gets on the next tick."""
+        for _ in range(max(1, round(seconds / 0.05))):
+            v = self.robot.view
+            if v.nav_result is NavResult.ACTIVE and self.robot.paths:
+                v.pose = self.robot.paths[-1][-1]
+                v.nav_result = NavResult.SUCCEEDED
+            self.tick()
+
+
+def make(tmp: Path, **params: object) -> MissionRig:
+    r = MissionRig(tmp, **params)
+    r.tick()
+    assert r.core.state is AgvState.IDLE
+    r.put(ConfigKind.ROUTE_GRAPH, hall().to_doc())
+    return r
+
+
+def loop_program() -> dict[str, object]:
+    return MissionProgram.model_validate({
+        "mission_id": "shuttle", "version": 1, "route_graph_id": "hall",
+        "steps": [{"type": "go_to", "target": "C", "loaded_after": True},
+                  {"type": "wait_for_signal", "target": "unloaded"},
+                  {"type": "go_to", "target": "A", "loaded_after": False},
+                  {"type": "loop", "value": 1}]}).with_checksum().to_doc()
+
+
+def test_mission_runs_from_storage_with_progress(tmp_path: Path) -> None:
+    r = make(tmp_path, traffic_mode="solo")
+    r.put(ConfigKind.MISSION, loop_program())
+    assert not r.cmd(CommandName.START_MISSION, role=Role.OPERATOR, mission_id="nope").ok
+    assert r.cmd(CommandName.START_MISSION, role=Role.OPERATOR, mission_id="shuttle").ok
+    assert r.core.state is AgvState.RUNNING_MISSION
+    r.drive(1.0)
+    st = r.core.status()
+    assert st.mission.mission_id == "shuttle" and st.mission.step == 1 and st.loaded
+    assert st.mission.state is MissionRunState.WAITING  # waiting for the "unloaded" signal at C
+    assert r.core.path().poses == []  # nothing to drive while waiting
+    assert r.cmd(CommandName.SIGNAL, role=Role.OPERATOR, name="unloaded").ok
+    r.drive(1.0)
+    assert r.core.state is AgvState.IDLE and not r.core.loaded
+    assert r.core.status().mission.state is MissionRunState.DONE
+    assert r.robot.view.pose[:2] == pytest.approx((0.0, 0.0))
+    assert r.robot.speed_limit == pytest.approx(0.5)  # back to the AGV limit after the run
+    assert any("shuttle complete" in e for e in r.events())
+
+
+def test_peer_mode_without_traffic_manager_stops_before_zone(tmp_path: Path) -> None:
+    r = make(tmp_path)  # default traffic_mode = peer, agv_traffic not running: zones are never granted
+    assert r.cmd(CommandName.GOTO_NODE, role=Role.OPERATOR, node_id="C").ok
+    r.drive(2.0)
+    assert r.core.state is AgvState.RUNNING_MISSION
+    assert r.robot.view.pose[0] == pytest.approx(3.5)  # stop line 0.5 m before zone X (rule 7)
+    assert r.core.status().mission.state is MissionRunState.WAITING
+    assert any("waiting for zone X" in e for e in r.events())
+
+
+def test_pause_estop_and_explicit_resume(tmp_path: Path) -> None:
+    r = make(tmp_path, traffic_mode="solo")
+    assert r.cmd(CommandName.GOTO_NODE, role=Role.OPERATOR, node_id="C").ok
+    r.tick()  # path sent, not driven yet
+    assert r.cmd(CommandName.PAUSE, role=Role.OPERATOR).ok
+    assert r.core.state is AgvState.PAUSED and r.core.status().mission.state is MissionRunState.PAUSED
+    assert r.cmd(CommandName.RESUME, role=Role.OPERATOR).ok
+    r.tick()
+    assert r.cmd(CommandName.SOFT_ESTOP, role=Role.OPERATOR).ok
+    assert r.core.status().mission.state is MissionRunState.PAUSED
+    assert r.cmd(CommandName.RELEASE_ESTOP).ok
+    r.drive(2.0)
+    assert r.core.state is AgvState.IDLE  # never auto-resumes (rule 4)
+    assert r.robot.view.pose[:2] == pytest.approx((0.0, 0.0))
+    assert r.cmd(CommandName.RESUME, role=Role.OPERATOR).ok
+    r.drive(2.0)
+    assert r.core.state is AgvState.IDLE and r.robot.view.pose[:2] == pytest.approx((8.0, 0.0))
+
+
+def test_cancel_and_failure(tmp_path: Path) -> None:
+    r = make(tmp_path, traffic_mode="solo")
+    assert r.cmd(CommandName.GOTO_NODE, role=Role.OPERATOR, node_id="C").ok
+    r.tick()
+    assert r.cmd(CommandName.CANCEL_MISSION, role=Role.OPERATOR).ok
+    assert r.core.state is AgvState.IDLE and r.core.runner is None
+    r.robot.view.pose = (20.0, 20.0, 0.0)  # off the graph
+    assert r.cmd(CommandName.GOTO_NODE, role=Role.OPERATOR, node_id="C").ok
+    r.tick()
+    assert r.core.state is AgvState.IDLE and "NAV-GOAL-FAILED" in r.core.alarms
+    assert any("not on the route graph" in e for e in r.events())
+
+
+def test_mission_must_fit_the_graph_and_graph_swap_waits(tmp_path: Path) -> None:
+    r = make(tmp_path, traffic_mode="solo")
+    bad = MissionProgram.model_validate({"mission_id": "bad", "version": 1, "route_graph_id": "hall",
+                                         "steps": [{"type": "go_to", "target": "Z9"}]}).with_checksum()
+    req = ConfigRequest(op=ConfigOp.PUT, kind=ConfigKind.MISSION, body=bad.to_doc(), user="eng", role=Role.ENGINEER)
+    reply = r.core.handle_config(req, r.t)
+    assert not reply.ok and "unknown node Z9" in reply.message  # checked against the active graph on upload
+    assert r.cmd(CommandName.GOTO_NODE, role=Role.OPERATOR, node_id="C").ok
+    r.tick()
+    v2 = hall().model_copy(update={"version": 2}).with_checksum()
+    r.put(ConfigKind.ROUTE_GRAPH, v2.to_doc())
+    activate = ConfigRequest(op=ConfigOp.ACTIVATE, kind=ConfigKind.ROUTE_GRAPH, doc_id="hall", user="eng",
+                             role=Role.ENGINEER)
+    assert r.core.handle_config(activate, r.t).ok
+    assert r.core.graph is not None and r.core.graph.version == 1  # not swapped under the running mission
+    r.drive(1.0)
+    assert r.core.state is AgvState.IDLE and r.core.graph.version == 2

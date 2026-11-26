@@ -9,6 +9,9 @@ Command semantics follow sim/fake_agv (the backend and UI are developed against 
 - Manual control needs the control lock (one session); teleop is accepted only from the holder in MANUAL, clamped
   to the manual limit, and replaced by zero when no teleop arrived for the dead-man timeout (rule 5).
 - Every command and state change becomes an event (the PC writes them to the audit log, rule 8).
+- Missions and goto_node run in agv_route (MissionRunner, behaviour trees) along the route graph's lanes, with zone
+  locks through the traffic port (rule 7: no zone is entered before it is held). Pause, an E-stop or a fault halt
+  the run; only an operator's resume continues it (rule 4: never auto-resume).
 """
 
 from __future__ import annotations
@@ -18,8 +21,14 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
+from agv_route.bt import release_clear_zones
+from agv_route.context import Board, Context, NavStatus, RobotSnapshot
+from agv_route.params import RouteParams
+from agv_route.planner import RoutePlanner
+from agv_route.runner import MissionRunner
+from agv_route.traffic import TrafficPort, make_traffic
 from fleet_api.faults import decode_fault_bits, lookup
-from fleet_api.formats import MissionProgram, RouteGraph
+from fleet_api.formats import MissionProgram, MissionStep, RouteGraph, StepType
 from fleet_api.limits import SafetyLimits, clamp_velocity
 from fleet_api.maps import MapDoc
 from fleet_api.models import (
@@ -45,6 +54,8 @@ from fleet_api.models import (
     LinkType,
     LogLevel,
     LogRecord,
+    MissionProgress,
+    MissionRunState,
     PathMsg,
     Pose2D,
     Role,
@@ -65,6 +76,8 @@ STOPPING_CODES = frozenset({"ESTOP-A", "ESTOP-B", "BUMPER", "SONAR-STOP", "HEART
                             "BATTERY-CRITICAL"})
 ESTOP_CODES = frozenset({"ESTOP-A", "ESTOP-B"})
 MOTION_TASK_STATES = (AgvState.IDLE, AgvState.PAUSED, AgvState.RUNNING_MISSION)
+RUN_STATES = (AgvState.RUNNING_MISSION, AgvState.CHARGING)  # a mission run is being executed
+ROUTE_ALARMS = frozenset({"MISSION-SIGNAL-TIMEOUT", "TRAFFIC-BLOCKED"})
 MAX_PATH_POSES = 200
 
 
@@ -88,8 +101,12 @@ class AgentParams:
     video_port: int = 8889
     video_keepalive_s: float = 15.0  # stream stops this long after the last start/keepalive (docs/fleet_api.md)
     vision_timeout_s: float = 3.0
+    traffic_mode: str = "peer"  # peer = zone locks via agv_traffic (none granted until it runs); solo = only AGV
+    route: RouteParams = field(default_factory=RouteParams)
 
     def __post_init__(self) -> None:
+        if self.traffic_mode not in ("peer", "solo"):
+            raise ValueError("traffic_mode must be peer or solo")
         for name in ("boot_timeout_s", "base_timeout_s", "scan_timeout_s"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be > 0")
@@ -137,6 +154,12 @@ class AgentCore:
         self.video_requests: dict[str, float] = {}  # camera -> last start/keepalive
         self.graph: RouteGraph | None = None
         self.missions: dict[str, MissionProgram] = {}
+        self.traffic: TrafficPort = make_traffic(self.params.traffic_mode)
+        self.runner: MissionRunner | None = None
+        self.pending_graph: RouteGraph | None = None  # activated while a mission ran: applied when it is not
+        self._planner: RoutePlanner | None = None
+        self._idle_board = Board()
+        self._route_alarms: set[str] = set()
         self._load_stored()
         self._log(LogLevel.INFO, "agent", f"{self.name} booting")
 
@@ -235,6 +258,7 @@ class AgentCore:
                 agent.add("LOCALIZATION-LOST")
         if "NAV-GOAL-FAILED" in self._agent_alarms:
             agent.add("NAV-GOAL-FAILED")  # stays until the next goal or clear_faults
+        agent |= self._route_alarms
         if sample is not None:
             if sample.cpu_temp_c >= self.params.cpu_hot_c:
                 agent.add("CPU-HOT")
@@ -297,6 +321,7 @@ class AgentCore:
             if self.state is not state:
                 if self.state is AgvState.RUNNING_MISSION and self.goal:
                     self._event("mission", f"goal {self.goal.label} interrupted: {reason}")
+                self._pause_run(reason)
                 self._stop_motion_tasks(reason)
                 self._set_state(state, reason)
         elif self.estop_latched:
@@ -311,7 +336,9 @@ class AgentCore:
         elif self.state is AgvState.IDLE and not view.homed and hw is None:
             self._set_state(AgvState.HOMING, "steering not homed")
 
-        if self.state is AgvState.RUNNING_MISSION:
+        self._tick_route()
+
+        if self.state is AgvState.RUNNING_MISSION and self.goal is not None:
             if view.nav_result is NavResult.SUCCEEDED:
                 self._event("mission", f"goal {self.goal.label if self.goal else ''} reached")
                 self.goal = None
@@ -366,6 +393,7 @@ class AgentCore:
         if c is CommandName.SOFT_ESTOP:
             self.estop_latched = True
             self.robot.set_motion_enabled(False)
+            self._pause_run("soft E-stop")
             self._stop_motion_tasks("soft E-stop")
             self.goal = None
             self._set_state(AgvState.ESTOP, "soft E-stop", user)
@@ -404,15 +432,24 @@ class AgentCore:
             self.robot.set_motion_enabled(False)
             return True, "motion disabled", {}
         if c is CommandName.PAUSE:
-            if self.state is not AgvState.RUNNING_MISSION:
+            if self.state not in RUN_STATES:
                 return False, f"nothing to pause in {self.state.value}", {}
+            self._pause_run(f"paused by {user or 'operator'}")
             self.robot.cancel_navigation()
             self._set_state(AgvState.PAUSED, "paused", user)
             return True, "paused", {}
         if c is CommandName.RESUME:
             if self.state is AgvState.ESTOP or self.estop_latched:
                 return False, "release the E-stop first", {}
-            if self.goal is None or self.state not in (AgvState.PAUSED, AgvState.IDLE):
+            if self.state not in (AgvState.PAUSED, AgvState.IDLE):
+                return False, f"nothing to resume in {self.state.value}", {}
+            if self.runner is not None and self.runner.state is MissionRunState.PAUSED:
+                if not v.nav_ready:
+                    return False, "navigation is not running", {}
+                self.runner.resume(self._route_ctx(self.runner.board))
+                self._set_state(AgvState.RUNNING_MISSION, f"{self.runner.label} resumed", user)
+                return True, "resumed", {}
+            if self.goal is None:
                 return False, f"nothing to resume in {self.state.value}", {}
             return self._start_goal(self.goal, user, "resumed")
         if c is CommandName.SET_SPEED_LIMIT:
@@ -422,23 +459,26 @@ class AgentCore:
             self.speed_limit = min(value, self.limits.max_speed_m_s)
             self.robot.set_speed_limit(self.speed_limit)
             return True, f"speed limit {self.speed_limit:.2f} m/s", {"applied_m_s": self.speed_limit}
-        if c in (CommandName.GOTO_POSE, CommandName.GOTO_NODE):
+        if c in (CommandName.GOTO_POSE, CommandName.GOTO_NODE, CommandName.START_MISSION):
             if self.state not in MOTION_TASK_STATES:
                 return False, f"cannot start motion tasks in {self.state.value}", {}
             if not v.nav_ready:
                 return False, "navigation is not running", {}
-            goal = self._goal_from(c, p)
-            if isinstance(goal, str):
-                return False, goal, {}
-            return self._start_goal(goal, user, c.value)
-        if c is CommandName.START_MISSION:
-            return False, "mission programs run in agv_route (P3.2); use goto_node / goto_pose for now", {}
+            if c is CommandName.GOTO_POSE:
+                goal = self._goal_from(c, p)
+                if isinstance(goal, str):
+                    return False, goal, {}
+                self._end_run("replaced by goto_pose")
+                return self._start_goal(goal, user, c.value)
+            return self._start_run(c, p, user)
         if c is CommandName.CANCEL_MISSION:
-            if self.goal is None and self.state not in (AgvState.RUNNING_MISSION, AgvState.PAUSED):
+            running = self.runner is not None and not self.runner.finished
+            if self.goal is None and not running and self.state not in (*RUN_STATES, AgvState.PAUSED):
                 return False, "no mission running", {}
+            self._end_run(f"cancelled by {user or 'operator'}")
             self.robot.cancel_navigation()
             self.goal = None
-            if self.state in (AgvState.RUNNING_MISSION, AgvState.PAUSED):
+            if self.state in (*RUN_STATES, AgvState.PAUSED):
                 self._set_state(AgvState.IDLE, "mission cancelled", user)
             return True, "cancelled", {}
         if c is CommandName.SIGNAL:
@@ -506,6 +546,103 @@ class AgentCore:
             return f"unknown node {node_id}"
         theta = node.heading if node.heading is not None else self.view.pose[2]
         return _Goal(node.x, node.y, theta, node_id)
+
+    # ------------------------------------------------------------------ mission runs (agv_route)
+    def planner(self) -> RoutePlanner | None:
+        if self.graph is None:
+            return None
+        if self._planner is None or self._planner.graph is not self.graph:
+            self._planner = RoutePlanner(self.graph, self.params.route)
+        return self._planner
+
+    def _route_ctx(self, board: Board) -> Context:
+        planner = self.planner()
+        assert planner is not None
+        v = self.view
+        return Context(
+            now=self.now, robot=self.robot, traffic=self.traffic, planner=planner, params=self.params.route,
+            board=board, max_speed_m_s=self.speed_limit, signals=self.signals,
+            state=RobotSnapshot(pose=v.pose, battery_pct=v.battery_pct, charging=v.charging,
+                                nav=NavStatus(v.nav_result.value), nav_message=v.nav_message),
+            emit=lambda msg: self._event("mission", msg), set_loaded=self._set_loaded)
+
+    def _set_loaded(self, loaded: bool) -> None:
+        if loaded != self.loaded:
+            self.loaded = loaded
+            self._event("mission", f"loaded={loaded}")
+
+    def _start_run(self, c: CommandName, p: dict[str, Any], user: str) -> tuple[bool, str, dict[str, Any]]:
+        if self.graph is None:
+            return False, "no route graph loaded", {}
+        if c is CommandName.GOTO_NODE:
+            node_id = str(p["node_id"])
+            if self.graph.node(node_id) is None:
+                return False, f"unknown node {node_id}", {}
+            program = MissionProgram(mission_id="goto", version=0, route_graph_id=self.graph.graph_id,
+                                     steps=[MissionStep(type=StepType.GO_TO, target=node_id)])
+            label = f"goto {node_id}"
+        else:
+            mid = str(p["mission_id"])
+            found = self.missions.get(mid)
+            if found is None:
+                return False, f"unknown mission {mid}", {}
+            check = found.validate_against(self.graph)
+            if not check.ok:
+                return False, f"mission {mid} does not fit route graph {self.graph.graph_id}: " + \
+                    "; ".join(check.errors), {}
+            program, label = found, mid
+        self._end_run(f"replaced by {label}")
+        if self.goal is not None:
+            self.robot.cancel_navigation()
+            self.goal = None
+        self.runner = MissionRunner(program, label)
+        self._agent_alarms.discard("NAV-GOAL-FAILED")
+        self._clear_alarm("NAV-GOAL-FAILED")
+        self._set_state(AgvState.RUNNING_MISSION, f"{c.value} {label}", user)
+        return True, f"{label} started", {"mission_id": label}
+
+    def _pause_run(self, reason: str) -> None:
+        if self.runner is not None and self.runner.active and self.graph is not None:
+            self.runner.pause(self._route_ctx(self.runner.board), reason)
+            self.robot.set_speed_limit(self.speed_limit)
+
+    def _end_run(self, reason: str) -> None:
+        if self.runner is not None and not self.runner.finished and self.graph is not None:
+            self.runner.cancel(self._route_ctx(self.runner.board), reason)
+            self.robot.set_speed_limit(self.speed_limit)
+        self.runner = None
+        self._route_alarms = set()
+
+    def _tick_route(self) -> None:
+        """Run the active mission (in RUNNING_MISSION / CHARGING) and release zones the AGV has left."""
+        if self.graph is None:
+            return
+        runner = self.runner
+        if runner is not None and runner.active and self.state in RUN_STATES:
+            ctx = self._route_ctx(runner.board)
+            runner.tick(ctx)
+            self._route_alarms = ctx.alarms & ROUTE_ALARMS
+            if runner.state is MissionRunState.DONE:
+                self.robot.set_speed_limit(self.speed_limit)
+                self._set_state(AgvState.IDLE, f"{runner.label} complete")
+            elif runner.state is MissionRunState.FAILED:
+                self.robot.set_speed_limit(self.speed_limit)
+                self._agent_alarms.add("NAV-GOAL-FAILED")
+                self._raise_alarm("NAV-GOAL-FAILED")
+                self._set_state(AgvState.IDLE, f"{runner.label} failed: {runner.message}")
+            elif runner.charging:
+                self._set_state(AgvState.CHARGING, f"charging ({runner.label})")
+            else:
+                self._set_state(AgvState.RUNNING_MISSION, f"{runner.label} running")
+        if runner is None or not runner.active:
+            self._route_alarms = set()
+            if self.pending_graph is not None:
+                self.graph, self.pending_graph = self.pending_graph, None
+                self._event("config", f"route graph {self.graph.graph_id} v{self.graph.version} activated")
+            release_clear_zones(self._route_ctx(self._idle_board), frozenset())
+
+    def mission_progress(self) -> MissionProgress:
+        return self.runner.progress() if self.runner is not None else MissionProgress()
 
     def _start_goal(self, goal: _Goal, user: str, reason: str) -> tuple[bool, str, dict[str, Any]]:
         ok, msg = self.robot.navigate_to(goal.x, goal.y, goal.theta)
@@ -619,7 +756,8 @@ class AgentCore:
         ok, msg = self.store.put(kind, doc_id, version, req.body, checksum, req.force)
         if not ok:
             return reply(False, msg)
-        if isinstance(parsed, RouteGraph) and self.state is not AgvState.RUNNING_MISSION:
+        if isinstance(parsed, RouteGraph) and self.state is not AgvState.RUNNING_MISSION and not (
+                self.runner is not None and self.runner.active):
             self.graph = parsed  # activate now; while driving it stays staged until ACTIVATE
             self.store.set_active(kind, doc_id)
         elif isinstance(parsed, MissionProgram):
@@ -632,11 +770,19 @@ class AgentCore:
         if doc is None or not isinstance(doc.body, dict):
             return reply(False, f"no {req.kind.value} {req.doc_id!r} stored")  # type: ignore[no-any-return]
         if req.kind is ConfigKind.ROUTE_GRAPH:
-            self.graph = RouteGraph.model_validate(doc.body)
+            graph = RouteGraph.model_validate(doc.body)
+            if self.runner is not None and self.runner.active:
+                self.pending_graph = graph  # never swap graphs under a running mission
+                self.store.set_active(req.kind, req.doc_id)
+                self._event("config", f"route graph {req.doc_id} staged: activates when the mission ends or "
+                                      "pauses", req.user)
+                return reply(True, "staged until the mission ends", doc_id=doc.doc_id,  # type: ignore[no-any-return]
+                             version=doc.version)
+            self.graph = graph
         elif req.kind is ConfigKind.MAP:
             if self.mapping:
                 return reply(False, "stop mapping before activating a map")  # type: ignore[no-any-return]
-            if self.state is AgvState.RUNNING_MISSION:
+            if self.state in RUN_STATES:
                 return reply(False, "cannot change the map while driving a goal")  # type: ignore[no-any-return]
             ok, msg = self.robot.activate_map(MapDoc.model_validate(doc.body))
             if not ok:
@@ -661,7 +807,7 @@ class AgentCore:
             route_graph_version=self.graph.version if self.graph else 0,
             loaded=self.loaded, localization_score=max(0.0, min(1.0, v.localization_score)),
             fault_bits=v.fault_bits, active_alarms=len(self.alarms), control_session=self.control_session,
-            link=self.link, steering_rad=list(v.steering_rad),
+            link=self.link, steering_rad=list(v.steering_rad), mission=self.mission_progress(),
         )
 
     def info(self) -> AgvInfo:
@@ -670,7 +816,10 @@ class AgentCore:
                        link=self.link, simulated=self.params.simulated)
 
     def path(self) -> PathMsg:
-        pts = self.view.path if self.state is AgvState.RUNNING_MISSION else []
+        if self.runner is not None and self.runner.active and self.runner.board.path:
+            pts = self.runner.board.path
+        else:
+            pts = self.view.path if self.state is AgvState.RUNNING_MISSION else []
         step = max(1, math.ceil(len(pts) / MAX_PATH_POSES))
         poses = [Pose2D(x=x, y=y, theta=t) for x, y, t in pts[::step]][:MAX_PATH_POSES]
         return PathMsg(agv_id=self.agv_id, stamp=self.now, poses=poses)

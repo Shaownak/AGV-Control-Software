@@ -65,7 +65,7 @@ controller_server:
     failure_tolerance: 0.3
     odom_topic: odometry/filtered
     progress_checker_plugins: ["progress_checker"]
-    goal_checker_plugins: ["general_goal_checker"]
+    goal_checker_plugins: ["general_goal_checker", "position_goal_checker"]
     controller_plugins: ["FollowPath"]
     use_realtime_priority: false
     progress_checker:
@@ -77,6 +77,11 @@ controller_server:
       stateful: true
       xy_goal_tolerance: 0.10
       yaw_goal_tolerance: 0.10
+    position_goal_checker:          # route goals at nodes without a heading (agv_route): a swerve AGV need not turn
+      plugin: "nav2_controller::SimpleGoalChecker"
+      stateful: true
+      xy_goal_tolerance: 0.10
+      yaw_goal_tolerance: 6.3
     FollowPath:
       plugin: "nav2_mppi_controller::MPPIController"
       motion_model: "Omni"

@@ -48,9 +48,9 @@ if (Test-Wanted "robot") {
     # ROS-free logic of the robot Python packages (the ROS node itself is tested in the dev container).
     Invoke-Step "robot: ruff" "robot" @("-m", "ruff", "check", ".")
     Invoke-Step "robot: mypy" "robot" @("-m", "mypy")
-    $env:PYTHONPATH = (@("agv_base_driver", "agv_navigation", "agv_bringup", "agv_agent", "agv_vision") |
+    $env:PYTHONPATH = (@("agv_base_driver", "agv_navigation", "agv_bringup", "agv_agent", "agv_vision", "agv_route") |
         ForEach-Object { Join-Path $root "robot\$_" }) -join ";"
-    foreach ($pkg in @("agv_base_driver", "agv_navigation", "agv_bringup", "agv_agent", "agv_vision")) {
+    foreach ($pkg in @("agv_base_driver", "agv_navigation", "agv_bringup", "agv_agent", "agv_vision", "agv_route")) {
         Invoke-Step "${pkg}: pytest" "robot/$pkg" @("-m", "pytest", "-q", "test")
     }
     $env:PYTHONPATH = Join-Path $root "sim\gazebo"
