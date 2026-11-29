@@ -338,6 +338,26 @@ FAULTS: tuple[FaultInfo, ...] = (
         "A mission step has waited for its signal longer than its timeout; the AGV keeps waiting.",
         ["Give the signal (station button / UI) or cancel the mission."],
     ),
+    _f(
+        "DOCK-FAILED",
+        S.WARNING,
+        C.MISSION,
+        "Docking failed",
+        "The AGV could not dock at the charger (dock marker not seen, approach failed or retries used up).",
+        [
+            "Check that the dock marker plate is in place and not covered.",
+            "Clear the area in front of the dock.",
+            "Cancel or restart the mission once the dock is free.",
+        ],
+    ),
+    _f(
+        "CHARGE-FAILED",
+        S.WARNING,
+        C.MISSION,
+        "Not charging",
+        "The AGV is at the charger but the battery current shows no charging.",
+        ["Check the charger power and its contacts.", "Clean the spring contacts on the dock and the AGV."],
+    ),
     # ---- Traffic
     _f(
         "TRAFFIC-BLOCKED",

@@ -22,6 +22,7 @@ from .params import TrafficParams
 from .peers import Freshness, PeerTable
 
 PASS_PREFIX = "pass:"
+DOCK_PREFIX = "dock:"  # charger reservations (agv_route ClaimCharger): kept until undocked, not zone areas
 
 
 class PeerTraffic:
@@ -76,7 +77,7 @@ class PeerTraffic:
         self.locks.release(zone, now)
 
     def held(self) -> frozenset[str]:
-        return frozenset(z for z in self.locks.holding if not z.startswith(PASS_PREFIX))
+        return frozenset(z for z in self.locks.holding if not z.startswith((PASS_PREFIX, DOCK_PREFIX)))
 
     def wait_reason(self, zones: Sequence[str]) -> str:
         return self.locks.reason(zones) or "waiting for the other AGVs"
@@ -110,7 +111,7 @@ class PeerTraffic:
         self.events.extend(self.motion.events)
         self.motion.events.clear()
         for m in self.locks.outbox:
-            if isinstance(m, LockGrant) and not m.zone_id.startswith(PASS_PREFIX):
+            if isinstance(m, LockGrant) and not m.zone_id.startswith((PASS_PREFIX, DOCK_PREFIX)):
                 self.events.append(f"zone {m.zone_id} granted (seq {m.request_seq})")
         self.outbox.extend(self.locks.outbox)
         self.locks.outbox.clear()

@@ -4,7 +4,8 @@ Subscribes: base_status, odom, imu, scan, sonar, battery, steering_state, plan, 
 Publishes:  status (agv_interfaces/AgvStatus, read by the base driver for the Mega heartbeat), cmd_vel_teleop,
             speed_limit (nav2_msgs/SpeedLimit), initialpose.
 Uses:       base driver services (motion_enable, clear_faults, home_steering), Nav2 navigate_to_pose (map goals),
-            Nav2 follow_path (route lanes from agv_route), TF map->base_link.
+            Nav2 follow_path (route lanes from agv_route), docking server dock_robot / undock_robot (P3.4),
+            TF map->base_link.
 Supervises: the navigation launch (slam / localization / odom_only), see nav_supervisor.py.
 Peers:      /fleet/peers (agv_interfaces/PeerState, 10 Hz) and /fleet/locks/{request,grant,release} (shared by all
             AGVs over rmw_zenoh, no namespace) carry agv_traffic's messages (docs/traffic_protocol.md).
@@ -24,6 +25,7 @@ from typing import Any
 
 import rclpy
 from action_msgs.msg import GoalStatus
+from agv_route.battery import BatteryParams
 from agv_traffic.messages import LockAck, LockGrant, LockRelease, LockRequest, Outgoing, OvertakePhase, PeerState
 from fleet_api.limits import SafetyLimits
 from fleet_api.maps import MapDoc
@@ -32,7 +34,7 @@ from fleet_api.session import ZenohSettings
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from lifecycle_msgs.msg import State
 from lifecycle_msgs.srv import GetState
-from nav2_msgs.action import FollowPath, NavigateToPose
+from nav2_msgs.action import DockRobot, FollowPath, NavigateToPose, UndockRobot
 from nav2_msgs.msg import SpeedLimit
 from nav_msgs.msg import OccupancyGrid, Odometry
 from nav_msgs.msg import Path as PathMsg
@@ -123,6 +125,10 @@ class RosRobot:
         self._goal_gen = 0
         self.nav_result = NavResult.NONE
         self.nav_message = ""
+        self._dock_handle: Any = None
+        self._dock_gen = 0
+        self.dock_result = NavResult.NONE
+        self.dock_message = ""
 
     # ---- base driver ---------------------------------------------------------------------------
     def _call(self, client: Any, request: Any, what: str) -> tuple[bool, str]:
@@ -217,6 +223,64 @@ class RosRobot:
         if self.nav_result is NavResult.ACTIVE:
             self.nav_result = NavResult.CANCELLED
 
+    # ---- docking (opennav_docking) ---------------------------------------------------------------
+    def _send_dock(self, client: Any, goal: Any) -> tuple[bool, str]:
+        if not client.server_is_ready():
+            return False, "docking server is not running"
+        self._dock_gen += 1
+        gen = self._dock_gen
+        self.dock_result, self.dock_message = NavResult.ACTIVE, ""
+
+        def accepted(fut: Any) -> None:
+            handle = fut.result()
+            if gen != self._dock_gen:
+                if handle.accepted:
+                    handle.cancel_goal_async()
+                return
+            if not handle.accepted:
+                self.dock_result, self.dock_message = NavResult.FAILED, "goal rejected by the docking server"
+                return
+            self._dock_handle = handle
+            handle.get_result_async().add_done_callback(lambda f: done(f))
+
+        def done(fut: Any) -> None:
+            if gen != self._dock_gen:
+                return
+            res = fut.result()
+            self._dock_handle = None
+            if res.status == GoalStatus.STATUS_SUCCEEDED and res.result.success:
+                self.dock_result = NavResult.SUCCEEDED
+            elif res.status == GoalStatus.STATUS_CANCELED:
+                self.dock_result = NavResult.CANCELLED
+            else:
+                code = getattr(res.result, "error_code", 0)
+                msg = getattr(res.result, "error_msg", "") or f"status {res.status}"
+                self.dock_result, self.dock_message = NavResult.FAILED, f"error {code}: {msg}"
+
+        client.send_goal_async(goal).add_done_callback(accepted)
+        return True, "sent"
+
+    def dock(self, x: float, y: float, yaw: float) -> tuple[bool, str]:
+        goal = DockRobot.Goal()
+        goal.use_dock_id = False
+        goal.dock_pose = self._pose(x, y, yaw)
+        goal.dock_type = self.n.p["dock_type"]
+        goal.navigate_to_staging_pose = False  # agv_route drove the lanes to the staging pose
+        return self._send_dock(self.n.dock_client, goal)
+
+    def undock(self) -> tuple[bool, str]:
+        goal = UndockRobot.Goal()
+        goal.dock_type = self.n.p["dock_type"]
+        return self._send_dock(self.n.undock_client, goal)
+
+    def cancel_docking(self) -> None:
+        self._dock_gen += 1
+        if self._dock_handle is not None:
+            self._dock_handle.cancel_goal_async()
+            self._dock_handle = None
+        if self.dock_result is NavResult.ACTIVE:
+            self.dock_result = NavResult.CANCELLED
+
     # ---- maps ----------------------------------------------------------------------------------
     def start_mapping(self) -> tuple[bool, str]:
         self.n.latest_map = None
@@ -303,7 +367,13 @@ class AgentNode(Node):
                                           expect_hailo=bool(p["expect_hailo"]), video_host=p["video_host"],
                                           video_port=int(p["video_port"]),
                                           traffic_mode=p["traffic_mode"],
-                                          roster=tuple(int(i) for i in p["roster"] if int(i) > 0)), limits)
+                                          roster=tuple(int(i) for i in p["roster"] if int(i) > 0),
+                                          battery=BatteryParams(
+                                              auto_charge=bool(p["auto_charge"]),
+                                              auto_charge_below_pct=float(p["auto_charge_below_pct"]),
+                                              auto_charge_resume_pct=float(p["auto_charge_resume_pct"]),
+                                              auto_charge_quiet_s=float(p["auto_charge_quiet_s"]),
+                                              min_start_pct=float(p["min_start_pct"]))), limits)
         settings = ZenohSettings(mode=p["zenoh_mode"], listen=list(p["zenoh_listen"]),
                                  connect=list(p["zenoh_connect"]), multicast_scouting=p["zenoh_multicast"])
         self.bridge = FleetBridge(self.core, settings, self.lock, BridgeRates(loop_hz=LOOP_HZ))
@@ -348,6 +418,8 @@ class AgentNode(Node):
         self._det_sent: dict[str, float] = {}
         self.nav_client = ActionClient(self, NavigateToPose, "navigate_to_pose")
         self.follow_client = ActionClient(self, FollowPath, "follow_path")
+        self.dock_client = ActionClient(self, DockRobot, "dock_robot")
+        self.undock_client = ActionClient(self, UndockRobot, "undock_robot")
         # The action server exists before bt_navigator is active (an inactive one rejects goals): poll its state.
         self.cli_bt_state = self.create_client(GetState, "bt_navigator/get_state")
         self._bt_active = False
@@ -374,6 +446,10 @@ class AgentNode(Node):
             "roster": [0],  # site roster until the PC publishes one (simulation); [0] = none (ROS needs a typed list)
             "follow_controller_id": "FollowPath", "follow_goal_checker_id": "general_goal_checker",  # nav2.yaml
             "follow_position_checker_id": "position_goal_checker",
+            "dock_type": "simple_charging_dock",  # docking server plugin (nav2.yaml)
+            # battery policy (agv_route.battery.BatteryParams)
+            "auto_charge": True, "auto_charge_below_pct": 25.0, "auto_charge_resume_pct": 80.0,
+            "auto_charge_quiet_s": 60.0, "min_start_pct": 10.0,
         }
         out = {k: self.declare_parameter(k, v).value for k, v in defaults.items()}
         for k in ("zenoh_listen", "zenoh_connect"):  # ROS cannot declare an empty string array by default value
@@ -494,6 +570,7 @@ class AgentNode(Node):
             v.sonar_mm = [0 if not math.isfinite(r) else round(r * 1000) for r in s.range_m]
         v.nav_ready = self._bt_active and self.nav_client.server_is_ready()
         v.nav_result, v.nav_message = self.robot.nav_result, self.robot.nav_message
+        v.dock_result, v.dock_message = self.robot.dock_result, self.robot.dock_message
         try:
             tf = self.tf_buffer.lookup_transform("map", "base_link", Time())
             q = tf.transform.rotation

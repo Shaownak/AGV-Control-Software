@@ -60,6 +60,8 @@ See [config/base_driver.yaml](config/base_driver.yaml). Units are in the names, 
 - all required `mega.*` keys (steps/deg, steering limits, home offsets, sonar angles);
 - the M0601 protocol. Until it is implemented, `use_mock_hardware` defaults to `true`.
 
+With `hardware:=mock`, `sim_battery.py` simulates the pack: it drains with time and speed and charges at `sim_battery_charge_pct_min` while `sim/dock_contact` (sim_scan) is true. Parameters: `sim_battery_start_pct` (80), `sim_battery_charge_pct_min` (30) and `sim_battery_drive_drain_pct_min` (0.5).
+
 ## Tests
 
 Windows, without ROS (from the repo root):

@@ -20,7 +20,7 @@ from launch_ros.actions import Node
 from agv_navigation.params import agv_namespace, namespaced_params
 
 NAV_NODES = ["controller_server", "smoother_server", "planner_server", "behavior_server",
-             "velocity_smoother", "collision_monitor", "bt_navigator", "waypoint_follower"]
+             "velocity_smoother", "collision_monitor", "bt_navigator", "waypoint_follower", "docking_server"]
 LOCALIZATION_NODES = ["map_server", "amcl"]
 SLAM_NODES = ["slam_toolbox"]
 TF_REMAPS = [("/tf", "tf"), ("/tf_static", "tf_static")]
@@ -93,6 +93,10 @@ def _setup(context: LaunchContext) -> list:
         node("nav2_collision_monitor", "collision_monitor", "collision_monitor", [nav]),
         node("nav2_bt_navigator", "bt_navigator", "bt_navigator", [nav]),
         node("nav2_waypoint_follower", "waypoint_follower", "waypoint_follower", [nav]),
+        # Docking (P3.4): its cmd_vel goes through the velocity smoother and the collision monitor like Nav2's.
+        node("opennav_docking", "opennav_docking", "docking_server", [nav],
+             [*nav_cmd, ("battery_state", "battery")]),
+        node("agv_navigation", "dock_marker", "dock_marker", [], respawn=True),
         node("nav2_lifecycle_manager", "lifecycle_manager", "lifecycle_manager_navigation",
              [{"autostart": autostart, "node_names": NAV_NODES, "bond_timeout": 8.0}]),
     ]

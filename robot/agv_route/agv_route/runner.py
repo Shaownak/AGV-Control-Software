@@ -13,7 +13,17 @@ import math
 from fleet_api.formats import MissionProgram, MissionStep, NodeType, StepType
 from fleet_api.models import MissionProgress, MissionRunState
 
-from .bt import ChargeUntil, Dock, GoToStation, Node, Sequence, Status, WaitForSignal, WaitSeconds
+from .bt import (
+    ChargeAt,
+    ClaimCharger,
+    DriveToClaim,
+    GoToStation,
+    Node,
+    Sequence,
+    Status,
+    WaitForSignal,
+    WaitSeconds,
+)
 from .context import Board, Context
 
 
@@ -22,13 +32,14 @@ def step_tree(step: MissionStep, ctx: Context) -> Node | None:
     if step.type is StepType.GO_TO:
         return GoToStation(step.target, step.loaded_after)
     if step.type is StepType.DOCK:
-        return Dock(step.target, ctx.params.dock_speed_m_s)
+        return Sequence([ClaimCharger(step.target), DriveToClaim()])
     if step.type is StepType.WAIT_S:
         return WaitSeconds(step.value)
     if step.type is StepType.WAIT_FOR_SIGNAL:
         return WaitForSignal(step.target, step.timeout_s)
     if step.type is StepType.CHARGE_UNTIL_PCT:
-        return ChargeUntil(step.value)
+        # At (docked on) a charger: charge there. Elsewhere: reserve the nearest free charger and go there first.
+        return ChargeAt("", step.value)
     return None
 
 
@@ -167,16 +178,12 @@ class MissionRunner:
         for rule in self.program.rules:
             if ctx.state.battery_pct >= rule.value:
                 continue
-            target = rule.target or self._nearest_charger(ctx)
-            if not target:
+            if not self._nearest_charger(ctx):
                 ctx.emit(f"battery {ctx.state.battery_pct:.0f}% < {rule.value:.0f}% but the graph has no charger")
                 return False
-            node = ctx.planner.nodes.get(target)
-            go: Node = (Dock(target, ctx.params.dock_speed_m_s) if node is not None and node.type is NodeType.DOCK
-                        else GoToStation(target))
-            self.detour = Sequence([go, ChargeUntil(rule.resume_above_pct)])
-            ctx.emit(f"battery {ctx.state.battery_pct:.0f}% < {rule.value:.0f}%: charging at {target} up to "
-                     f"{rule.resume_above_pct:.0f}%")
+            self.detour = ChargeAt(rule.target, rule.resume_above_pct)  # "" = nearest free charger
+            ctx.emit(f"battery {ctx.state.battery_pct:.0f}% < {rule.value:.0f}%: charging at "
+                     f"{rule.target or 'the nearest free charger'} up to {rule.resume_above_pct:.0f}%")
             return True
         return False
 

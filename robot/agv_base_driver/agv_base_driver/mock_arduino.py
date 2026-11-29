@@ -37,6 +37,7 @@ from .protocol import (
     SteerTarget,
     encode_message,
 )
+from .sim_battery import SimBattery
 
 F_ESTOP_A, F_ESTOP_B, F_BUMPER, F_SONAR, F_HB_LOST, F_HOMING = 1, 2, 4, 8, 16, 32
 F_CONFIG_INVALID = 1 << 11
@@ -70,6 +71,8 @@ class MockArduino:
         self.bumpers = 0
         self.sonar_mm = [SONAR_NO_ECHO] * 8
         self.battery_mv = battery_mv
+        self.battery: SimBattery | None = None  # set in simulation: voltage / current from the battery model
+        self.speed_m_s = 0.0  # body speed (set by the node from odometry) for the battery model
         self.last_heartbeat: Heartbeat | None = None
         self._hb_at = -1.0
         self._next_status = self._next_batt = self._next_sonar = self._t0
@@ -210,9 +213,13 @@ class MockArduino:
             self._send(Status(ms, (round(self.angle_cdeg[0]), round(self.angle_cdeg[1])), tuple(self.homing),  # type: ignore[arg-type]
                               self.bumpers, self.estop, int(self.contactor), self.faults, 0))
             self._send(Imu((0, 0, 1000), (0, 0, int(self.gyro_z_cdeg_s)), 2500))
+        if self.battery is not None:
+            self.battery.step(dt, self.speed_m_s)
+            self.battery_mv = self.battery.voltage_mv
         while now >= self._next_batt:
             self._next_batt += BATTERY_PERIOD_S
-            self._send(Battery(self.battery_mv, -2000, self.battery_mv * 2))
+            ma = self.battery.current_ma if self.battery is not None else -2000
+            self._send(Battery(self.battery_mv, ma, abs(self.battery_mv * ma) // 1000))
         while now >= self._next_sonar:
             self._next_sonar += SONAR_PERIOD_S
             self._send(Sonar(tuple(self.sonar_mm)))

@@ -21,4 +21,5 @@ setup(
     description="Navigation configuration for the FCS AGV",
     license="Proprietary",
     tests_require=["pytest"],
+    entry_points={"console_scripts": ["dock_marker = agv_navigation.dock_marker_node:main"]},
 )

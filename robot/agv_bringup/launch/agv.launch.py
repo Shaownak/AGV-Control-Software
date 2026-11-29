@@ -34,7 +34,9 @@ def _setup(context: LaunchContext) -> list:
     if sim and gazebo:
         raise ValueError("sim:=true (2D LiDAR sim) and gazebo:=true are exclusive")
     clock = {"use_sim_time": gazebo}  # Gazebo drives /clock; every node of the AGV uses it
-    driver_hw = {"hardware": "mock"} if sim else {"hardware": "gazebo"} if gazebo else {}
+    driver_hw: dict[str, object] = {"hardware": "mock"} if sim else {"hardware": "gazebo"} if gazebo else {}
+    if sim:  # simulated battery (drains, charges on the world's dock contacts)
+        driver_hw["sim_battery_start_pct"] = float(LaunchConfiguration("sim_battery_pct").perform(context))
     urdf_args = {k: LaunchConfiguration(k).perform(context) for k in URDF_ARGS}
     robot_description = xacro.process_file(os.path.join(bringup, "urdf", "agv.urdf.xacro"),
                                            mappings=urdf_args).toxml()
@@ -124,6 +126,8 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("traffic_mode", default_value="peer",
                               description="peer = zone locks with the other AGVs (agv_traffic) | "
                                           "solo = the only AGV on the site"),
+        DeclareLaunchArgument("sim_battery_pct", default_value="80.0",
+                              description="sim:=true: start charge of the simulated battery (%)"),
         DeclareLaunchArgument("roster", default_value="",
                               description="site roster 'id,id,...' until the PC publishes one (simulation)"),
         DeclareLaunchArgument("vision", default_value="true", description="cameras + detection + video (agv_vision)"),

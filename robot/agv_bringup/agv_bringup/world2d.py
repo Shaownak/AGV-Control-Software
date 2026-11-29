@@ -7,6 +7,12 @@ World YAML:
       - [[0, 0], [30, 0], [30, 20], [0, 20], [0, 0]]
     boxes:                                 # axis-aligned obstacles [x_min, y_min, x_max, y_max]
       - [5, 5, 6, 12]
+    docks:                                 # charging docks: docked base pose [x, y, yaw] (= route graph dock node)
+      - [27, 10, 0.0]                      # adds the marker plate ahead of it (seen by the LiDAR)
+    dock_marker_distance_m: 0.7            # plate centre ahead of the docked base (agv_navigation dock_marker)
+    dock_marker_width_m: 0.4
+    dock_contact_tolerance_m: 0.06         # base this close to the docked pose (and heading within 0.15 rad) =
+                                           # charging contacts closed
 """
 
 from __future__ import annotations
@@ -28,6 +34,17 @@ class World:
     name: str
     start_pose: tuple[float, float, float]
     segments: FloatArray  # (N, 4): x1, y1, x2, y2
+    docks: tuple[tuple[float, float, float], ...] = ()  # docked base poses
+    contact_tolerance_m: float = 0.06
+    contact_yaw_tolerance_rad: float = 0.15
+
+    def dock_contact(self, x: float, y: float, yaw: float) -> int:
+        """Index of the dock whose charging contacts the base at (x, y, yaw) closes, or -1."""
+        for i, (dx, dy, dyaw) in enumerate(self.docks):
+            yaw_err = abs(math.atan2(math.sin(yaw - dyaw), math.cos(yaw - dyaw)))
+            if math.hypot(x - dx, y - dy) <= self.contact_tolerance_m and yaw_err <= self.contact_yaw_tolerance_rad:
+                return i
+        return -1
 
     @staticmethod
     def from_dict(doc: dict) -> World:  # type: ignore[type-arg]
@@ -42,11 +59,18 @@ class World:
             if not (x0 < x1 and y0 < y1):
                 raise ValueError(f"box {box} must be [x_min, y_min, x_max, y_max]")
             segs += [(x0, y0, x1, y0), (x1, y0, x1, y1), (x1, y1, x0, y1), (x0, y1, x0, y0)]
+        docks = tuple((float(d[0]), float(d[1]), float(d[2])) for d in doc.get("docks", []))
+        dist = float(doc.get("dock_marker_distance_m", 0.7))
+        half = float(doc.get("dock_marker_width_m", 0.4)) / 2
+        for x, y, yaw in docks:  # the marker plate, perpendicular to the docking direction
+            cx, cy = x + dist * math.cos(yaw), y + dist * math.sin(yaw)
+            nx, ny = -math.sin(yaw) * half, math.cos(yaw) * half
+            segs.append((cx - nx, cy - ny, cx + nx, cy + ny))
         if not segs:
             raise ValueError("world has no walls or boxes")
         sp = doc.get("start_pose", [0.0, 0.0, 0.0])
         return World(str(doc.get("name", "world")), (float(sp[0]), float(sp[1]), float(sp[2])),
-                     np.asarray(segs, dtype=np.float64))
+                     np.asarray(segs, dtype=np.float64), docks, float(doc.get("dock_contact_tolerance_m", 0.06)))
 
     @staticmethod
     def load(path: str | Path) -> World:

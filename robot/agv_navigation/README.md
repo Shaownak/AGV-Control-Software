@@ -37,6 +37,13 @@ Usually this is started through `agv_bringup/agv.launch.py`.
 | `autostart` | true | Lifecycle managers activate the nodes |
 | `log_level` | info | |
 
+## Docking (P3.4)
+
+- The `docking_server` (opennav_docking, SimpleChargingDock) is in the Nav2 lifecycle. Its `cmd_vel` goes through the velocity smoother and the collision monitor, and it detects charging from `battery`.
+- `dock_marker` (`agv_navigation/dock_marker.py` + `_node.py`) finds the dock's flat marker plate in the LiDAR scan and publishes `detected_dock_pose`. It looks ahead of the base through TF, since the LiDAR is mounted turned.
+- `agv_agent` calls `dock_robot` from the staging pose (`navigate_to_staging_pose = false`) and `undock_robot`.
+- `test_config.py` keeps the staging offset equal to agv_route's `dock_staging_m`. It also checks that the plate stays beyond the sonar stop distance and the collision-monitor stop zone.
+
 ## Parameters
 
 The configs are in `config/`: `nav2.yaml`, `ekf.yaml` and `slam_toolbox.yaml`.

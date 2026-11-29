@@ -28,6 +28,17 @@ Route following and mission programs on the AGV. Pure Python, no rclpy: `agv_age
 
 A navigation failure, or a stopped leader in a no-passing lane for `queue_reroute_s` (which raises `TRAFFIC-BLOCKED`), makes `FollowRoute` fail. `Reroute` then avoids that lane for `reroute_block_s` and plans again, up to `max_reroutes` times.
 
+## Chargers and docks (P3.4)
+
+- `ClaimCharger(target)` reserves a charger or dock through the traffic port (`dock:<node>`). With no target it takes the nearest free one, and moves on to the next one after `charger_claim_timeout_s`.
+- `DriveToClaim` drives there:
+  - for a dock: `Dock` = `GoToStation` to the staging pose (`dock_staging_m` before the node, at `dock_speed_m_s`), then `DockRobot` (Nav2 docking server, marker);
+  - for a charger node: drive to it, and standing there counts as docked.
+- `ChargeUntil` charges and raises `CHARGE-FAILED` while no charging current flows.
+- `ChargeAt` = claim + drive + charge (`charge_until_pct` steps and `charge_below_pct` detours).
+- Every `GoToStation` starts with `Undock`, which runs the docking server's undock for docks and gives the reservation free.
+- `battery.py` holds `BatteryParams` and `wants_auto_charge` (the agent's automatic charging, see docs/mission_format.md).
+
 ## Agent integration (agv_agent/core.py)
 
 - `start_mission {mission_id}` runs a stored program. The program is checked against the active graph first.
@@ -48,8 +59,7 @@ End-to-end check with 2 simulated AGVs: `scripts/mission_backend_e2e.py`. It nee
 
 ## Not here yet
 
-- **Dock marker alignment:** P3.4 (`AlignOnMarker` is a placeholder, TODO(hardware)).
-- **Charger contacts:** the AGV only reports "not charging" as an event after `charge_start_timeout_s`.
+- **Dock design:** the marker plate and the contacts are TODO(hardware) (progress.md blockers).
 
 ## Test
 

@@ -114,3 +114,20 @@ def test_slam_resolution_matches_map_format() -> None:
     assert slam["resolution"] == 0.05 and slam["base_frame"] == "base_link" and slam["mode"] == "mapping"
     ns = yaml.safe_load(namespaced_params((CONFIG / "slam_toolbox.yaml").read_text(), "agv_3"))
     assert ns["agv_3"]["slam_toolbox"]["ros__parameters"]["map_name"] == "/agv_3/map"
+
+
+def test_docking_matches_route_and_dock_geometry() -> None:
+    """Docking server staging offset = agv_route's staging distance; the marker plate stays beyond the sonar stop
+    distance and the collision-monitor stop zone (else the AGV would stop itself while docking)."""
+    route_params = pytest.importorskip("agv_route.params")
+    doc = yaml.safe_load(NAV.replace(PLACEHOLDER, ""))
+    dock = doc["docking_server"]["ros__parameters"]
+    plugin = dock[dock["dock_plugins"][0]]
+    rp = route_params.RouteParams()
+    assert plugin["staging_x_offset"] == pytest.approx(-rp.dock_staging_m)
+    assert plugin["use_external_detection_pose"] and plugin["use_battery_status"]
+    assert dock["controller"]["v_linear_max"] <= rp.dock_speed_m_s <= LIM.max_speed_m_s
+    marker_m = -plugin["external_detection_translation_x"]
+    sonar_front_m, sonar_stop_m = 0.30, 0.25  # URDF front sonar x, Mega default sonar_stop_mm
+    stop_zone = yaml.safe_load(doc["collision_monitor"]["ros__parameters"]["StopZone"]["points"])
+    assert marker_m > sonar_front_m + sonar_stop_m and marker_m > max(p[0] for p in stop_zone)

@@ -12,7 +12,7 @@ PKG = Path(__file__).resolve().parents[1]
 
 def test_hall_world_loads() -> None:
     w = World.load(PKG / "worlds" / "hall.yaml")
-    assert w.name == "hall" and len(w.segments) == 4 + 1 + 6 * 4
+    assert w.name == "hall" and len(w.segments) == 4 + 1 + 6 * 4 + 1  # + the dock marker plate
     assert w.start_pose == (3.0, 3.0, 0.0)
 
 

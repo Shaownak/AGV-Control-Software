@@ -30,6 +30,11 @@ class RoutePort(Protocol):
         ...
     def cancel_navigation(self) -> None: ...
     def set_speed_limit(self, speed_m_s: float) -> None: ...
+    def dock(self, x: float, y: float, yaw: float) -> tuple[bool, str]:
+        """Final docking on the marker from the staging pose (Nav2 docking server); progress in `dock`."""
+        ...
+    def undock(self) -> tuple[bool, str]: ...
+    def cancel_docking(self) -> None: ...
 
 
 @dataclass
@@ -39,6 +44,8 @@ class RobotSnapshot:
     charging: bool = False
     nav: NavStatus = NavStatus.NONE
     nav_message: str = ""
+    dock: NavStatus = NavStatus.NONE  # docking / undocking action
+    dock_message: str = ""
 
 
 @dataclass
@@ -59,6 +66,8 @@ class Board:
     path: list[PathPose] = field(default_factory=list)  # path sent to the controller (status display)
     charging: bool = False
     waiting: str = ""  # what the run is waiting for ("" = not waiting)
+    claim: str = ""  # charger / dock node reserved for this run (lock `dock:<id>`)
+    failure_alarm: str = ""  # alarm code that explains a failed run (e.g. DOCK-FAILED)
 
     def blocked(self, now: float) -> frozenset[str]:
         return frozenset(lane for lane, until in self.blocked_until.items() if until > now)
@@ -78,6 +87,8 @@ class Context:
     emit: Callable[[str], None] = lambda _msg: None
     alarms: set[str] = field(default_factory=set)  # alarm codes wanted this tick (filled by nodes)
     set_loaded: Callable[[bool], None] = lambda _v: None
+    docked: str = ""  # charger / dock node the AGV stands docked at ("" = none); kept by the agent across runs
+    set_docked: Callable[[str], None] = lambda _v: None
 
     def node_at(self, node_id: str) -> bool:
         n = self.planner.nodes.get(node_id)

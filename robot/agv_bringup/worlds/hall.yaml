@@ -12,3 +12,7 @@ boxes:
   - [20, 12, 21, 13]              # pillars
   - [25, 12, 26, 13]
   - [22, 16, 24, 18]              # parked pallet
+docks:                            # charging dock (docked base pose); its LiDAR marker plate is 0.7 m north
+  - [5.0, 15.0, 1.5708]
+dock_marker_distance_m: 0.7
+dock_marker_width_m: 0.4

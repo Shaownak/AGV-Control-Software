@@ -13,6 +13,7 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
+from std_msgs.msg import Bool
 
 from .world2d import World, compose, raycast
 
@@ -36,12 +37,14 @@ class SimScan(Node):
         start = list(self.declare_parameter("start_pose", [0.0]).value)  # [x, y, yaw]; [0.0] = the world's
         if len(start) == 3:
             self.world = World(self.world.name, (float(start[0]), float(start[1]), float(start[2])),
-                               self.world.segments)
+                               self.world.segments, self.world.docks, self.world.contact_tolerance_m)
         self.mount = (float(mount[0]), float(mount[1]), float(mount[2]))
         self.odom = (0.0, 0.0, 0.0)
         self.rng = np.random.default_rng(1)
         self.angles = np.linspace(-math.pi, math.pi, self.beams, endpoint=False)
         self.pub = self.create_publisher(LaserScan, "scan", qos_profile_sensor_data)
+        # Charging contacts of the world's docks (read by the mock base driver's simulated battery).
+        self.pub_contact = self.create_publisher(Bool, "sim/dock_contact", 10)
         self.create_subscription(Odometry, "odom", self._on_odom, 10)
         self.create_timer(1.0 / self.rate_hz, self._tick)
         self.get_logger().info(f"sim_scan: world '{self.world.name}' with {len(self.world.segments)} segments")
@@ -53,6 +56,7 @@ class SimScan(Node):
 
     def _tick(self) -> None:
         base = compose(self.world.start_pose, self.odom)
+        self.pub_contact.publish(Bool(data=self.world.dock_contact(*base) >= 0))
         lx, ly, lyaw = compose(base, self.mount)
         ranges = raycast(self.world, lx, ly, self.angles + lyaw, self.max_range)
         finite = np.isfinite(ranges)

@@ -23,7 +23,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
-from agv_route.bt import release_clear_zones
+from agv_route.battery import BatteryParams, wants_auto_charge
+from agv_route.bt import dock_claim, release_clear_zones
 from agv_route.context import Board, Context, NavStatus, RobotSnapshot
 from agv_route.params import RouteParams
 from agv_route.planner import RoutePlanner
@@ -82,7 +83,9 @@ STOPPING_CODES = frozenset({"ESTOP-A", "ESTOP-B", "BUMPER", "SONAR-STOP", "HEART
 ESTOP_CODES = frozenset({"ESTOP-A", "ESTOP-B"})
 MOTION_TASK_STATES = (AgvState.IDLE, AgvState.PAUSED, AgvState.RUNNING_MISSION)
 RUN_STATES = (AgvState.RUNNING_MISSION, AgvState.CHARGING)  # a mission run is being executed
-ROUTE_ALARMS = frozenset({"MISSION-SIGNAL-TIMEOUT", "TRAFFIC-BLOCKED"})
+ROUTE_ALARMS = frozenset({"MISSION-SIGNAL-TIMEOUT", "TRAFFIC-BLOCKED", "CHARGE-FAILED"})
+STICKY_ALARMS = frozenset({"NAV-GOAL-FAILED", "DOCK-FAILED"})  # stay until the next goal or clear_faults
+QUIET_COMMANDS = (CommandName.PING, CommandName.SIGNAL)  # commands that do not count as someone at the AGV
 MAX_PATH_POSES = 200
 
 
@@ -109,6 +112,7 @@ class AgentParams:
     traffic_mode: str = "peer"  # peer = zone locks with the other AGVs (agv_traffic); solo = the only AGV on site
     roster: tuple[int, ...] = ()  # site roster used until the PC has published one (simulation); () = none
     route: RouteParams = field(default_factory=RouteParams)
+    battery: BatteryParams = field(default_factory=BatteryParams)
 
     def __post_init__(self) -> None:
         if self.traffic_mode not in ("peer", "solo"):
@@ -166,6 +170,8 @@ class AgentCore:
         self.roster: Roster | None = (Roster(roster_version=1, agv_ids=list(self.params.roster))
                                       if self.params.roster else None)
         self._traffic_alarms: set[str] = set()
+        self.docked = ""  # charger / dock node the AGV stands docked at (its claim is kept while docked)
+        self._activity_t = self.now  # last state change / operator command (auto-charge waits for quiet)
         self.runner: MissionRunner | None = None
         self.pending_graph: RouteGraph | None = None  # activated while a mission ran: applied when it is not
         self._planner: RoutePlanner | None = None
@@ -187,6 +193,7 @@ class AgentCore:
         if state is self.state:
             return
         old, self.state, self.state_since = self.state, state, self.now
+        self._activity_t = self.now
         self._event("state", f"{old.value} -> {state.value}: {reason}", user, old=old.value, new=state.value)
 
     def _raise_alarm(self, code: str) -> None:
@@ -270,8 +277,7 @@ class AgentCore:
                 agent.add("LIDAR-FAIL")
             if view.nav_expected and view.nav_ready and not view.pose_ok and not self.mapping:
                 agent.add("LOCALIZATION-LOST")
-        if "NAV-GOAL-FAILED" in self._agent_alarms:
-            agent.add("NAV-GOAL-FAILED")  # stays until the next goal or clear_faults
+        agent |= self._agent_alarms & STICKY_ALARMS  # stay until the next goal or clear_faults
         agent |= self._route_alarms | self._traffic_alarms
         if sample is not None:
             if sample.cpu_temp_c >= self.params.cpu_hot_c:
@@ -353,6 +359,7 @@ class AgentCore:
             self._set_state(AgvState.HOMING, "steering not homed")
 
         self._tick_route()
+        self._tick_battery()
         self._traffic_tick()
 
         if self.state is AgvState.RUNNING_MISSION and self.goal is not None:
@@ -396,6 +403,8 @@ class AgentCore:
                 ok, msg, data = self._dispatch(req)
             except (KeyError, TypeError, ValueError) as exc:
                 ok, msg, data = False, f"bad parameters: {exc}", {}
+        if req.command not in QUIET_COMMANDS:
+            self._activity_t = now
         self._event("command", f"{req.command.value}: {'ok' if ok else 'rejected'} {msg}".strip(), req.user,
                     command=req.command.value, ok=ok, role=req.role.value)
         return CommandReply(agv_id=self.agv_id, stamp=now, request_id=req.request_id, ok=ok, message=msg,
@@ -431,8 +440,7 @@ class AgentCore:
             return True, "released; motion stays disabled until enabled", {}
         if c is CommandName.CLEAR_FAULTS:
             self.robot.clear_faults()
-            self._agent_alarms.discard("NAV-GOAL-FAILED")
-            self._clear_alarm("NAV-GOAL-FAILED")
+            self._clear_sticky()
             pending = sorted(self._fault_codes(v) & STOPPING_CODES)
             if v.estop_inputs:
                 return False, "hardware E-stop still pressed", {"active": pending}
@@ -482,6 +490,8 @@ class AgentCore:
             if not v.nav_ready:
                 return False, "navigation is not running", {}
             if c is CommandName.GOTO_POSE:
+                if self.docked:
+                    return False, f"docked at {self.docked}: undock with a goto_node first", {}
                 goal = self._goal_from(c, p)
                 if isinstance(goal, str):
                     return False, goal, {}
@@ -580,8 +590,24 @@ class AgentCore:
             now=self.now, robot=self.robot, traffic=self.traffic, planner=planner, params=self.params.route,
             board=board, max_speed_m_s=self.speed_limit, signals=self.signals,
             state=RobotSnapshot(pose=v.pose, battery_pct=v.battery_pct, charging=v.charging,
-                                nav=NavStatus(v.nav_result.value), nav_message=v.nav_message),
-            emit=lambda msg: self._event("mission", msg), set_loaded=self._set_loaded)
+                                nav=NavStatus(v.nav_result.value), nav_message=v.nav_message,
+                                dock=NavStatus(v.dock_result.value), dock_message=v.dock_message),
+            emit=lambda msg: self._event("mission", msg), set_loaded=self._set_loaded,
+            docked=self.docked, set_docked=self._set_docked)
+
+    def _set_docked(self, node_id: str) -> None:
+        if node_id != self.docked:
+            self.docked = node_id
+            self._event("mission", f"docked at {node_id}" if node_id else "undocked")
+
+    def _clear_sticky(self) -> None:
+        for code in STICKY_ALARMS:
+            self._agent_alarms.discard(code)
+            self._clear_alarm(code)
+
+    def _is_charger(self, node_id: str) -> bool:
+        node = self.graph.node(node_id) if self.graph is not None else None
+        return node is not None and node.type.value in ("charger", "dock")
 
     def _set_loaded(self, loaded: bool) -> None:
         if loaded != self.loaded:
@@ -591,15 +617,22 @@ class AgentCore:
     def _start_run(self, c: CommandName, p: dict[str, Any], user: str) -> tuple[bool, str, dict[str, Any]]:
         if self.graph is None:
             return False, "no route graph loaded", {}
+        bp = self.params.battery
+        low = 0.0 < self.view.battery_pct < bp.min_start_pct
         if c is CommandName.GOTO_NODE:
             node_id = str(p["node_id"])
             if self.graph.node(node_id) is None:
                 return False, f"unknown node {node_id}", {}
+            if low and not self._is_charger(node_id):
+                return False, f"battery {self.view.battery_pct:.0f}% < {bp.min_start_pct:.0f}%: only goals at a " \
+                    "charger are accepted", {}
             program = MissionProgram(mission_id="goto", version=0, route_graph_id=self.graph.graph_id,
                                      steps=[MissionStep(type=StepType.GO_TO, target=node_id)])
             label = f"goto {node_id}"
         else:
             mid = str(p["mission_id"])
+            if low:
+                return False, f"battery {self.view.battery_pct:.0f}% < {bp.min_start_pct:.0f}%: charge first", {}
             found = self.missions.get(mid)
             if found is None:
                 return False, f"unknown mission {mid}", {}
@@ -613,8 +646,7 @@ class AgentCore:
             self.robot.cancel_navigation()
             self.goal = None
         self.runner = MissionRunner(program, label)
-        self._agent_alarms.discard("NAV-GOAL-FAILED")
-        self._clear_alarm("NAV-GOAL-FAILED")
+        self._clear_sticky()
         self._set_state(AgvState.RUNNING_MISSION, f"{c.value} {label}", user)
         return True, f"{label} started", {"mission_id": label}
 
@@ -644,8 +676,9 @@ class AgentCore:
                 self._set_state(AgvState.IDLE, f"{runner.label} complete")
             elif runner.state is MissionRunState.FAILED:
                 self.robot.set_speed_limit(self.speed_limit)
-                self._agent_alarms.add("NAV-GOAL-FAILED")
-                self._raise_alarm("NAV-GOAL-FAILED")
+                code = runner.board.failure_alarm or "NAV-GOAL-FAILED"
+                self._agent_alarms.add(code)
+                self._raise_alarm(code)
                 self._set_state(AgvState.IDLE, f"{runner.label} failed: {runner.message}")
             elif runner.charging:
                 self._set_state(AgvState.CHARGING, f"charging ({runner.label})")
@@ -696,6 +729,35 @@ class AgentCore:
     def traffic_out(self) -> list[Outgoing]:
         """Peer messages for the node to publish (PeerState, zone lock request / grant / release)."""
         return self.peer_traffic.drain() if self.peer_traffic is not None else []
+
+    # ------------------------------------------------------------------ battery (P3.4)
+    def _tick_battery(self) -> None:
+        """Keep the claim of the charger the AGV is docked at; forget it once the AGV was moved away by hand; start
+        an automatic charging run when idle, quiet and low (agv_route.battery)."""
+        v, rp = self.view, self.params.route
+        running = self.runner is not None and self.runner.active
+        node = self.graph.node(self.docked) if self.docked and self.graph is not None else None
+        moved_away = node is None or math.hypot(node.x - v.pose[0], node.y - v.pose[1]) > 2 * rp.arrive_tolerance_m
+        if self.docked and not running and moved_away:
+            self.traffic.release(dock_claim(self.docked), self.now)
+            self._set_docked("")  # moved away (manual control) or the graph changed
+        if self.docked:
+            self.traffic.request((dock_claim(self.docked),), self.now)  # keep the reservation alive
+        if self.graph is None or running or self._agent_alarms & STICKY_ALARMS:
+            return  # a failed run (e.g. DOCK-FAILED) waits for an operator (clear_faults) instead of retrying
+        has_charger = any(n.type.value in ("charger", "dock") for n in self.graph.nodes)
+        if wants_auto_charge(self.params.battery, now=self.now, idle=self.state is AgvState.IDLE,
+                             motion_enabled=v.contactor_closed, battery_pct=v.battery_pct,
+                             quiet_since=self._activity_t, docked_charging=bool(self.docked),
+                             has_charger=has_charger) and v.nav_ready:
+            pct = self.params.battery.auto_charge_resume_pct
+            program = MissionProgram(mission_id="charge", version=0, route_graph_id=self.graph.graph_id,
+                                     steps=[MissionStep(type=StepType.CHARGE_UNTIL_PCT, value=pct)])
+            self.runner = MissionRunner(program, "auto-charge")
+            self._clear_sticky()
+            self._event("mission", f"battery {v.battery_pct:.0f}% < {self.params.battery.auto_charge_below_pct:.0f}%:"
+                                   f" charging at the nearest free charger up to {pct:.0f}% (automatic)")
+            self._set_state(AgvState.RUNNING_MISSION, "auto-charge")
 
     def mission_progress(self) -> MissionProgress:
         return self.runner.progress() if self.runner is not None else MissionProgress()

@@ -1,5 +1,6 @@
 """The agent bridge over real Zenoh on loopback, driven like the PC backend drives an AGV."""
 
+import itertools
 import threading
 import time
 from collections.abc import Iterator
@@ -37,19 +38,20 @@ from agv_agent.core import AgentCore
 from agv_agent.robot import HOMED, FakeRobot, RobotView
 
 PORT = 17_461
+_ports = itertools.count(PORT)  # a fresh port per test: a closed Zenoh session may linger briefly
 
 
 class Agent:
     """Core + bridge + a loop thread, like node.py without ROS."""
 
-    def __init__(self, tmp: Path) -> None:
+    def __init__(self, tmp: Path, port: int = PORT) -> None:
         view = RobotView(base_age_s=0.05, base_link_ready=True, homing_state=(HOMED, HOMED), scan_age_s=0.1,
                          odom_age_s=0.02, imu_age_s=0.02, nav_ready=True, pose_ok=True, battery_pct=70.0,
                          camera_ok={"front": True, "rear": True}, vision_age_s=0.5)
         self.robot = FakeRobot(view=view)
         self.lock = threading.RLock()
         self.core = AgentCore(3, self.robot, ConfigStore(tmp / "cfg"), time.time())
-        self.bridge = FleetBridge(self.core, ZenohSettings(listen=[f"tcp/127.0.0.1:{PORT}"], multicast_scouting=False),
+        self.bridge = FleetBridge(self.core, ZenohSettings(listen=[f"tcp/127.0.0.1:{port}"], multicast_scouting=False),
                                   self.lock, BridgeRates(loop_hz=20.0))
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
@@ -73,9 +75,10 @@ class Agent:
 
 @pytest.fixture
 def agent_and_pc(tmp_path: Path) -> Iterator[tuple[Agent, Any]]:
-    agent = Agent(tmp_path)
+    port = next(_ports)
+    agent = Agent(tmp_path, port)
     agent.start()
-    pc = open_session(ZenohSettings(connect=[f"tcp/127.0.0.1:{PORT}"], multicast_scouting=False))
+    pc = open_session(ZenohSettings(connect=[f"tcp/127.0.0.1:{port}"], multicast_scouting=False))
     time.sleep(0.5)
     yield agent, pc
     pc.close()
@@ -159,12 +162,13 @@ def test_video_and_detections_over_zenoh(agent_and_pc: tuple[Agent, Any]) -> Non
                                 lambda s: got.append(decode(s.payload.to_bytes(), DetectionsMsg)))
     det = DetectionsMsg(agv_id=3, camera="front", image_width=1280, image_height=720,
                         detections=[Detection(class_name="person", score=0.9, x=10, y=20, w=30, h=60)])
-    with agent.lock:
-        for _ in range(8):
-            agent.bridge.publish(None, None, None, {"front": det})
-    deadline = time.monotonic() + 3.0  # Zenoh delivery time varies (slow in the container)
+    # The new subscription takes a moment to reach the agent's session: publish until it arrives (<= 5 Hz).
+    deadline = time.monotonic() + 5.0
     while not got and time.monotonic() < deadline:
-        time.sleep(0.05)
+        with agent.lock:
+            for _ in range(4):
+                agent.bridge.publish(None, None, None, {"front": det})
+        time.sleep(0.1)
     assert got and got[0].detections[0].class_name == "person"
     reply = _query(pc, Topic.VIDEO, VideoRequest(camera="front", action=VideoAction.START), VideoReply)[0]
     assert reply.ok and reply.whep_url.endswith("/agv_07_front/whep")

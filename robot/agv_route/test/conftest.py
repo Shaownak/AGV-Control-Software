@@ -30,6 +30,28 @@ class SimRobot:
     fail_next: bool = False
     battery_pct: float = 80.0
     charging: bool = False
+    dock_status: NavStatus = NavStatus.NONE
+    dock_message: str = ""
+    dock_target: tuple[float, float, float] | None = None
+    dock_fail: bool = False
+    docks: list[tuple[float, float, float]] = field(default_factory=list)
+    undocks: int = 0
+
+    def dock(self, x: float, y: float, yaw: float) -> tuple[bool, str]:
+        self.docks.append((x, y, yaw))
+        self.dock_target, self.dock_status = (x, y, yaw), NavStatus.ACTIVE
+        return True, "docking"
+
+    def undock(self) -> tuple[bool, str]:
+        self.undocks += 1
+        x, y, th = self.pose
+        self.dock_target = (x - 0.7 * math.cos(th), y - 0.7 * math.sin(th), th)  # back out to the staging pose
+        self.dock_status = NavStatus.ACTIVE
+        return True, "undocking"
+
+    def cancel_docking(self) -> None:
+        if self.dock_status is NavStatus.ACTIVE:
+            self.dock_status = NavStatus.CANCELLED
 
     def follow_path(self, poses: list[PathPose], heading: bool = True) -> tuple[bool, str]:
         self.headings.append(heading)
@@ -49,6 +71,12 @@ class SimRobot:
         self.speeds.append(speed_m_s)
 
     def step(self, dt: float) -> None:
+        if self.dock_status is NavStatus.ACTIVE and self.dock_target is not None:
+            if self.dock_fail:
+                self.dock_status, self.dock_message = NavStatus.FAILED, "dock marker not detected"
+            else:
+                self.pose, self.dock_status = self.dock_target, NavStatus.SUCCEEDED
+            return
         if self.nav is not NavStatus.ACTIVE or not self.path:
             return
         if self.fail_next:
@@ -123,7 +151,7 @@ class World:
     def sync(self) -> None:
         r = self.robot
         self.ctx.state = RobotSnapshot(pose=r.pose, battery_pct=r.battery_pct, charging=r.charging, nav=r.nav,
-                                       nav_message=r.nav_message)
+                                       nav_message=r.nav_message, dock=r.dock_status, dock_message=r.dock_message)
 
 
 def make_world(g: RouteGraph, pose: tuple[float, float, float], traffic: TrafficPort | None = None,
@@ -135,6 +163,7 @@ def make_world(g: RouteGraph, pose: tuple[float, float, float], traffic: Traffic
     ctx = Context(now=1000.0, robot=robot, state=RobotSnapshot(pose=pose), traffic=traffic or SoloTraffic(),
                   planner=RoutePlanner(g, p), params=p, board=Board(), max_speed_m_s=0.5, emit=events.append,
                   set_loaded=loaded.append)
+    ctx.set_docked = lambda node: setattr(ctx, "docked", node)
     w = World(robot, ctx, events, loaded)
     w.sync()
     return w

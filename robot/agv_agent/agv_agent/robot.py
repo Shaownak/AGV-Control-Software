@@ -55,6 +55,8 @@ class RobotView:
     velocity: tuple[float, float, float] = (0.0, 0.0, 0.0)  # base_link frame
     steering_rad: tuple[float, float] = (0.0, 0.0)
     path: list[tuple[float, float, float]] = field(default_factory=list)  # current plan, map frame
+    dock_result: NavResult = NavResult.NONE  # docking / undocking action (Nav2 docking server)
+    dock_message: str = ""
     # power
     battery_pct: float = 0.0
     battery_v: float = 0.0
@@ -86,6 +88,9 @@ class RobotPort(Protocol):
     def follow_path(self, poses: list[tuple[float, float, float]], heading: bool = True) -> tuple[bool, str]: ...
     # ^ route lanes (agv_route); heading=False: position-only goal check
     def cancel_navigation(self) -> None: ...
+    def dock(self, x: float, y: float, yaw: float) -> tuple[bool, str]: ...  # final docking from staging (map)
+    def undock(self) -> tuple[bool, str]: ...
+    def cancel_docking(self) -> None: ...
     def set_speed_limit(self, speed_m_s: float) -> None: ...
     def start_mapping(self) -> tuple[bool, str]: ...
     def stop_mapping(self, map_id: str, name: str, version: int) -> tuple[MapDoc | None, str]: ...
@@ -149,6 +154,21 @@ class FakeRobot:
         self.paths.append(poses)
         self.view.nav_result = NavResult.ACTIVE
         return True, "path sent"
+
+    def dock(self, x: float, y: float, yaw: float) -> tuple[bool, str]:
+        self._call("dock", x, y, yaw)
+        self.view.dock_result = NavResult.ACTIVE
+        return True, "docking"
+
+    def undock(self) -> tuple[bool, str]:
+        self._call("undock")
+        self.view.dock_result = NavResult.ACTIVE
+        return True, "undocking"
+
+    def cancel_docking(self) -> None:
+        self._call("cancel_docking")
+        if self.view.dock_result is NavResult.ACTIVE:
+            self.view.dock_result = NavResult.CANCELLED
 
     def cancel_navigation(self) -> None:
         self._call("cancel_navigation")

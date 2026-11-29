@@ -32,8 +32,8 @@ rules:
 | `go_to` | `target` node id; optional `loaded_after` | plan over the route graph and drive (acquiring zone locks); `loaded_after` sets the payload flag once arrived |
 | `wait_s` | `value` seconds (0–86 400) | wait in place |
 | `wait_for_signal` | `target` signal name; optional `timeout_s` (default 0 = forever) | wait until the signal is set (button on the UI, PLC/IO input later, or fleet API `signal` command); timeout ⇒ alarm `MISSION-SIGNAL-TIMEOUT` and keep waiting |
-| `dock` | `target` dock node id | drive to the dock pre-pose, align on the marker, dock |
-| `charge_until_pct` | `value` percent (1–100) | stay docked until battery ≥ value |
+| `dock` | `target` charger / dock node id | reserve it (lock `dock:<id>` among the AGVs; wait while another AGV has it), drive the lanes to the staging pose 0.7 m before the dock node, dock on the marker (Nav2 docking server); a charger node: stand on it. The next motion undocks first and frees the reservation |
+| `charge_until_pct` | `value` percent (1–100) | stay docked until battery ≥ value; when not at a charger, reserve the nearest free one and go there first. No charging current after 30 s ⇒ alarm `CHARGE-FAILED` (keeps waiting) |
 | `loop` | `value` count (0 = forever) | jump back to step 0; must be the last step |
 
 ## 3. Rules
@@ -41,6 +41,13 @@ rules:
 | `type` | Fields | Behaviour |
 |---|---|---|
 | `charge_below_pct` | `value` %, `target` charger/dock node (empty = nearest), `resume_above_pct` (default 80) | checked at each step boundary; when battery < value, finish the current step, go dock and charge to `resume_above_pct`, then continue with the next step |
+
+A failed docking raises `DOCK-FAILED` and ends the run.
+
+Without a mission, the AGV's battery policy (agent parameters `auto_charge`, `auto_charge_below_pct` = 25,
+`auto_charge_resume_pct` = 80, `auto_charge_quiet_s` = 60, `min_start_pct` = 10) sends an idle AGV below 25 % to
+the nearest free charger. It only does so with motion enabled and after 60 s without a state change or operator
+command. Below 10 % new missions are refused (goals at a charger stay allowed).
 
 ## 4. Validation
 

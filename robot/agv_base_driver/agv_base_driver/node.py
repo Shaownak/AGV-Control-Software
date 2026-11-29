@@ -20,7 +20,7 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import BatteryState, Imu, JointState, Range
-from std_msgs.msg import Float64
+from std_msgs.msg import Bool, Float64
 from std_srvs.srv import SetBool, Trigger
 
 from agv_interfaces.msg import AgvStatus, BaseStatus, SonarArray, SteeringState
@@ -34,6 +34,7 @@ from .gazebo_hw import GazeboHubMotorBus, GazeboMega
 from .hub_motor_bus import BusParams, HubMotorBus, M0601Bus, MockHubMotorBus
 from .mock_arduino import MockArduino
 from .protocol import SONAR_NO_ECHO
+from .sim_battery import SimBattery
 from .swerve import SwerveGeometry
 
 G_M_S2 = 9.80665
@@ -110,6 +111,12 @@ class BaseDriverNode(Node):
         if p["hardware"] == "mock":
             self.get_logger().warn("hardware=mock: simulated Mega and hub motors, nothing moves")
             self._mock_mega = MockArduino(clock=clock)
+            self._mock_mega.battery = SimBattery(
+                soc_pct=p["sim_battery_start_pct"], empty_mv=round(p["battery_empty_v"] * 1000),
+                full_mv=round(p["battery_full_v"] * 1000), charge_pct_min=p["sim_battery_charge_pct_min"],
+                drive_drain_pct_min=p["sim_battery_drive_drain_pct_min"])
+            # Dock contacts of the simulated world (sim_scan): closed contacts charge the simulated battery.
+            self.create_subscription(Bool, "sim/dock_contact", self._on_dock_contact, 10)
             transport, bus = self._mock_mega, MockHubMotorBus(bus_params, clock=clock)
         elif p["hardware"] == "gazebo":
             self.get_logger().info("hardware=gazebo: simulated Mega safety chain, steering and wheels in Gazebo")
@@ -172,6 +179,9 @@ class BaseDriverNode(Node):
             "motor_invert": [False, True],  # TODO(hardware)
             "odom_frame": "odom",
             "base_frame": "base_link",
+            "sim_battery_start_pct": 80.0,  # hardware:=mock: simulated battery
+            "sim_battery_charge_pct_min": 30.0,  # fast so simulated charging takes minutes, not hours
+            "sim_battery_drive_drain_pct_min": 0.5,
             "battery_empty_v": 13.2,
             "battery_full_v": 16.8,
             "sonar_fov_rad": 0.26,
@@ -202,6 +212,10 @@ class BaseDriverNode(Node):
     # ---- callbacks -------------------------------------------------------------------------------
     def _on_cmd(self, msg: Twist, manual: bool) -> None:
         self.driver.command(msg.linear.x, msg.linear.y, msg.angular.z, manual, self._now())
+
+    def _on_dock_contact(self, msg: Bool) -> None:
+        if self._mock_mega is not None and self._mock_mega.battery is not None:
+            self._mock_mega.battery.charging = bool(msg.data)
 
     def _on_status(self, msg: AgvStatus) -> None:
         self.driver.agv_state = int(msg.state.value)
@@ -236,6 +250,8 @@ class BaseDriverNode(Node):
         snap = self.driver.step(now)
         if self._gz is not None:
             self._gz.after_step()
+        if self._mock_mega is not None:
+            self._mock_mega.speed_m_s = math.hypot(snap.odom.vx_m_s, snap.odom.vy_m_s)
         if self._mock_mega is not None:  # simulated gyro = odometry yaw rate (keeps the EKF consistent in sim)
             self._mock_mega.gyro_z_cdeg_s = max(-32768, min(32767, round(snap.odom.wz_rad_s / CDEG_TO_RAD)))
         stamp = self.get_clock().now().to_msg()

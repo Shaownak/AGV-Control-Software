@@ -134,3 +134,42 @@ def test_mission_must_fit_the_graph_and_graph_swap_waits(tmp_path: Path) -> None
     assert r.core.graph is not None and r.core.graph.version == 1  # not swapped under the running mission
     r.drive(1.0)
     assert r.core.state is AgvState.IDLE and r.core.graph.version == 2
+
+
+def test_auto_charge_when_idle_quiet_and_low(tmp_path: Path) -> None:
+    r = make(tmp_path, traffic_mode="solo")
+    r.robot.view.battery_pct = 20.0
+    assert r.cmd(CommandName.ENABLE_MOTION).ok and r.robot.view.contactor_closed
+    r.drive(30.0)
+    assert r.core.state is AgvState.IDLE  # waits for a quiet minute (someone may be at the AGV)
+    r.drive(31.0)
+    assert r.core.status().mission.mission_id == "auto-charge"
+    assert r.core.docked == "Q" and r.robot.view.pose[:2] == pytest.approx((0.0, 4.0))  # charger node Q
+    assert r.core.state is AgvState.CHARGING
+    r.robot.view.charging, r.robot.view.battery_pct = True, 81.0
+    r.drive(0.5)
+    assert r.core.state is AgvState.IDLE and r.core.docked == "Q"  # charged; stays at the charger
+    r.drive(70.0)
+    assert r.core.state is AgvState.IDLE  # docked: no new charging run
+    assert r.cmd(CommandName.GOTO_POSE, x=1.0, y=1.0).ok is False  # docked: leave with a goto_node
+    assert r.cmd(CommandName.GOTO_NODE, role=Role.OPERATOR, node_id="C").ok
+    r.drive(2.0)
+    assert r.core.docked == "" and r.robot.view.pose[:2] == pytest.approx((8.0, 0.0))
+
+
+def test_no_auto_charge_right_after_estop_and_low_battery_refusals(tmp_path: Path) -> None:
+    r = make(tmp_path, traffic_mode="solo")
+    r.robot.view.battery_pct = 20.0
+    assert r.cmd(CommandName.ENABLE_MOTION).ok
+    r.drive(50.0)
+    assert r.cmd(CommandName.SOFT_ESTOP, role=Role.OPERATOR).ok
+    assert r.cmd(CommandName.RELEASE_ESTOP).ok
+    assert r.cmd(CommandName.ENABLE_MOTION).ok
+    r.drive(30.0)
+    assert r.core.state is AgvState.IDLE and r.core.runner is None  # the quiet time restarted
+    r.robot.view.battery_pct = 8.0
+    r.put(ConfigKind.MISSION, loop_program())
+    reply = r.cmd(CommandName.START_MISSION, role=Role.OPERATOR, mission_id="shuttle")
+    assert not reply.ok and "charge first" in reply.message
+    assert not r.cmd(CommandName.GOTO_NODE, role=Role.OPERATOR, node_id="C").ok
+    assert r.cmd(CommandName.GOTO_NODE, role=Role.OPERATOR, node_id="Q").ok  # to a charger: allowed

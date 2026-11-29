@@ -2,7 +2,8 @@
 
 Control nodes: `Sequence` (with memory), `Fallback`. Route nodes (MASTER_PROMPT P3.2): `FollowRoute`,
 `GoToStation`, `Dock`, `ChargeUntil`, `AcquireZone`, `ReleaseZone`, `FollowPeer`, `Overtake`, `Reroute`, plus
-`PlanRoute`, `WaitSeconds`, `WaitForSignal`, `SetLoaded`. Nodes are ticked at the agent rate (20 Hz) and never
+`PlanRoute`, `WaitSeconds`, `WaitForSignal`, `SetLoaded`, and for chargers (P3.4) `ClaimCharger`, `DriveToClaim`,
+`DockRobot`, `Undock`, `ChargeAt`. Nodes are ticked at the agent rate (20 Hz) and never
 block. `halt` stops whatever a node started (navigation goal), `reset` makes it start over on its next tick.
 """
 
@@ -127,6 +128,8 @@ def zone_clear(ctx: Context, zone: str) -> bool:
 def release_clear_zones(ctx: Context, keep: frozenset[str]) -> None:
     """Release every held zone the AGV has left and no longer needs (also used when no route is active)."""
     for zone in sorted(ctx.traffic.held() - keep):
+        if ":" in zone:
+            continue  # reservations (dock:<node>, pass:<lane>) are not areas: their owners release them
         if zone_clear(ctx, zone):
             ReleaseZone(zone).tick(ctx)
 
@@ -228,8 +231,9 @@ class FollowRoute(Node):
 
     name = "FollowRoute"
 
-    def __init__(self, final_speed_m_s: float | None = None) -> None:
+    def __init__(self, final_speed_m_s: float | None = None, end_cut_m: float = 0.0) -> None:
         self.final_speed_m_s = final_speed_m_s
+        self.end_cut_m = end_cut_m  # stop this far before the goal node (dock staging pose)
         self.follow = FollowPeer()
         self.overtake = Overtake()
         self.reset()
@@ -327,7 +331,9 @@ class FollowRoute(Node):
 
         end, cut, waiting = self._horizon(ctx, legs)
         b.route_zones = frozenset(z for lg in legs[self.leg:] if (z := lg.lock_zone_id) and z in ctx.traffic.held())
-        full = end == len(legs) - 1 and cut == 0.0
+        full = end == len(legs) - 1  # no zone left to wait for: drive to the goal (or its staging pose)
+        if full:
+            cut = max(cut, self.end_cut_m)
 
         # Blocked behind a stopped leader in a lane without passing -> reroute.
         if leg.lane_id and ctx.traffic.leader_stopped_s(leg.lane_id, ctx.now) >= p.queue_reroute_s and not b.offsets:
@@ -382,7 +388,9 @@ class FollowRoute(Node):
         if not self.goal_active:
             if full:
                 last = legs[-1]
-                if math.hypot(last.x1 - x, last.y1 - y) <= p.arrive_tolerance_m:
+                k = min(1.0, cut / last.length_m) if last.length_m > 1e-9 else 0.0
+                gx, gy = last.x1 + (last.x0 - last.x1) * k, last.y1 + (last.y0 - last.y1) * k
+                if math.hypot(gx - x, gy - y) <= p.arrive_tolerance_m:
                     b.path = []
                     return Status.SUCCESS
                 self.sent_key = None  # controller stopped short: send the rest again
@@ -464,34 +472,228 @@ class SetLoaded(Node):
 
 class GoToStation(Sequence):
     """Plan over the route graph and drive there (zone locks, following, passing, reroute); optionally set the
-    payload flag on arrival."""
+    payload flag on arrival. Standing docked, the AGV first undocks (and gives the charger free)."""
 
     name = "GoToStation"
 
-    def __init__(self, target: str, loaded_after: bool | None = None, final_speed_m_s: float | None = None) -> None:
+    def __init__(self, target: str, loaded_after: bool | None = None, final_speed_m_s: float | None = None,
+                 end_cut_m: float = 0.0) -> None:
         self.target = target
-        children: list[Node] = [Reroute(Sequence([PlanRoute(target), FollowRoute(final_speed_m_s)]))]
+        children: list[Node] = [Undock(), Reroute(Sequence([PlanRoute(target),
+                                                            FollowRoute(final_speed_m_s, end_cut_m)]))]
         if loaded_after is not None:
             children.append(SetLoaded(loaded_after))
         super().__init__(children)
 
 
-class AlignOnMarker(Node):
-    """Final dock alignment on the dock marker. TODO(hardware): marker detection and fine alignment are P3.4
-    (dock marker type and camera mounting unknown); until then the route's dock heading is the end pose."""
+# ---------------------------------------------------------------- chargers and docks (P3.4)
 
-    name = "AlignOnMarker"
+
+def dock_claim(node_id: str) -> str:
+    """Lock name that reserves a charger / dock among the AGVs (agv_traffic zone-lock protocol)."""
+    return f"dock:{node_id}"
+
+
+class ClaimCharger(Node):
+    """Reserve a charger or dock before driving there, so two AGVs never head for the same one. `target` = a node,
+    or "" for the nearest free charger / dock (tries the next one when a claim is not granted within
+    `charger_claim_timeout_s`)."""
+
+    name = "ClaimCharger"
+
+    def __init__(self, target: str = "") -> None:
+        self.target = target
+        self.reset()
+
+    def reset(self) -> None:
+        self.index = 0
+        self.since = -1.0
+
+    def _candidates(self, ctx: Context) -> list[str]:
+        if self.target:
+            return [self.target]
+        x, y, _ = ctx.state.pose
+        chargers = [n for n in ctx.planner.graph.nodes if n.type in (NodeType.CHARGER, NodeType.DOCK)]
+        return [n.id for n in sorted(chargers, key=lambda n: math.hypot(n.x - x, n.y - y))]
 
     def tick(self, ctx: Context) -> Status:
+        b = ctx.board
+        cands = self._candidates(ctx)
+        if not cands:
+            b.failure = "the route graph has no charger or dock"
+            return Status.FAILURE
+        if ctx.docked and ctx.docked in cands:  # already at one: keep it (its claim is still held)
+            b.claim = ctx.docked
+            ctx.traffic.request((dock_claim(ctx.docked),), ctx.now)
+            return Status.SUCCESS
+        if self.since < 0:
+            self.since = ctx.now
+        cand = cands[self.index % len(cands)]
+        if ctx.traffic.request((dock_claim(cand),), ctx.now):
+            b.claim = cand
+            ctx.emit(f"charger {cand} reserved")
+            return Status.SUCCESS
+        b.waiting = f"charger {cand} ({ctx.traffic.wait_reason((dock_claim(cand),)) or 'in use'})"
+        if len(cands) > 1 and ctx.now - self.since >= ctx.params.charger_claim_timeout_s:
+            self.index, self.since = self.index + 1, ctx.now  # try the next one (the request is withdrawn)
+        return Status.RUNNING
+
+
+class DockRobot(Node):
+    """Final docking from the staging pose on the dock marker (docking server), then the AGV counts as docked."""
+
+    name = "DockRobot"
+
+    def __init__(self, target: str) -> None:
+        self.target = target
+        self.reset()
+
+    def reset(self) -> None:
+        self.started = False
+
+    def tick(self, ctx: Context) -> Status:
+        b = ctx.board
+        node = ctx.planner.nodes.get(self.target)
+        if node is None or node.heading is None:
+            b.failure = f"dock {self.target} unknown or without heading"
+            return Status.FAILURE
+        if not self.started:
+            ok, msg = ctx.robot.dock(node.x, node.y, node.heading)
+            if not ok:
+                b.failure, b.failure_alarm = f"docking at {self.target} refused: {msg}", "DOCK-FAILED"
+                return Status.FAILURE
+            self.started = True
+            ctx.emit(f"docking at {self.target}")
+            return Status.RUNNING  # the snapshot still shows the previous action until the next tick
+        st = ctx.state.dock
+        if st is NavStatus.SUCCEEDED:
+            ctx.set_docked(self.target)
+            ctx.emit(f"docked at {self.target}")
+            return Status.SUCCESS
+        if st in (NavStatus.FAILED, NavStatus.CANCELLED):
+            b.failure = f"docking at {self.target} {st.value}" + (
+                f": {ctx.state.dock_message}" if ctx.state.dock_message else "")
+            b.failure_alarm = "DOCK-FAILED"
+            return Status.FAILURE
+        b.waiting = ""
+        return Status.RUNNING
+
+    def halt(self, ctx: Context) -> None:
+        if self.started:
+            ctx.robot.cancel_docking()
+        self.started = False
+
+
+class Undock(Node):
+    """Leave the charger the AGV stands at (docking server undock for docks; chargers need no manoeuvre) and give
+    its claim free. Nothing to do when not docked."""
+
+    name = "Undock"
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self.started = False
+
+    def tick(self, ctx: Context) -> Status:
+        here = ctx.docked
+        if not here:
+            return Status.SUCCESS
+        node = ctx.planner.nodes.get(here)
+        if node is not None and node.type is NodeType.DOCK:
+            if not self.started:
+                ok, msg = ctx.robot.undock()
+                if not ok:
+                    ctx.board.failure, ctx.board.failure_alarm = f"undocking refused: {msg}", "DOCK-FAILED"
+                    return Status.FAILURE
+                self.started = True
+                ctx.emit(f"undocking from {here}")
+                return Status.RUNNING
+            st = ctx.state.dock
+            if st in (NavStatus.FAILED, NavStatus.CANCELLED):
+                ctx.board.failure = f"undocking {st.value}: {ctx.state.dock_message}"
+                ctx.board.failure_alarm = "DOCK-FAILED"
+                return Status.FAILURE
+            if st is not NavStatus.SUCCEEDED:
+                return Status.RUNNING
+        ctx.set_docked("")
+        ctx.traffic.release(dock_claim(here), ctx.now)
+        if ctx.board.claim == here:
+            ctx.board.claim = ""
+        ctx.emit(f"left {here}")
+        self.started = False
+        return Status.SUCCESS
+
+    def halt(self, ctx: Context) -> None:
+        if self.started:
+            ctx.robot.cancel_docking()
+        self.started = False
+
+
+class DriveToClaim(Node):
+    """Drive to the reserved charger: a dock = route to its staging pose + docking; a charger = route to the node.
+    Nothing to do when already docked there."""
+
+    name = "DriveToClaim"
+
+    def __init__(self) -> None:
+        self.child: Node | None = None
+        self.for_claim = ""
+
+    def reset(self) -> None:
+        self.child, self.for_claim = None, ""
+
+    def tick(self, ctx: Context) -> Status:
+        claim = ctx.board.claim
+        if not claim:
+            ctx.board.failure = "no charger reserved"
+            return Status.FAILURE
+        if ctx.docked == claim:
+            return Status.SUCCESS
+        if self.child is None or self.for_claim != claim:
+            node = ctx.planner.nodes.get(claim)
+            self.child = (Dock(claim, ctx.params.dock_speed_m_s, ctx.params.dock_staging_m)
+                          if node is not None and node.type is NodeType.DOCK else Sequence([GoToStation(claim),
+                                                                                            _MarkDocked(claim)]))
+            self.for_claim = claim
+        return self.child.tick(ctx)
+
+    def halt(self, ctx: Context) -> None:
+        if self.child is not None:
+            self.child.halt(ctx)
+
+
+class _MarkDocked(Node):
+    """A charger without docking manoeuvre: standing on its node counts as docked (contacts / plug)."""
+
+    def __init__(self, node_id: str) -> None:
+        self.node_id = node_id
+
+    def tick(self, ctx: Context) -> Status:
+        ctx.set_docked(self.node_id)
         return Status.SUCCESS
 
 
 class Dock(Sequence):
+    """Route to the dock's staging pose (`dock_staging_m` before the dock node on its single incoming lane, at the
+    dock speed), then the final docking on the marker."""
+
     name = "Dock"
 
-    def __init__(self, target: str, dock_speed_m_s: float) -> None:
+    def __init__(self, target: str, dock_speed_m_s: float, staging_m: float = 0.0) -> None:
         self.target = target
-        super().__init__([GoToStation(target, final_speed_m_s=dock_speed_m_s), AlignOnMarker()])
+        super().__init__([GoToStation(target, final_speed_m_s=dock_speed_m_s, end_cut_m=staging_m),
+                          DockRobot(target)])
+
+
+class ChargeAt(Sequence):
+    """Reserve a charger (or the given one), drive and dock there, charge up to `pct`."""
+
+    name = "ChargeAt"
+
+    def __init__(self, target: str, pct: float) -> None:
+        super().__init__([ClaimCharger(target), DriveToClaim(), ChargeUntil(pct)])
 
 
 class ChargeUntil(Node):
@@ -510,8 +712,9 @@ class ChargeUntil(Node):
 
     def tick(self, ctx: Context) -> Status:
         b = ctx.board
-        here = next((n for n in ctx.planner.graph.nodes
-                     if n.type in (NodeType.CHARGER, NodeType.DOCK) and ctx.node_at(n.id)), None)
+        here = ctx.planner.nodes.get(ctx.docked) if ctx.docked else next(
+            (n for n in ctx.planner.graph.nodes if n.type in (NodeType.CHARGER, NodeType.DOCK) and ctx.node_at(n.id)),
+            None)
         if here is None:
             ctx.emit(f"charge_until_pct {self.pct:.0f}% skipped: not at a charger or dock")
             return Status.SUCCESS
@@ -525,9 +728,11 @@ class ChargeUntil(Node):
             ctx.emit(f"charging at {here.id} until {self.pct:.0f}% (now {ctx.state.battery_pct:.0f}%)")
         b.charging = True
         b.waiting = f"battery {self.pct:.0f}%"
-        if not ctx.state.charging and not self.warned and ctx.now - self.started >= ctx.params.charge_start_timeout_s:
-            self.warned = True
-            ctx.emit(f"at {here.id} but the battery is not charging (check the charger contacts)")
+        if not ctx.state.charging and ctx.now - self.started >= ctx.params.charge_start_timeout_s:
+            ctx.alarms.add("CHARGE-FAILED")  # raised while it lasts; the AGV keeps waiting at the charger
+            if not self.warned:
+                self.warned = True
+                ctx.emit(f"at {here.id} but the battery is not charging (check the charger contacts)")
         return Status.RUNNING
 
     def halt(self, ctx: Context) -> None:
