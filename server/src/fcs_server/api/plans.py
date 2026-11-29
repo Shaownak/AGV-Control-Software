@@ -1,4 +1,5 @@
-"""Map Studio v1 backend: maps, SLAM start/stop, route graphs, missions, publishing, navigation goals.
+"""Map Studio v1 backend: maps, SLAM start/stop, route graphs, missions, publishing, navigation goals, and the
+site roster (the AGVs' zone-lock quorum base, docs/traffic_protocol.md section 1).
 
 Viewing needs any role; editing, mapping and publishing need engineer (docs/backend_api.md §1).
 """
@@ -7,11 +8,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import math
+import time
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
-from fleet_api.formats import Identifier, MissionProgram, RouteGraph
+from fleet_api.formats import ROSTER_DOC_ID, Identifier, MissionProgram, Roster, RouteGraph
 from fleet_api.maps import DEFAULT_FREE_THRESH, DEFAULT_OCCUPIED_THRESH, MapDoc
 from fleet_api.models import (
     CommandName,
@@ -408,3 +411,59 @@ def send_goal(
             )
     reply = run_command(st, p, agv_id, CommandName.GOTO_POSE, {"x": body.x, "y": body.y, "theta": body.theta})
     return GoalOut(reply=reply, warnings=warnings)
+
+
+# ------------------------------------------------------------------ site roster
+
+
+ROSTER_FILE = "roster.json"
+
+
+class RosterBody(BaseModel):
+    agv_ids: list[int] = Field(min_length=1)
+    out_of_service: list[int] = Field(default_factory=list)
+
+
+class RosterOut(BaseModel):
+    roster: dict[str, Any] | None
+    results: dict[int, PublishResult] = Field(default_factory=dict)
+
+
+def _load_roster(st: AppState) -> Roster | None:
+    path = st.settings.data_dir / ROSTER_FILE
+    if not path.exists():
+        return None
+    return Roster.model_validate(json.loads(path.read_text(encoding="utf-8")))
+
+
+@router.get("/fleet/roster", response_model=RosterOut)
+def get_roster(_: UserDep, st: StateDep) -> RosterOut:
+    r = _load_roster(st)
+    return RosterOut(roster=r.to_doc() if r else None)
+
+
+@router.put("/fleet/roster", response_model=RosterOut)
+def put_roster(body: RosterBody, p: EngineerDep, st: StateDep) -> RosterOut:
+    """Store the site roster on the PC and publish it to every listed AGV (their zone-lock quorum base)."""
+    prev = _load_roster(st)
+    version = max(int(time.time()), (prev.roster_version + 1) if prev else 1)
+    try:
+        roster = Roster(roster_version=version, agv_ids=body.agv_ids, out_of_service=body.out_of_service)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    if not set(roster.out_of_service) <= set(roster.agv_ids):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "out_of_service must be a subset of agv_ids")
+    path = st.settings.data_dir / ROSTER_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(roster.to_doc()), encoding="utf-8")
+    targets = [i for i in roster.agv_ids if st.registry.exists(i)]
+    results = publish(st.fleet, st.db, p, ConfigKind.ROSTER, ROSTER_DOC_ID, version, roster.to_doc(), targets)
+    st.store.audit(
+        p.username,
+        p.role.value,
+        "set_roster",
+        None,
+        {"version": version, "agv_ids": roster.agv_ids, "out_of_service": roster.out_of_service},
+    )
+    _audit_publish(st, p, "roster", ROSTER_DOC_ID, version, results)
+    return RosterOut(roster=roster.to_doc(), results=results)

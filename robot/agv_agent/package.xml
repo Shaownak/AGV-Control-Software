@@ -19,6 +19,7 @@
   <exec_depend>lifecycle_msgs</exec_depend>
   <exec_depend>agv_navigation</exec_depend>
   <exec_depend>agv_route</exec_depend>
+  <exec_depend>agv_traffic</exec_depend>
   <exec_depend>python3-msgpack</exec_depend>
   <!-- fleet_api[zenoh] (pydantic, msgpack, zenoh) is pip-installed in the image (not a rosdep key). -->
 

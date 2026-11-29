@@ -1,13 +1,14 @@
-"""P3.2 flow through the real PC backend against simulated AGVs running the full ROS stack + agv_agent + agv_route.
+"""P3.2/P3.3 flow through the real PC backend against simulated AGVs (full ROS stack + agv_agent, agv_route,
+agv_traffic).
 
   .\\scripts\\robot.ps1 sim-serve -Count 2                                         # terminal 1 (traffic_mode peer)
   $env:FCS_ZENOH_CONNECT = "tcp/127.0.0.1:7448,tcp/127.0.0.1:7449"; .\\scripts\\backend.ps1   # terminal 2
   .\\.venv\\Scripts\\python.exe scripts\\mission_backend_e2e.py --data server\\data          # terminal 3
 
-REST only (what the UI uses): import the AGVs' hall map on the PC, save + publish a route graph and a mission
-program, then on AGV-01 run the mission loop along the lanes (progress, loaded flag), pause / explicit resume of a
-goto_node, and on AGV-02 a goto_node through a lock zone, which must stop at the stop line because no traffic
-manager grants zones yet (safety rule 7). Stdlib + fleet_api. Exit code 0 = passed.
+REST only (what the UI uses): import the AGVs' hall map on the PC, save + publish a route graph, a mission program
+and the site roster; then both AGVs cross lock zone X at the same time (the AGVs coordinate it among themselves:
+never both inside, the second waits at its stop line - safety rule 7); then AGV-01 runs the mission loop along the
+lanes (progress, loaded flag) and a goto_node with pause / explicit resume. Stdlib + fleet_api. Exit 0 = passed.
 """
 
 from __future__ import annotations
@@ -29,8 +30,10 @@ NODES = [("A", 3.0, 3.0, "station"), ("P", 8.5, 3.0, "waypoint"), ("K", 12.5, 3.
          ("Q", 8.5, 7.0, "waypoint"), ("S", 8.5, 13.0, "station"), ("T", 13.0, 7.0, "station"),
          ("B", 3.0, 5.0, "waypoint"), ("W", 3.0, 7.0, "waypoint")]
 LANES = [("AP", "A", "P", None), ("PK", "P", "K", None), ("PQ", "P", "Q", "X"), ("QS", "Q", "S", None),
-         ("QT", "Q", "T", "X"), ("WQ", "W", "Q", "X"), ("BW", "B", "W", None)]
-STOP_LINE_M = 0.5  # agv_route RouteParams.lock_stop_distance_m
+         ("QT", "Q", "T", None), ("WQ", "W", "Q", "X"), ("BW", "B", "W", None)]
+ZONE_X = [((8.5, 3.0), (8.5, 7.0)), ((3.0, 7.0), (8.5, 7.0))]  # lanes PQ and WQ
+LANE_HALF_WIDTH_M = 0.6
+FOOTPRINT_RADIUS_M = 0.45  # agv_route / agv_traffic footprint_radius_m
 
 
 def graph_doc() -> dict[str, Any]:
@@ -54,6 +57,34 @@ def latest(api: Api, path: str) -> int | None:
     """Version the next save is based on (None for a new document), so the check can be run again."""
     doc = api.call("GET", "/" + path, ok=(200, 404))
     return int(doc["version"]) if doc and "version" in doc else None
+
+
+def in_zone_x(s: dict[str, Any]) -> bool:
+    """The AGV's footprint touches a lane corridor of zone X (an AGV at its stop line stays 0.5 m clear)."""
+    px, py = s["pose"]["x"], s["pose"]["y"]
+    for (x0, y0), (x1, y1) in ZONE_X:
+        dx, dy = x1 - x0, y1 - y0
+        t = max(0.0, min(1.0, ((px - x0) * dx + (py - y0) * dy) / (dx * dx + dy * dy)))
+        if math.hypot(px - (x0 + t * dx), py - (y0 + t * dy)) <= LANE_HALF_WIDTH_M + FOOTPRINT_RADIUS_M:
+            return True
+    return False
+
+
+def zone_intervals(api: Api, agv: int, since: float) -> list[tuple[float, float]]:
+    """(granted, released) times of zone X from the AGV's events."""
+    events = sorted((e for e in api.call("GET", f"/events?agv_id={agv}&limit=500") if e["ts"] >= since),
+                    key=lambda e: e["ts"])
+    out: list[tuple[float, float]] = []
+    start = None
+    for e in events:
+        if "zone X granted" in e["message"]:
+            start = e["ts"]
+        elif "released zone X" in e["message"] and start is not None:
+            out.append((start, e["ts"]))
+            start = None
+    if start is not None:
+        out.append((start, math.inf))
+    return out
 
 
 def dist(s: dict[str, Any], x: float, y: float) -> float:
@@ -99,20 +130,49 @@ def main() -> int:
         assert api.command(agv, "enable_motion")["ok"]
         api.wait(agv, "motion enabled", lambda s, _: s.get("motion_enabled"), 10)
 
-    step("AGV-02: goto_node T crosses lock zone X -> stops at the stop line (no traffic manager yet)")
-    assert api.command(2, "goto_node", node_id="T")["ok"]
-    stop = (3.0, 7.0 - STOP_LINE_M)
-    api.wait(2, "at the stop line", lambda s, _: (s.get("mission") or {}).get("state") == "waiting"
-             and dist(s, *stop) < 0.3 and abs(s["velocity"]["vx"]) + abs(s["velocity"]["vy"]) < 0.02, 120)
-    time.sleep(10)  # and it stays there: never enters a zone it cannot confirm is free
-    s = api.agv(2)["status"]
-    print(f"  AGV-02 {s['state']} mission={s['mission']} at ({s['pose']['x']:.2f}, {s['pose']['y']:.2f}),"
-          f" {dist(s, *stop):.2f} m from the stop line")
-    assert s["state"] == "RUNNING_MISSION" and dist(s, *stop) < 0.3 and s["pose"]["y"] < 7.0 - 0.2
+    step("site roster [1, 2] from the PC (stored on both AGVs: their zone-lock quorum base)")
+    r = api.call("PUT", "/fleet/roster", {"agv_ids": [1, 2]})
+    print(f"  roster v{r['roster']['roster_version']}: {[(i, x['ok']) for i, x in r['results'].items()]}")
+    assert all(x["ok"] for x in r["results"].values())
 
-    step("AGV-01: mission 'shuttle' (A -> K, wait, back to A, loop 2) from the AGV's storage")
+    step("AGV-01 -> S and AGV-02 -> T at the same time: both cross zone X, one at a time")
+    t_start = time.time()
+    assert api.command(1, "goto_node", node_id="S")["ok"]
+    assert api.command(2, "goto_node", node_id="T")["ok"]
+    time.sleep(1.5)
+    both_inside, waited, min_gap = 0, set(), math.inf
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 300:
+        s1, s2 = api.agv(1)["status"], api.agv(2)["status"]
+        if in_zone_x(s1) and in_zone_x(s2):
+            both_inside += 1
+            if both_inside <= 3:
+                print(f"  both inside at {time.time() - t_start:.1f} s: AGV-01 ({s1['pose']['x']:.2f}, "
+                      f"{s1['pose']['y']:.2f}) AGV-02 ({s2['pose']['x']:.2f}, {s2['pose']['y']:.2f})")
+        min_gap = min(min_gap, dist(s1, s2["pose"]["x"], s2["pose"]["y"]))
+        for agv, s in ((1, s1), (2, s2)):
+            if (s.get("mission") or {}).get("state") == "waiting":
+                waited.add(agv)
+        if s1["state"] == "IDLE" and s2["state"] == "IDLE":
+            break
+        time.sleep(0.3)
+    s1, s2 = api.agv(1)["status"], api.agv(2)["status"]
+    iv1, iv2 = zone_intervals(api, 1, t_start), zone_intervals(api, 2, t_start)
+    overlap = any(a0 < b1 and b0 < a1 for a0, a1 in iv1 for b0, b1 in iv2)
+    print(f"  after {time.monotonic() - t0:.0f} s: AGV-01 {dist(s1, 8.5, 13.0):.2f} m from S, AGV-02 "
+          f"{dist(s2, 13.0, 7.0):.2f} m from T; waited at a stop line: {sorted(waited)}; samples with both in "
+          f"zone X: {both_inside}; closest the AGVs came: {min_gap:.2f} m")
+    print(f"  zone X held: AGV-01 {[(round(a - t_start, 1), round(b - t_start, 1)) for a, b in iv1]}, "
+          f"AGV-02 {[(round(a - t_start, 1), round(b - t_start, 1)) for a, b in iv2]} s; overlap: {overlap}")
+    assert s1["state"] == "IDLE" and s2["state"] == "IDLE"
+    assert dist(s1, 8.5, 13.0) < 0.3 and dist(s2, 13.0, 7.0) < 0.3
+    assert iv1 and iv2 and not overlap and both_inside == 0 and waited
+    assert all(b < math.inf for _, b in iv1 + iv2)  # both released the zone after leaving it
+
+    step("AGV-01: mission 'shuttle' (from S to K through zone X, wait, A, loop 2) from the AGV's storage")
     t0 = time.monotonic()
     assert api.command(1, "start_mission", mission_id="shuttle")["ok"]
+    api.wait(1, "mission started", lambda s, _: (s.get("mission") or {}).get("mission_id") == "shuttle", 10)
     seen_steps, loaded_seen, near_k, path_seen = set(), False, math.inf, 0
     while time.monotonic() - t0 < 400:
         a = api.agv(1)
@@ -149,12 +209,6 @@ def main() -> int:
     a = api.wait(1, "arrived", lambda s, _: s.get("state") == "IDLE", 120)
     print(f"  {a['status']['state']} {dist(a['status'], 12.5, 3.0):.2f} m from K, mission={a['status']['mission']}")
     assert dist(a["status"], 12.5, 3.0) < 0.3 and a["status"]["mission"]["state"] == "done"
-
-    step("AGV-02 still holding before zone X; cancel -> IDLE")
-    s = api.agv(2)["status"]
-    assert s["state"] == "RUNNING_MISSION" and dist(s, *stop) < 0.3
-    assert api.command(2, "cancel_mission")["ok"]
-    api.wait(2, "IDLE", lambda s, _: s.get("state") == "IDLE", 10)
 
     audit = api.call("GET", "/audit")
     items = audit if isinstance(audit, list) else audit.get("items", [])

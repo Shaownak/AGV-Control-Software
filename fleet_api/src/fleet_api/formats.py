@@ -317,3 +317,36 @@ class MissionProgram(FleetModel):
                 if node is None or node.type not in (NodeType.CHARGER, NodeType.DOCK):
                     res.errors.append(f"rule {rule.type.value}: {rule.target} is not a charger or dock")
         return res
+
+
+# ---------------------------------------------------------------- site roster (traffic_protocol.md section 1)
+
+ROSTER_FORMAT: Literal["fcs.roster"] = "fcs.roster"
+ROSTER_DOC_ID = "site"
+MAX_AGV_ID = 65535  # PeerState.agv_id is uint16
+
+
+class Roster(FleetModel):
+    """Active AGVs of the site: the quorum base of the zone-lock protocol. Published by the PC, stored on
+    every AGV (config kind `roster`, doc id `site`). AGVs marked out of service are not active."""
+
+    format: Literal["fcs.roster"] = ROSTER_FORMAT
+    roster_version: int = Field(ge=1)
+    agv_ids: list[int] = Field(min_length=1)
+    out_of_service: list[int] = Field(default_factory=list)
+
+    @field_validator("agv_ids", "out_of_service")
+    @classmethod
+    def _ids(cls, v: list[int]) -> list[int]:
+        if any(not 1 <= i <= MAX_AGV_ID for i in v):
+            raise ValueError(f"AGV ids must be 1..{MAX_AGV_ID}")
+        if len(set(v)) != len(v):
+            raise ValueError("duplicate AGV ids")
+        return sorted(v)
+
+    @property
+    def active(self) -> frozenset[int]:
+        return frozenset(self.agv_ids) - frozenset(self.out_of_service)
+
+    def to_doc(self) -> dict[str, Any]:
+        return self.model_dump(mode="json")

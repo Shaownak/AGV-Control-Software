@@ -202,3 +202,23 @@ def test_7_publications_and_audit(env: dict[str, Any]) -> None:
         "start_mapping",
         "stop_mapping",
     } <= actions
+
+
+def test_8_site_roster_published_to_agvs(env: dict[str, Any]) -> None:
+    c, admin, eng, op = env["client"], env["admin"], env["eng"], env["op"]
+    assert c.get("/api/v1/fleet/roster", headers=op).json()["roster"] is None
+    assert c.put("/api/v1/fleet/roster", headers=op, json={"agv_ids": [1, 2]}).status_code == 403
+    bad = c.put("/api/v1/fleet/roster", headers=eng, json={"agv_ids": [1], "out_of_service": [2]})
+    assert bad.status_code == 400
+    r = c.put("/api/v1/fleet/roster", headers=eng, json={"agv_ids": [1, 2], "out_of_service": [2]}).json()
+    assert r["roster"]["agv_ids"] == [1, 2] and r["roster"]["out_of_service"] == [2]
+    assert all(res["ok"] for res in r["results"].values()) and set(r["results"]) == {"1", "2"}
+    v1 = r["roster"]["roster_version"]
+    stored = c.get("/api/v1/agvs/1/config/roster", headers=admin).json()
+    assert stored and stored[0]["doc_id"] == "site" and stored[0]["version"] == v1
+    r2 = c.put("/api/v1/fleet/roster", headers=eng, json={"agv_ids": [1, 2]}).json()
+    assert r2["roster"]["roster_version"] > v1  # always increasing (AGVs refuse older versions)
+    assert c.get("/api/v1/fleet/roster", headers=op).json()["roster"]["out_of_service"] == []
+    env["app"].state.fcs.store.flush()
+    actions = {a["action"] for a in c.get("/api/v1/audit", headers=admin, params={"limit": 500}).json()}
+    assert {"set_roster", "publish_roster"} <= actions

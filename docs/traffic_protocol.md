@@ -45,8 +45,19 @@ A holds Z (publishes `ZoneLockGrant`, moves Z to `holding_locks`) only when **al
 5. No **gone** peer's last known state held or requested Z, or had its pose inside Z's area.
 6. A has waited at least `lock_settle_s` = 1.0 s since its first request (≥ 2 renewals heard by peers).
 
-If any condition fails, A **does not enter**: it stops at the zone entrance (stop line at
-`lock_stop_distance_m` = 0.5 m before the zone) and keeps requesting. This is safety rule 7.
+If any condition fails, A **does not enter**: it stops at the zone entrance and keeps requesting. This is
+safety rule 7. A zone is an **area**: the union of the corridors (lane width) of its lanes. The stop line is the
+last point of the path where the AGV footprint stays `lock_stop_distance_m` = 0.5 m clear of that area, and the
+release (below) is measured the same way.
+
+Implementation rules on top (agv_traffic):
+
+- **No self-grant while yielding:** an AGV that acks a higher-priority requester for Z never grants Z to itself on acks
+  it collected earlier.
+- **Only live chains:** a chain is granted only if the route asked for it within 0.2 s (`lock_grant_fresh_s`).
+- **No roster:** without a site roster nothing is granted.
+- **No OFFLINE inside a zone:** an AGV standing inside a zone it holds sends no final `OFFLINE` message, so its last
+  pose keeps the zone blocked.
 
 ### Lease, renewal, release
 - The holder renews at 2 Hz. A **fresh** holder that stops renewing for **1.5 s** (`lock_lease_s`) has
@@ -74,6 +85,9 @@ Implemented as an extra speed limit fed to the controller — never as an increa
 **Trigger** (leader ahead in our lane): leader stopped (`|v| < 0.02 m/s`) for > **10 s**
 (`overtake_stopped_s`), or leader ≥ **30 %** slower than our lane speed (`overtake_slower_ratio`) for
 > **5 s** (`overtake_slow_s`).
+
+The slow trigger applies to a moving leader. A stopped leader uses the 10 s trigger. After an abort or refusal
+the AGV waits `overtake_retry_s` (10 s) before trying again.
 
 **Allowed only if:** lane `passing_allowed`, lane `width_m ≥ 1.8` (`overtake_min_width_m`), no oncoming
 peer in the lane (two-way lane: no peer whose path uses the lane in the opposite direction within the

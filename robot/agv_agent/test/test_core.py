@@ -31,10 +31,10 @@ def healthy_view() -> RobotView:
 
 
 class Rig:
-    def __init__(self, tmp: Path, view: RobotView | None = None, **params: object) -> None:
+    def __init__(self, tmp: Path, view: RobotView | None = None, agv_id: int = 7, **params: object) -> None:
         self.robot = FakeRobot(view=view or healthy_view())
         self.t = 1000.0
-        self.core = AgentCore(7, self.robot, ConfigStore(tmp / "config"), self.t,
+        self.core = AgentCore(agv_id, self.robot, ConfigStore(tmp / "config"), self.t,
                               params=AgentParams(**params))  # type: ignore[arg-type]
 
     def tick(self, seconds: float = 0.05) -> None:

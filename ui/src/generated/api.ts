@@ -324,6 +324,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fleet/roster": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Roster */
+        get: operations["get_roster_api_v1_fleet_roster_get"];
+        /**
+         * Put Roster
+         * @description Store the site roster on the PC and publish it to every listed AGV (their zone-lock quorum base).
+         */
+        put: operations["put_roster_api_v1_fleet_roster_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/fleet/stop-all": {
         parameters: {
             query?: never;
@@ -1188,6 +1209,24 @@ export interface components {
          * @enum {string}
          */
         Role: "operator" | "engineer" | "admin";
+        /** RosterBody */
+        RosterBody: {
+            /** Agv Ids */
+            agv_ids: number[];
+            /** Out Of Service */
+            out_of_service?: number[];
+        };
+        /** RosterOut */
+        RosterOut: {
+            /** Results */
+            results?: {
+                [key: string]: components["schemas"]["PublishResult"];
+            };
+            /** Roster */
+            roster: {
+                [key: string]: unknown;
+            } | null;
+        };
         /**
          * Severity
          * @enum {string}
@@ -1973,6 +2012,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FaultInfo"][];
+                };
+            };
+        };
+    };
+    get_roster_api_v1_fleet_roster_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RosterOut"];
+                };
+            };
+        };
+    };
+    put_roster_api_v1_fleet_roster_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RosterBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RosterOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

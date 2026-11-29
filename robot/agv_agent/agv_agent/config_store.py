@@ -8,7 +8,8 @@ The AGV keeps working with the PC off, so everything the PC publishes is written
 Document semantics (same as sim/fake_agv and docs/route_graph_format.md section 4):
 - route graphs, missions and maps are validated (schema, checksum, graph rules) before anything is stored;
 - a version older than the stored one is refused unless `force` (rollback);
-- params / detection rules / roster are stored as opaque maps with the version the PC gives.
+- the site roster is validated (fleet_api.formats.Roster, doc id `site`, version = roster_version);
+- params / detection rules are stored as opaque maps with the version the PC gives.
 """
 
 from __future__ import annotations
@@ -22,13 +23,13 @@ from pathlib import Path
 from typing import Any
 
 import msgpack
-from fleet_api.formats import MissionProgram, RouteGraph
+from fleet_api.formats import ROSTER_DOC_ID, MissionProgram, Roster, RouteGraph
 from fleet_api.maps import MapDoc
 from fleet_api.models import ConfigItem, ConfigKind
 from pydantic import ValidationError
 
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-Document = RouteGraph | MissionProgram | MapDoc
+Document = RouteGraph | MissionProgram | MapDoc | Roster
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,8 @@ def parse_document(kind: ConfigKind, body: dict[str, Any], graph: RouteGraph | N
                 if not mres.ok:
                     return "; ".join(mres.errors), None
             return "", p
+        if kind is ConfigKind.ROSTER:
+            return "", Roster.model_validate(body)
     except ValidationError as exc:
         return f"invalid {kind.value}: {exc.error_count()} error(s): {exc.errors()[0]['msg']}", None
     return f"{kind.value} documents are not parsed", None
@@ -70,11 +73,13 @@ def identity(doc: Document) -> tuple[str, int, str]:
         return doc.graph_id, doc.version, doc.checksum
     if isinstance(doc, MissionProgram):
         return doc.mission_id, doc.version, doc.checksum
+    if isinstance(doc, Roster):
+        return ROSTER_DOC_ID, doc.roster_version, ""
     return doc.map_id, doc.version, doc.checksum
 
 
 class ConfigStore:
-    PARSED_KINDS = (ConfigKind.ROUTE_GRAPH, ConfigKind.MISSION, ConfigKind.MAP)
+    PARSED_KINDS = (ConfigKind.ROUTE_GRAPH, ConfigKind.MISSION, ConfigKind.MAP, ConfigKind.ROSTER)
 
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root)

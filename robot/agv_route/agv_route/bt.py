@@ -102,18 +102,26 @@ class Fallback(Node):
 # ---------------------------------------------------------------- zones
 
 
-def zone_segments(ctx: Context, zone: str) -> list[tuple[float, float, float, float]]:
+def zone_lanes(ctx: Context, zone: str) -> list[tuple[tuple[float, float, float, float], float]]:
+    """The zone's area: (segment, half width) of every lane carrying its id."""
     nodes = ctx.planner.nodes
-    return [(nodes[lane.from_node].x, nodes[lane.from_node].y, nodes[lane.to_node].x, nodes[lane.to_node].y)
+    return [((nodes[lane.from_node].x, nodes[lane.from_node].y, nodes[lane.to_node].x, nodes[lane.to_node].y),
+             lane.width_m / 2)
             for lane in ctx.planner.graph.lanes
             if lane.lock_zone_id == zone and lane.from_node in nodes and lane.to_node in nodes]
 
 
+def footprint_gap(ctx: Context, zones: Seq[str], x: float, y: float) -> float:
+    """Space between the AGV's footprint at (x, y) and the nearest lane corridor of the zones (< 0 = inside)."""
+    gaps = [distance_to_lanes(x, y, [seg]) - half - ctx.params.footprint_radius_m
+            for z in zones for seg, half in zone_lanes(ctx, z)]
+    return min(gaps, default=math.inf)
+
+
 def zone_clear(ctx: Context, zone: str) -> bool:
-    """The AGV's footprint is fully out of the zone (+ release margin)."""
+    """The AGV's footprint is fully out of the zone's lane corridors (+ release margin)."""
     x, y, _ = ctx.state.pose
-    return distance_to_lanes(x, y, zone_segments(ctx, zone)) > (ctx.params.footprint_radius_m
-                                                                + ctx.params.lock_release_margin_m)
+    return footprint_gap(ctx, [zone], x, y) > ctx.params.lock_release_margin_m
 
 
 def release_clear_zones(ctx: Context, keep: frozenset[str]) -> None:
@@ -268,11 +276,33 @@ class FollowRoute(Node):
                     k += 1  # now held: look further
                     continue
                 waiting = ctx.board.waiting if dist <= p.lock_request_distance_m else ""
-                if k == self.leg:
-                    return k - 1, 0.0, waiting  # already at the zone entrance: hold here
-                return k - 1, min(p.lock_stop_distance_m, max(0.0, legs[k - 1].length_m - 1e-3)), waiting
+                stop = self._stop_line(ctx, legs, k, chain)
+                if stop is None:
+                    return self.leg - 1, 0.0, waiting  # already at the stop line: hold here
+                return stop[0], stop[1], waiting
             k += 1
         return len(legs) - 1, 0.0, ""
+
+    def _stop_line(self, ctx: Context, legs: Seq[Leg], k: int, chain: Seq[str]) -> tuple[int, float] | None:
+        """Last point before leg k where the footprint is still `lock_stop_distance_m` clear of every lane corridor
+        of the zone chain: (leg, metres cut from its end). Searched back along the route to the AGV; None when the
+        AGV is already there (it holds where it stands)."""
+        p = ctx.params
+        step = p.path_spacing_m / 2
+        for j in range(k - 1, self.leg - 1, -1):
+            leg = legs[j]
+            length = leg.length_m
+            if length < 1e-9:
+                continue
+            s_min = self.s if j == self.leg else 0.0
+            s = length
+            while s >= s_min - 1e-9:
+                x = leg.x0 + (leg.x1 - leg.x0) * s / length
+                y = leg.y0 + (leg.y1 - leg.y0) * s / length
+                if footprint_gap(ctx, chain, x, y) >= p.lock_stop_distance_m:
+                    return j, length - s
+                s -= step
+        return None
 
     def tick(self, ctx: Context) -> Status:
         b, p = ctx.board, ctx.params

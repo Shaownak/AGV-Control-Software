@@ -6,6 +6,8 @@ Publishes:  status (agv_interfaces/AgvStatus, read by the base driver for the Me
 Uses:       base driver services (motion_enable, clear_faults, home_steering), Nav2 navigate_to_pose (map goals),
             Nav2 follow_path (route lanes from agv_route), TF map->base_link.
 Supervises: the navigation launch (slam / localization / odom_only), see nav_supervisor.py.
+Peers:      /fleet/peers (agv_interfaces/PeerState, 10 Hz) and /fleet/locks/{request,grant,release} (shared by all
+            AGVs over rmw_zenoh, no namespace) carry agv_traffic's messages (docs/traffic_protocol.md).
 
 Persistent data (`data_dir`, the Pi's /var/lib/fcs): config store, map_server files, last pose (so localization
 starts where the AGV stopped, PC not needed).
@@ -22,6 +24,7 @@ from typing import Any
 
 import rclpy
 from action_msgs.msg import GoalStatus
+from agv_traffic.messages import LockAck, LockGrant, LockRelease, LockRequest, Outgoing, OvertakePhase, PeerState
 from fleet_api.limits import SafetyLimits
 from fleet_api.maps import MapDoc
 from fleet_api.models import AgvState, DetectionsMsg
@@ -43,8 +46,10 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from vision_msgs.msg import Detection2DArray
 
 from agv_interfaces.msg import AgvStatus as AgvStatusMsg
-from agv_interfaces.msg import BaseStatus, SonarArray, SteeringState
+from agv_interfaces.msg import BaseStatus, SonarArray, SteeringState, ZoneLockGrant, ZoneLockRelease, ZoneLockRequest
 from agv_interfaces.msg import HealthReport as VisionHealth
+from agv_interfaces.msg import LockAck as LockAckMsg
+from agv_interfaces.msg import PeerState as PeerStateMsg
 from agv_interfaces.srv import HomeSteering
 
 from .bridge import BridgeRates, FleetBridge
@@ -64,6 +69,48 @@ INITIAL_POSE_GIVE_UP_S = 60.0
 CHARGING_CURRENT_A = 0.2
 STATE_CODES = {s: i for i, s in enumerate(["BOOTING", "HOMING", "IDLE", "RUNNING_MISSION", "MANUAL", "PAUSED",
                                            "CHARGING", "ESTOP", "FAULT", "OFFLINE"])}
+STATE_NAMES = {i: s for s, i in STATE_CODES.items()}
+
+
+def _stamp_s(t: Any) -> float:
+    return float(t.sec) + float(t.nanosec) * 1e-9
+
+
+def _to_time(msg_time: Any, t: float) -> Any:
+    msg_time.sec, msg_time.nanosec = int(t), int((t - int(t)) * 1e9)
+    return msg_time
+
+
+def peer_from_ros(m: Any) -> PeerState:
+    return PeerState(
+        agv_id=int(m.agv_id), stamp=_stamp_s(m.stamp), x=m.pose.x, y=m.pose.y, theta=m.pose.theta,
+        vx=m.velocity.linear.x, vy=m.velocity.linear.y, state=STATE_NAMES.get(int(m.state.value), "FAULT"),
+        current_lane=m.current_lane, next_lanes=list(m.next_lanes), holding_locks=list(m.holding_locks),
+        requested_locks=list(m.requested_locks), loaded=bool(m.loaded), speed_limit_m_s=float(m.speed_limit_m_s),
+        overtake_phase=OvertakePhase(int(m.overtake_phase)) if int(m.overtake_phase) <= 7 else OvertakePhase.NONE,
+        overtaking_agv_id=int(m.overtaking_agv_id),
+        acks=[LockAck(int(a.agv_id), a.zone_id, int(a.request_seq)) for a in m.acks],
+        roster_version=int(m.roster_version))
+
+
+def peer_to_ros(p: PeerState) -> Any:
+    m = PeerStateMsg()
+    _to_time(m.stamp, p.stamp)
+    m.agv_id = p.agv_id
+    m.pose.x, m.pose.y, m.pose.theta = p.x, p.y, p.theta
+    m.velocity.linear.x, m.velocity.linear.y = p.vx, p.vy
+    m.state.value = STATE_CODES.get(p.state, STATE_CODES["FAULT"])
+    m.current_lane, m.next_lanes = p.current_lane, list(p.next_lanes)
+    m.holding_locks, m.requested_locks = list(p.holding_locks), list(p.requested_locks)
+    m.loaded, m.speed_limit_m_s = p.loaded, float(p.speed_limit_m_s)
+    m.overtake_phase, m.overtaking_agv_id = int(p.overtake_phase), p.overtaking_agv_id
+    acks = []
+    for a in p.acks:
+        am = LockAckMsg()
+        am.agv_id, am.zone_id, am.request_seq = a.agv_id, a.zone_id, a.request_seq
+        acks.append(am)
+    m.acks, m.roster_version = acks, p.roster_version
+    return m
 
 
 class RosRobot:
@@ -255,7 +302,8 @@ class AgentNode(Node):
                                           cameras=tuple(c for c in p["cameras"] if c),
                                           expect_hailo=bool(p["expect_hailo"]), video_host=p["video_host"],
                                           video_port=int(p["video_port"]),
-                                          traffic_mode=p["traffic_mode"]), limits)
+                                          traffic_mode=p["traffic_mode"],
+                                          roster=tuple(int(i) for i in p["roster"] if int(i) > 0)), limits)
         settings = ZenohSettings(mode=p["zenoh_mode"], listen=list(p["zenoh_listen"]),
                                  connect=list(p["zenoh_connect"]), multicast_scouting=p["zenoh_multicast"])
         self.bridge = FleetBridge(self.core, settings, self.lock, BridgeRates(loop_hz=LOOP_HZ))
@@ -286,6 +334,17 @@ class AgentNode(Node):
             self.create_subscription(Detection2DArray, f"camera_{c}/detections",
                                      lambda m, cam=c: self._store(f"det_{cam}", m), 10)
         self.create_subscription(VisionHealth, "vision/health", lambda m: self._store("vision", m), 10)
+        self._person_t = -math.inf
+        # Traffic between AGVs: shared topics (absolute names, no namespace).
+        peers_qos = QoSProfile(depth=20, reliability=ReliabilityPolicy.BEST_EFFORT)
+        self.pub_peer = self.create_publisher(PeerStateMsg, "/fleet/peers", peers_qos)
+        self.pub_lock_req = self.create_publisher(ZoneLockRequest, "/fleet/locks/request", 50)
+        self.pub_lock_grant = self.create_publisher(ZoneLockGrant, "/fleet/locks/grant", 50)
+        self.pub_lock_rel = self.create_publisher(ZoneLockRelease, "/fleet/locks/release", 50)
+        self.create_subscription(PeerStateMsg, "/fleet/peers", self._on_peer, peers_qos)
+        self.create_subscription(ZoneLockRequest, "/fleet/locks/request", self._on_lock_req, 50)
+        self.create_subscription(ZoneLockGrant, "/fleet/locks/grant", self._on_lock_grant, 50)
+        self.create_subscription(ZoneLockRelease, "/fleet/locks/release", self._on_lock_rel, 50)
         self._det_sent: dict[str, float] = {}
         self.nav_client = ActionClient(self, NavigateToPose, "navigate_to_pose")
         self.follow_client = ActionClient(self, FollowPath, "follow_path")
@@ -312,6 +371,7 @@ class AgentNode(Node):
             "expect_hailo": False, "video_host": "", "video_port": 8889,
             # peer = zone locks through agv_traffic (P3.3; until it runs no zone is granted), solo = only AGV on site
             "traffic_mode": "peer",
+            "roster": [0],  # site roster until the PC publishes one (simulation); [0] = none (ROS needs a typed list)
             "follow_controller_id": "FollowPath", "follow_goal_checker_id": "general_goal_checker",  # nav2.yaml
             "follow_position_checker_id": "position_goal_checker",
         }
@@ -495,6 +555,53 @@ class AgentNode(Node):
                 return math.pi  # RPLIDAR default mounting until TF is available
         return self._laser_yaw
 
+    # ---- traffic between AGVs ------------------------------------------------------------------
+    def _traffic_in(self, fn: Any, msg: Any) -> None:
+        pt = self.core.peer_traffic
+        if pt is None or int(msg.agv_id) == self.agv_id:
+            return
+        with self.lock:
+            fn(pt, msg, time.time())
+
+    def _on_peer(self, m: Any) -> None:
+        self._traffic_in(lambda pt, msg, now: pt.on_peer_state(peer_from_ros(msg), now), m)
+
+    def _on_lock_req(self, m: Any) -> None:
+        self._traffic_in(lambda pt, msg, now: pt.on_request(LockRequest(
+            int(msg.agv_id), msg.zone_id, bool(msg.loaded), int(msg.request_seq), float(msg.lease_s),
+            _stamp_s(msg.stamp)), now), m)
+
+    def _on_lock_grant(self, m: Any) -> None:
+        self._traffic_in(lambda pt, msg, now: pt.on_grant(LockGrant(
+            int(msg.agv_id), msg.zone_id, int(msg.request_seq), _stamp_s(msg.stamp)), now), m)
+
+    def _on_lock_rel(self, m: Any) -> None:
+        self._traffic_in(lambda pt, msg, now: pt.on_release(LockRelease(
+            int(msg.agv_id), msg.zone_id, int(msg.request_seq), _stamp_s(msg.stamp)), now), m)
+
+    def _publish_traffic(self, msgs: list[Outgoing]) -> None:
+        for out in msgs:
+            if isinstance(out, PeerState):
+                self.pub_peer.publish(peer_to_ros(out))
+            elif isinstance(out, LockRequest):
+                rq = ZoneLockRequest()
+                _to_time(rq.stamp, out.stamp)
+                rq.agv_id, rq.zone_id, rq.loaded = out.agv_id, out.zone_id, out.loaded
+                rq.request_seq, rq.lease_s = out.request_seq, out.lease_s
+                self.pub_lock_req.publish(rq)
+            elif isinstance(out, LockGrant):
+                g = ZoneLockGrant()
+                _to_time(g.stamp, out.stamp)
+                _to_time(g.lease_expires, out.stamp + self.core.peer_traffic.p.lock_lease_s
+                         if self.core.peer_traffic else out.stamp)
+                g.agv_id, g.zone_id, g.request_seq = out.agv_id, out.zone_id, out.request_seq
+                self.pub_lock_grant.publish(g)
+            else:
+                r = ZoneLockRelease()
+                _to_time(r.stamp, out.stamp)
+                r.agv_id, r.zone_id, r.request_seq = out.agv_id, out.zone_id, out.request_seq
+                self.pub_lock_rel.publish(r)
+
     # ---- loop ----------------------------------------------------------------------------------
     def _tick(self) -> None:
         now_mono, now = time.monotonic(), time.time()
@@ -520,9 +627,15 @@ class AgentNode(Node):
         with self.lock:
             if link is not None:
                 self.core.set_link(link)
+            dets = self._detections(now)
+            if any(d.class_name == "person" for dm in dets.values() for d in dm.detections):
+                self._person_t = now_mono
+            self.view.person_age_s = now_mono - self._person_t
             self.core.tick(now, self.view, self._sample)
-            self.bridge.publish(scan_msg, sonar_msg, self._sample, self._detections(now))
+            self.bridge.publish(scan_msg, sonar_msg, self._sample, dets)
             state = self.core.state
+            traffic = self.core.traffic_out()
+        self._publish_traffic(traffic)
         self._publish_ros_status(state)
         self._publish_initial_pose(now_mono)
         self._save_pose(now_mono)
@@ -542,6 +655,12 @@ class AgentNode(Node):
         self.pub_status.publish(msg)
 
     def destroy_node(self) -> None:
+        pt = self.core.peer_traffic
+        if pt is not None:
+            with self.lock:
+                final = pt.offline_state(time.time())
+            if final is not None:  # not while standing in a held zone (peers must keep it blocked)
+                self.pub_peer.publish(peer_to_ros(final))
         self.bridge.stop()
         self.nav.stop()
         super().destroy_node()

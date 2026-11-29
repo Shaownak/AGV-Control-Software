@@ -6,8 +6,8 @@
 #                 $env:FCS_ZENOH_CONNECT = "tcp/127.0.0.1:7448,tcp/127.0.0.1:7449,..."; .\scripts\backend.ps1
 #   With N > 1 every AGV starts localized on one shared map of the hall (seed_sim), at its own start pose.
 #   SIM_MODE=gazebo serves a Gazebo-simulated AGV instead of the 2D simulator.
-#   TRAFFIC_MODE  zone locks: solo (default for one AGV: every zone is free) | peer (default for N > 1: until
-#                 agv_traffic runs (P3.3) no zone is granted and AGVs stop at zone entrances)
+#   TRAFFIC_MODE  zone locks: solo (default for one AGV: every zone is free) | peer (default for N > 1: the AGVs
+#                 coordinate zone locks, following and passing among themselves; roster 1..N)
 # rmw_zenoh runs peer-to-peer (no router) like on the AGVs. Data persists in robot/docker/out/serve_data/agv_0i.
 # Ctrl+C stops everything.
 set -uo pipefail
@@ -15,6 +15,7 @@ OUT=/ws/src/robot/docker/out
 DATA_ROOT=${FCS_SIM_DATA:-$OUT/serve_data}
 COUNT=${AGV_COUNT:-1}
 TRAFFIC=${TRAFFIC_MODE:-$([ "$COUNT" -gt 1 ] && echo peer || echo solo)}
+ROSTER=$(seq -s, 1 "$COUNT")
 WORLD=/ws/src/robot/agv_bringup/worlds/hall.yaml
 mkdir -p "$OUT" "$DATA_ROOT"
 cd /ws
@@ -44,7 +45,7 @@ else
     mtx=$([ "$i" -eq 1 ] && echo true || echo false)   # one MediaMTX serves every AGV in this container
     echo "simulator: 2D, AGV $i (/agv_$id2) on tcp/0.0.0.0:$port (log: $OUT/serve_agv_$id2.log)"
     ros2 launch agv_bringup agv.launch.py sim:=true agv_id:="$i" data_dir:="$data" $pose_arg \
-      zenoh_listen:=tcp/0.0.0.0:$port zenoh_multicast:=false video_host:=127.0.0.1 mediamtx:="$mtx" traffic_mode:="$TRAFFIC" \
+      zenoh_listen:=tcp/0.0.0.0:$port zenoh_multicast:=false video_host:=127.0.0.1 mediamtx:="$mtx" traffic_mode:="$TRAFFIC" roster:="$ROSTER" \
       > "$OUT/serve_agv_$id2.log" 2>&1 &
     sleep 3
   done

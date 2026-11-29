@@ -7,7 +7,7 @@ Route following and mission programs on the AGV. Pure Python, no rclpy: `agv_age
 |---|---|
 | `planner.py` | `RoutePlanner`: where the AGV joins the graph (on a lane, or within `join_max_dist_m` of a node) and the cheapest lane sequence to a node (Dijkstra). It respects lane direction (never backwards in a one-way lane, also not when starting mid-lane) and skips blocked lanes. |
 | `path.py` | Dense paths along lanes for the controller, progress along the route, stop-line cuts, sideways offsets for passing |
-| `traffic.py` | `TrafficPort`: the boundary to traffic coordination (zone locks, following, passing, blockages). `LockedTraffic` (default, `traffic_mode = peer` until agv_traffic runs in P3.3) never grants a zone. `SoloTraffic` (`traffic_mode = solo`) is for a site with exactly one AGV. |
+| `traffic.py` | `TrafficPort`: the boundary to traffic coordination (zone locks, following, passing, blockages). The agent uses `agv_traffic.PeerTraffic` (`traffic_mode = peer`) or `SoloTraffic` (`traffic_mode = solo`, a site with exactly one AGV). `LockedTraffic` never grants a zone and is used in tests. |
 | `bt.py` | Behaviour tree (`Sequence`, `Fallback`) and the route nodes: `FollowRoute`, `GoToStation`, `Dock`, `ChargeUntil`, `AcquireZone`, `ReleaseZone`, `FollowPeer`, `Overtake`, `Reroute`, plus `PlanRoute`, `WaitSeconds`, `WaitForSignal`, `SetLoaded`, `AlignOnMarker` |
 | `runner.py` | `MissionRunner`: runs a `MissionProgram` step by step (one tree per step). It also handles `loop`, the `charge_below_pct` rule (charging detour at step boundaries), pause / resume / cancel, and progress (`MissionProgress`). |
 | `context.py` | What nodes see each tick: robot actions (`RoutePort`: `follow_path`, `cancel_navigation`, `set_speed_limit`), a robot snapshot, traffic, planner, parameters and the run's blackboard |
@@ -19,9 +19,9 @@ Route following and mission programs on the AGV. Pure Python, no rclpy: `agv_age
 `FollowRoute` does the following on every tick:
 
 1. It tracks progress along the route.
-2. It releases zones the footprint has left (+ `lock_release_margin_m`).
+2. It releases zones once the footprint is `lock_release_margin_m` outside all of the zone's lane corridors.
 3. Within `lock_request_distance_m` of a lock zone, it requests the whole chain of consecutive zones (`AcquireZone`).
-4. It sends Nav2 `follow_path` with the lanes up to the next zone that is not held. That path ends at the stop line, `lock_stop_distance_m` before the zone (**safety rule 7**: a zone is entered only once held).
+4. It sends Nav2 `follow_path` with the lanes up to the next zone that is not held. That path ends at the stop line: the last point where the AGV footprint (`footprint_radius_m`) stays `lock_stop_distance_m` clear of every lane corridor (lane width) of the chain (**safety rule 7**: a zone is entered only once held).
 5. It extends the path when the zone is granted.
 6. It sets the lane speed limit, which is only ever lowered: by `FollowPeer`, the dock speed, the AGV limit, or the approach profile `v ≤ √(2·approach_decel_m_s2·d)` before the end of each path (goal or stop line), so the controller does not run past it.
 7. It drives to a node heading only at the goal and only if the node has one (`follow_path(..., heading=True)`). Otherwise the AGV keeps its heading and Nav2 uses the position-only `position_goal_checker`. A swerve AGV needs no turn in place, and Nav2's progress checker would count such a turn as no progress.
@@ -48,7 +48,6 @@ End-to-end check with 2 simulated AGVs: `scripts/mission_backend_e2e.py`. It nee
 
 ## Not here yet
 
-- **Peer zone locks, following, overtaking decisions:** these are P3.3 (agv_traffic implements `TrafficPort`).
 - **Dock marker alignment:** P3.4 (`AlignOnMarker` is a placeholder, TODO(hardware)).
 - **Charger contacts:** the AGV only reports "not charging" as an event after `charge_start_timeout_s`.
 

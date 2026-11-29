@@ -38,6 +38,7 @@ ROOT_MODELS: list[type[BaseModel]] = [
     models.VideoReply,
     formats.RouteGraph,
     formats.MissionProgram,
+    formats.Roster,
     maps.MapDoc,
 ]
 

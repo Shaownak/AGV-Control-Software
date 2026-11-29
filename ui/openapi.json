@@ -1140,6 +1140,58 @@
         "title": "Role",
         "type": "string"
       },
+      "RosterBody": {
+        "properties": {
+          "agv_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 1,
+            "title": "Agv Ids",
+            "type": "array"
+          },
+          "out_of_service": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Out Of Service",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agv_ids"
+        ],
+        "title": "RosterBody",
+        "type": "object"
+      },
+      "RosterOut": {
+        "properties": {
+          "results": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PublishResult"
+            },
+            "title": "Results",
+            "type": "object"
+          },
+          "roster": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roster"
+          }
+        },
+        "required": [
+          "roster"
+        ],
+        "title": "RosterOut",
+        "type": "object"
+      },
       "Severity": {
         "enum": [
           "info",
@@ -2559,6 +2611,71 @@
           }
         ],
         "summary": "Fault Library"
+      }
+    },
+    "/api/v1/fleet/roster": {
+      "get": {
+        "operationId": "get_roster_api_v1_fleet_roster_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RosterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Roster"
+      },
+      "put": {
+        "description": "Store the site roster on the PC and publish it to every listed AGV (their zone-lock quorum base).",
+        "operationId": "put_roster_api_v1_fleet_roster_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RosterBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RosterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Roster"
       }
     },
     "/api/v1/fleet/stop-all": {

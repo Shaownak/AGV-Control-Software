@@ -162,7 +162,9 @@ def test_video_and_detections_over_zenoh(agent_and_pc: tuple[Agent, Any]) -> Non
     with agent.lock:
         for _ in range(8):
             agent.bridge.publish(None, None, None, {"front": det})
-    time.sleep(0.3)
+    deadline = time.monotonic() + 3.0  # Zenoh delivery time varies (slow in the container)
+    while not got and time.monotonic() < deadline:
+        time.sleep(0.05)
     assert got and got[0].detections[0].class_name == "person"
     reply = _query(pc, Topic.VIDEO, VideoRequest(camera="front", action=VideoAction.START), VideoReply)[0]
     assert reply.ok and reply.whep_url.endswith("/agv_07_front/whep")

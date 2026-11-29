@@ -64,6 +64,7 @@ class RobotView:
     camera_ok: dict[str, bool] = field(default_factory=dict)
     detector_backend: dict[str, str] = field(default_factory=dict)
     vision_age_s: float = math.inf
+    person_age_s: float = math.inf  # since a camera last detected a person (blocks overtaking)
 
     @property
     def homed(self) -> bool:

@@ -288,6 +288,13 @@ export interface Pose2D {
 
 export type Role = "operator" | "engineer" | "admin";
 
+export interface Roster {
+  format?: "fcs.roster";
+  roster_version: number;
+  agv_ids: number[];
+  out_of_service?: number[];
+}
+
 export interface RouteGraph {
   format?: "fcs.route_graph";
   format_version?: 1;

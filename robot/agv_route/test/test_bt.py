@@ -17,6 +17,14 @@ from agv_route.traffic import LockedTraffic, SoloTraffic
 from conftest import make_world
 from fleet_api.formats import RouteGraph
 
+# Stop line before zone Z when coming down lane L5 to W: the footprint (0.45 m) stays 0.5 m clear of the corridor of
+# lane L1 (half width 0.6 m), i.e. 1.55 m from L1's centreline (searched in 5 cm steps).
+STOP_Y_M = 0.6 + 0.45 + 0.5
+
+
+def at_stop_line(y: float) -> bool:
+    return STOP_Y_M - 0.02 <= y <= STOP_Y_M + 0.07
+
 
 @dataclass
 class ScriptedTraffic:
@@ -76,7 +84,7 @@ def test_locked_zone_stops_at_the_stop_line(plus: RouteGraph) -> None:
     w = make_world(plus, (0.0, 3.0, 0.0), LockedTraffic())  # on L5, route -> W (no zone) -> X (zone Z)
     node = GoToStation("E")
     assert w.run(node.tick, 40) is Status.RUNNING
-    assert math.isclose(w.robot.pose[1], 0.5, abs_tol=0.05) and abs(w.robot.pose[0]) < 0.05
+    assert at_stop_line(w.robot.pose[1]) and abs(w.robot.pose[0]) < 0.05
     assert w.robot.speeds[-1] <= 0.06  # slowed down to the stop line
     assert "zone Z" in w.ctx.board.waiting and "agv_traffic" in w.ctx.board.waiting
     assert any(e.startswith("waiting for zone Z") for e in w.events)
@@ -87,7 +95,7 @@ def test_zone_granted_later_lets_the_agv_continue(plus: RouteGraph) -> None:
     w = make_world(plus, (0.0, 3.0, 0.0), traffic)
     node = GoToStation("E")
     assert w.run(node.tick, 15) is Status.RUNNING
-    assert math.isclose(w.robot.pose[1], 0.5, abs_tol=0.05)
+    assert at_stop_line(w.robot.pose[1])
     assert traffic.requests[0] == ("Z",)
     assert w.run(node.tick, 60) is Status.SUCCESS
     assert "zone Z granted" in w.events
@@ -99,7 +107,7 @@ def test_zone_requested_only_near_the_entrance(plus: RouteGraph) -> None:
     node = GoToStation("E")
     w.run(node.tick, 1.0)
     assert traffic.requests == []  # 2.5 m from the zone entrance, request distance 2 m
-    assert math.isclose(w.robot.paths[-1][-1][1], 0.5)  # first path ends at the stop line
+    assert at_stop_line(w.robot.paths[-1][-1][1])  # first path ends at the stop line
     w.run(node.tick, 6.0)
     assert traffic.requests and w.robot.paths[-1][-1][0] > 9.9  # extended through the zone once granted
 
@@ -146,6 +154,10 @@ def test_stopped_leader_blocks_lane(plus: RouteGraph) -> None:
 def test_release_clear_zones_keeps_zones_the_agv_is_in(plus: RouteGraph) -> None:
     traffic = SoloTraffic(holding={"Z"})
     w = make_world(plus, (5.0, 0.3, 0.0), traffic)
+    release_clear_zones(w.ctx, frozenset())
+    assert traffic.held() == {"Z"}
+    w.robot.pose = (0.0, 1.2, 0.0)  # off lane L1 but the footprint is only 0.15 m out of its corridor
+    w.sync()
     release_clear_zones(w.ctx, frozenset())
     assert traffic.held() == {"Z"}
     w.robot.pose = (0.0, 4.0, 0.0)

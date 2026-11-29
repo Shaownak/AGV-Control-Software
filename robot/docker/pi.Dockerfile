@@ -21,6 +21,7 @@ COPY robot/agv_bringup src/agv_bringup
 COPY robot/agv_agent src/agv_agent
 COPY robot/agv_vision src/agv_vision
 COPY robot/agv_route src/agv_route
+COPY robot/agv_traffic src/agv_traffic
 RUN source /opt/ros/${ROS_DISTRO}/setup.bash \
     && colcon build --merge-install --install-base /opt/fcs/ws --cmake-args -DBUILD_TESTING=OFF
 

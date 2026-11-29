@@ -89,7 +89,9 @@ def _setup(context: LaunchContext) -> list:
                          "zenoh_listen": csv or [""], "zenoh_connect": connect or [""],
                          "zenoh_multicast": LaunchConfiguration("zenoh_multicast").perform(context).lower() == "true",
                          "video_host": LaunchConfiguration("video_host").perform(context),
-                         "traffic_mode": LaunchConfiguration("traffic_mode").perform(context)},
+                         "traffic_mode": LaunchConfiguration("traffic_mode").perform(context),
+                         "roster": [int(i) for i in LaunchConfiguration("roster").perform(context).split(",")
+                                    if i.strip()] or [0]},
                         clock],
             respawn=True, respawn_delay=2.0))
         return actions
@@ -120,8 +122,10 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("zenoh_connect", default_value="", description="fleet API peers to connect to"),
         DeclareLaunchArgument("zenoh_multicast", default_value="true", description="multicast scouting"),
         DeclareLaunchArgument("traffic_mode", default_value="peer",
-                              description="peer = zone locks via agv_traffic (none granted until it runs) | "
+                              description="peer = zone locks with the other AGVs (agv_traffic) | "
                                           "solo = the only AGV on the site"),
+        DeclareLaunchArgument("roster", default_value="",
+                              description="site roster 'id,id,...' until the PC publishes one (simulation)"),
         DeclareLaunchArgument("vision", default_value="true", description="cameras + detection + video (agv_vision)"),
         DeclareLaunchArgument("mediamtx", default_value="true",
                               description="start MediaMTX (false when another AGV in the same sim container runs it)"),

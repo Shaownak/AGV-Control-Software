@@ -12,6 +12,8 @@ Command semantics follow sim/fake_agv (the backend and UI are developed against 
 - Missions and goto_node run in agv_route (MissionRunner, behaviour trees) along the route graph's lanes, with zone
   locks through the traffic port (rule 7: no zone is entered before it is held). Pause, an E-stop or a fault halt
   the run; only an operator's resume continues it (rule 4: never auto-resume).
+- Traffic between AGVs (agv_traffic, traffic_mode peer): peer broadcast, decentralised zone locks with quorum over
+  the site roster, following and overtaking. The node carries its messages on /fleet/peers and /fleet/locks/*.
 """
 
 from __future__ import annotations
@@ -26,9 +28,12 @@ from agv_route.context import Board, Context, NavStatus, RobotSnapshot
 from agv_route.params import RouteParams
 from agv_route.planner import RoutePlanner
 from agv_route.runner import MissionRunner
-from agv_route.traffic import TrafficPort, make_traffic
+from agv_route.traffic import SoloTraffic, TrafficPort
+from agv_traffic.messages import Outgoing
+from agv_traffic.motion import SelfState
+from agv_traffic.traffic import PeerTraffic
 from fleet_api.faults import decode_fault_bits, lookup
-from fleet_api.formats import MissionProgram, MissionStep, RouteGraph, StepType
+from fleet_api.formats import ROSTER_DOC_ID, MissionProgram, MissionStep, Roster, RouteGraph, StepType
 from fleet_api.limits import SafetyLimits, clamp_velocity
 from fleet_api.maps import MapDoc
 from fleet_api.models import (
@@ -101,7 +106,8 @@ class AgentParams:
     video_port: int = 8889
     video_keepalive_s: float = 15.0  # stream stops this long after the last start/keepalive (docs/fleet_api.md)
     vision_timeout_s: float = 3.0
-    traffic_mode: str = "peer"  # peer = zone locks via agv_traffic (none granted until it runs); solo = only AGV
+    traffic_mode: str = "peer"  # peer = zone locks with the other AGVs (agv_traffic); solo = the only AGV on site
+    roster: tuple[int, ...] = ()  # site roster used until the PC has published one (simulation); () = none
     route: RouteParams = field(default_factory=RouteParams)
 
     def __post_init__(self) -> None:
@@ -154,7 +160,12 @@ class AgentCore:
         self.video_requests: dict[str, float] = {}  # camera -> last start/keepalive
         self.graph: RouteGraph | None = None
         self.missions: dict[str, MissionProgram] = {}
-        self.traffic: TrafficPort = make_traffic(self.params.traffic_mode)
+        self.peer_traffic: PeerTraffic | None = (PeerTraffic(self.agv_id) if self.params.traffic_mode == "peer"
+                                                 else None)
+        self.traffic: TrafficPort = self.peer_traffic if self.peer_traffic is not None else SoloTraffic()
+        self.roster: Roster | None = (Roster(roster_version=1, agv_ids=list(self.params.roster))
+                                      if self.params.roster else None)
+        self._traffic_alarms: set[str] = set()
         self.runner: MissionRunner | None = None
         self.pending_graph: RouteGraph | None = None  # activated while a mission ran: applied when it is not
         self._planner: RoutePlanner | None = None
@@ -205,6 +216,9 @@ class AgentCore:
             if isinstance(d.body, dict):
                 p = MissionProgram.model_validate(d.body)
                 self.missions[p.mission_id] = p
+        rdoc = self.store.get(ConfigKind.ROSTER, ROSTER_DOC_ID)
+        if rdoc is not None and isinstance(rdoc.body, dict):
+            self.roster = Roster.model_validate(rdoc.body)  # the PC's roster wins over the parameter
         for err in self.store.load_errors:
             self._log(LogLevel.ERROR, "config", f"could not load {err}")
 
@@ -258,7 +272,7 @@ class AgentCore:
                 agent.add("LOCALIZATION-LOST")
         if "NAV-GOAL-FAILED" in self._agent_alarms:
             agent.add("NAV-GOAL-FAILED")  # stays until the next goal or clear_faults
-        agent |= self._route_alarms
+        agent |= self._route_alarms | self._traffic_alarms
         if sample is not None:
             if sample.cpu_temp_c >= self.params.cpu_hot_c:
                 agent.add("CPU-HOT")
@@ -301,6 +315,7 @@ class AgentCore:
         """Called at the agent rate (20 Hz) with a fresh robot view."""
         self.now, self.view = now, view
         self._expire_video(now)
+        self._traffic_self()
         hw = self._hardware_stop(view)
         self._sync_alarms(view, sample)
 
@@ -312,6 +327,7 @@ class AgentCore:
                 missing = [n for n, ok in (("base driver", hw is None), ("navigation", nav_ok)) if not ok]
                 reason = hw[1] if hw else "navigation not ready"
                 self._set_state(AgvState.FAULT, f"boot timeout ({', '.join(missing)}): {reason}")
+            self._traffic_tick()  # heard by the other AGVs while booting (their quorum counts us)
             return
 
         if hw is not None:
@@ -337,6 +353,7 @@ class AgentCore:
             self._set_state(AgvState.HOMING, "steering not homed")
 
         self._tick_route()
+        self._traffic_tick()
 
         if self.state is AgvState.RUNNING_MISSION and self.goal is not None:
             if view.nav_result is NavResult.SUCCEEDED:
@@ -641,6 +658,45 @@ class AgentCore:
                 self._event("config", f"route graph {self.graph.graph_id} v{self.graph.version} activated")
             release_clear_zones(self._route_ctx(self._idle_board), frozenset())
 
+    # ------------------------------------------------------------------ traffic between AGVs (agv_traffic)
+    def _traffic_self(self) -> None:
+        pt = self.peer_traffic
+        if pt is None:
+            return
+        pt.set_graph(self.graph)
+        pt.set_roster(self.roster)
+        v = self.view
+        th = v.pose[2]
+        bx, by, _ = v.velocity
+        me = SelfState(self.agv_id, pose=v.pose, vx=bx * math.cos(th) - by * math.sin(th),
+                       vy=bx * math.sin(th) + by * math.cos(th), state=self.state.value, loaded=self.loaded,
+                       person_seen_t=self.now - v.person_age_s)
+        r = self.runner
+        route = r.board.route if r is not None and r.active else None
+        if route is not None and route.legs and self.graph is not None:
+            i = min(r.board.leg_index, len(route.legs) - 1) if r is not None else 0
+            leg = route.legs[i]
+            lane = next((ln for ln in self.graph.lanes if ln.id == leg.lane_id), None)
+            if lane is not None:
+                me.lane_id, me.lane_speed_m_s = lane.id, leg.speed_limit_m_s
+                me.reverse = lane.to_node != leg.to_node
+            me.next_lanes = [lg.lane_id for lg in route.legs[i + 1:] if lg.lane_id][:3]
+        pt.update_self(me)
+
+    def _traffic_tick(self) -> None:
+        pt = self.peer_traffic
+        if pt is None:
+            return
+        pt.tick(self.now)
+        for e in pt.events:
+            self._event("traffic", e)
+        pt.events.clear()
+        self._traffic_alarms = set(pt.alarms)
+
+    def traffic_out(self) -> list[Outgoing]:
+        """Peer messages for the node to publish (PeerState, zone lock request / grant / release)."""
+        return self.peer_traffic.drain() if self.peer_traffic is not None else []
+
     def mission_progress(self) -> MissionProgress:
         return self.runner.progress() if self.runner is not None else MissionProgress()
 
@@ -762,6 +818,8 @@ class AgentCore:
             self.store.set_active(kind, doc_id)
         elif isinstance(parsed, MissionProgram):
             self.missions[parsed.mission_id] = parsed
+        elif isinstance(parsed, Roster):
+            self.roster = parsed
         self._event("config", f"{kind.value} {doc_id} v{version} stored", req.user)
         return reply(True, "stored", doc_id=doc_id, version=version, checksum=checksum)
 

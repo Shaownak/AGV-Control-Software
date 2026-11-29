@@ -64,8 +64,8 @@ jobs:
           cd robot
           python -m ruff check .
           python -m mypy
-          export PYTHONPATH="$PWD/agv_base_driver:$PWD/agv_navigation:$PWD/agv_bringup:$PWD/agv_agent:$PWD/agv_vision:$PWD/agv_route"
-          for pkg in agv_base_driver agv_navigation agv_bringup agv_agent agv_vision agv_route; do (cd "$pkg" && python -m pytest -q test); done
+          export PYTHONPATH="$PWD/agv_base_driver:$PWD/agv_navigation:$PWD/agv_bringup:$PWD/agv_agent:$PWD/agv_vision:$PWD/agv_route:$PWD/agv_traffic"
+          for pkg in agv_base_driver agv_navigation agv_bringup agv_agent agv_vision agv_route agv_traffic; do (cd "$pkg" && python -m pytest -q test); done
           cd ../../sim/gazebo
           python -m ruff check --config ../../robot/ruff.toml .
           PYTHONPATH=. python -m pytest -q test

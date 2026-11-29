@@ -75,11 +75,12 @@ def test_mission_runs_from_storage_with_progress(tmp_path: Path) -> None:
 
 
 def test_peer_mode_without_traffic_manager_stops_before_zone(tmp_path: Path) -> None:
-    r = make(tmp_path)  # default traffic_mode = peer, agv_traffic not running: zones are never granted
+    r = make(tmp_path)  # default traffic_mode = peer, no site roster: zones are never granted
     assert r.cmd(CommandName.GOTO_NODE, role=Role.OPERATOR, node_id="C").ok
     r.drive(2.0)
     assert r.core.state is AgvState.RUNNING_MISSION
-    assert r.robot.view.pose[0] == pytest.approx(3.5)  # stop line 0.5 m before zone X (rule 7)
+    # stop line: the footprint (0.45 m) 0.5 m clear of zone X's corridor (lane BC, half width 0.6 m) -> x <= 2.45
+    assert 2.35 <= r.robot.view.pose[0] <= 2.45  # rule 7
     assert r.core.status().mission.state is MissionRunState.WAITING
     assert any("waiting for zone X" in e for e in r.events())
 
