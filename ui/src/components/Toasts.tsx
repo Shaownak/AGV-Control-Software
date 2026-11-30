@@ -9,11 +9,16 @@ const ICON = { info: Info, success: CircleCheck, error: CircleAlert };
 const TONE = { info: "text-st-idle", success: "text-st-running", error: "text-st-fault" };
 const BAR = { info: "bg-[#3b82f6]", success: "bg-[#22c55e]", error: "bg-[#ef4444]" };
 
-/** Toasts stack elegantly under the command bar (newest on top), slide in, and never cover STOP ALL. */
-export function Toasts() {
+/** Toasts stack elegantly (newest on top) and slide in. In the shell they live inside the content area, below the
+ * command bar and the safety banners, so they never cover STOP ALL, a critical alarm or the cockpit's Exit. */
+export function Toasts({ inline = false }: { inline?: boolean }) {
   const { toasts, dismiss } = useToasts();
   return (
-    <div className="pointer-events-none fixed right-4 top-[7.5rem] z-[65] flex w-96 max-w-[90vw] flex-col gap-2" role="status" aria-live="polite">
+    <div
+      className={cn("pointer-events-none z-[45] flex w-96 max-w-[90vw] flex-col gap-2", inline ? "absolute right-4 top-20" : "fixed right-4 top-4")}
+      role="status"
+      aria-live="polite"
+    >
       <AnimatePresence initial={false}>
         {[...toasts].reverse().map((t) => {
           const Icon = ICON[t.kind];

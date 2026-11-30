@@ -13,6 +13,7 @@ import type {
   EventMsg,
   PathMsg,
   ScanMsg,
+  SonarMsg,
   TelemetryConfig,
   TelemetryMessage,
 } from "./types";
@@ -46,6 +47,8 @@ export type ConnectionState = "idle" | "connecting" | "open" | "closed";
 export interface TelemetryData {
   agvs: Record<number, AgvLive>;
   scans: Record<number, ScanMsg>;
+  /** Latest sonar ranges per AGV (stream "sonar:<id>", subscribed by Manual Drive). */
+  sonars: Record<number, SonarMsg>;
   paths: Record<number, PathMsg>;
   /** Latest detections by "agvId:camera", with the local receive time (ms) for staleness. */
   detections: Record<string, { msg: DetectionsMsg; rx: number }>;
@@ -61,6 +64,7 @@ export interface TelemetryData {
 export const emptyTelemetry = (): TelemetryData => ({
   agvs: {},
   scans: {},
+  sonars: {},
   paths: {},
   detections: {},
   alarms: {},
@@ -120,12 +124,17 @@ export function applyMessage(d: TelemetryData, msg: TelemetryMessage, now: numbe
     }
     case "scan":
       return { ...d, scans: { ...d.scans, [msg.agv_id]: msg.data } };
+    case "sonar":
+      return { ...d, sonars: { ...d.sonars, [msg.agv_id]: msg.data } };
     case "path":
       return { ...d, paths: { ...d.paths, [msg.agv_id]: msg.data } };
     case "detections":
       return { ...d, detections: { ...d.detections, [`${msg.agv_id}:${msg.camera}`]: { msg: msg.data, rx: now } } };
     case "dropped":
       return { ...d, dropped: d.dropped + msg.count };
+    default:
+      // A stream this UI does not know yet (e.g. "health"): ignore it instead of corrupting the state.
+      return d;
   }
 }
 

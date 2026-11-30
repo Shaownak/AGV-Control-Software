@@ -103,6 +103,7 @@ function Shell() {
               </Suspense>
             </ErrorBoundary>
           </motion.div>
+          <Toasts inline />
         </main>
       </div>
       <CommandPalette />
@@ -122,7 +123,7 @@ export function App() {
     <MotionConfig reducedMotion={reduce ? "always" : "user"}>
       {token ? <Shell /> : <Login />}
       {!splashSeen && <Splash />}
-      <Toasts />
+      {!token && <Toasts />}
     </MotionConfig>
   );
 }

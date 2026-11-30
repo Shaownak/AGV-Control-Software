@@ -10,9 +10,10 @@ import type {
   PathMsg,
   Role,
   ScanMsg,
+  SonarMsg,
 } from "../generated/fleet_api";
 
-export type { AgvInfo, AgvStatus, AlarmMsg, DetectionsMsg, EventMsg, PathMsg, Role, ScanMsg };
+export type { AgvInfo, AgvStatus, AlarmMsg, DetectionsMsg, EventMsg, PathMsg, Role, ScanMsg, SonarMsg };
 
 export interface AgvView {
   agv_id: number;
@@ -105,6 +106,7 @@ export type TelemetryMessage =
   | { type: "alarm_ack"; alarm: AlarmRecord }
   | { type: "event"; event: EventMsg }
   | { type: "scan"; agv_id: number; data: ScanMsg }
+  | { type: "sonar"; agv_id: number; data: SonarMsg }
   | { type: "path"; agv_id: number; data: PathMsg }
   | { type: "detections"; agv_id: number; camera: string; data: DetectionsMsg }
   | { type: "dropped"; count: number };

@@ -64,15 +64,24 @@ export function drawDetection(ctx: CanvasRenderingContext2D, r: Rect, color: str
 
 /** One live camera of an AGV (WebRTC straight from the AGV's MediaMTX), with its detections drawn on top.
  * Starts the stream when mounted, keeps it alive and stops it when unmounted. */
-export function CameraFeed({ agvId, camera, showDetections = true, className, onClose, cinematic = false }: {
+export function CameraFeed({ agvId, camera, showDetections = true, className, onClose, onError, cinematic = false }: {
   agvId: number;
   camera: string;
   showDetections?: boolean;
   className?: string;
   onClose?: () => void;
+  /** Called once when the stream cannot be played (e.g. the cockpit falls back to its 3D view). */
+  onError?: (message: string) => void;
   cinematic?: boolean;
 }) {
   const [phase, setPhase] = useState<Phase>({ kind: "starting" });
+  const onErrorRef = useRef(onError);
+  useEffect(() => {
+    onErrorRef.current = onError;
+  });
+  useEffect(() => {
+    if (phase.kind === "error") onErrorRef.current?.(phase.message);
+  }, [phase]);
   const [full, setFull] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
