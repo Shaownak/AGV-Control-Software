@@ -75,3 +75,11 @@ MediaMTX config: `config/mediamtx.yml`. It serves WHEP on :8889 and WebRTC media
 
 `.\scripts\robot.ps1 sim-agent` runs the end-to-end check: video requested over the fleet API, then checks that
 H.264 is published to MediaMTX, that detections arrive, and that the stream stops without a keepalive.
+
+## Camera intrinsics calibration (P3.6)
+
+`camera_calib.py` (OpenCV): checkerboard corner detection per capture (a view must move the board by >= 20 px),
+then `calibrateCamera` (fx, fy, cx, cy, k1, k2). Services per camera (std_srvs/Trigger, JSON in the message):
+`camera_<name>/calib_capture`, `calib_solve`, `calib_reset`. Parameters: `calib_board_cols` 9, `calib_board_rows` 6
+(inner corners), `calib_square_m` 0.025, `calib_min_views` 8; with mock cameras every capture renders a synthetic
+board view seen with `mock_fx_px` (1000).

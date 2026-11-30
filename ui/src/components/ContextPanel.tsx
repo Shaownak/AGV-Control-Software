@@ -1,7 +1,7 @@
 import { Gamepad2, OctagonX, Pause, Play, Power, PowerOff, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 
-import { useAuth } from "../api/auth";
+import { useCan } from "../api/permissions";
 import { isStale, useTelemetry } from "../api/telemetry";
 import { runCommand, useNow } from "../hooks";
 import { LIMITS } from "../lib/config";
@@ -31,7 +31,7 @@ export function ContextPanel() {
   const setScreen = useUi((s) => s.setScreen);
   const agv = useTelemetry((s) => (selected != null ? s.agvs[selected] : undefined));
   const config = useTelemetry((s) => s.config);
-  const canRelease = useAuth((s) => s.can("engineer"));
+  const canRelease = useCan("release_estop");
   const now = useNow();
   const [confirmRelease, setConfirmRelease] = useState(false);
   const [speedDraft, setSpeedDraft] = useState<number | null>(null);

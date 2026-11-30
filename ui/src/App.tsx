@@ -12,6 +12,7 @@ import { Diagnostics } from "./screens/Diagnostics";
 import { MapStudio } from "./screens/MapStudio";
 import { Placeholder } from "./screens/Placeholder";
 import { Settings } from "./screens/Settings";
+import { Tuning } from "./screens/Tuning";
 import { useUi } from "./store";
 
 function Shell() {
@@ -29,7 +30,8 @@ function Shell() {
           {screen === "map" && <MapStudio />}
           {screen === "diagnostics" && <Diagnostics />}
           {screen === "settings" && <Settings />}
-          {!["fleet", "drive", "map", "diagnostics", "settings"].includes(screen) && (
+          {screen === "tuning" && <Tuning />}
+          {!["fleet", "drive", "map", "diagnostics", "settings", "tuning"].includes(screen) && (
             <Placeholder screen={screen} />
           )}
         </main>

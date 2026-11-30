@@ -2,7 +2,7 @@
 import { CircleDot, FilePlus2, History as HistoryIcon, MousePointer2, Redo2, Save, Send, Spline, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
 
-import { useAuth } from "../api/auth";
+import { useCan } from "../api/permissions";
 import { useTelemetry } from "../api/telemetry";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
@@ -173,7 +173,7 @@ function LaneProps({ ed, lane }: { ed: RouteEditor; lane: RouteLane }) {
 }
 
 export function RouteEditorPanel({ ed, graphIds }: { ed: RouteEditor; graphIds: string[] }) {
-  const canEdit = useAuth((s) => s.can("engineer"));
+  const canEdit = useCan("edit_maps");
   const agvs = useTelemetry((s) => s.agvs);
   const [newId, setNewId] = useState("");
   const [chosen, setChosen] = useState<Set<number>>(new Set());

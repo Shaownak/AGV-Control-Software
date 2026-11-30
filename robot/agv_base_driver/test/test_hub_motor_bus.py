@@ -74,3 +74,27 @@ def test_requires_open_and_valid_id() -> None:
 def test_m0601_stub_refuses_to_run() -> None:
     with pytest.raises(NotImplementedError, match="TODO\\(hardware\\)"):
         M0601Bus().open()
+
+
+def test_gain_speeds_up_the_simulated_response_and_encoder_error_scales_feedback() -> None:
+    times = []
+    for kp in (1.0, 2.0):
+        bus, clk = make()
+        bus.set_gains(kp, 0.0)
+        bus.enable(0)
+        bus.set_speed(0, 60.0)
+        t = 0.0
+        while bus.get_feedback(0).speed_rpm < 0.9 * 60.0:
+            clk.t += 0.005
+            t += 0.005
+        times.append(t)
+    assert times[1] == pytest.approx(times[0] / 2, rel=0.1)
+    with pytest.raises(ValueError):
+        bus.set_gains(-1.0, 0.0)
+    bus, clk = make()
+    bus.encoder_scale = 1.05
+    bus.enable(0)
+    bus.set_speed(0, 60.0)
+    clk.t += 2.0
+    assert bus.get_feedback(0).speed_rpm == pytest.approx(63.0, rel=1e-3)
+    assert bus.true_speed_rpm(0) == pytest.approx(60.0, rel=1e-3)

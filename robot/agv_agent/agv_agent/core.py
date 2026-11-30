@@ -15,6 +15,10 @@ Command semantics follow sim/fake_agv (the backend and UI are developed against 
 - Detection rules (detection_rules.py, configured from the PC): camera detections + LiDAR ranges -> slow (lower
   speed limit), stop (hold: route waits, free goals are cancelled and re-sent once clear, teleop zeroed) or alarm.
   They only add restrictions.
+- Tunable parameters (fleet_api.params, P3.6): a published parameter set is stored and its live values are applied
+  at once (base driver parameters, camera intrinsics for the rule bearings); the rest applies at the next start.
+- Calibration wizards (calibration.py) run inside manual control, only for the control holder; wizard motion uses
+  the teleop path (manual limit, timeouts, rules) and stops when the UI's polls stop or control ends.
 - Traffic between AGVs (agv_traffic, traffic_mode peer): peer broadcast, decentralised zone locks with quorum over
   the site roster, following and overtaking. The node carries its messages on /fleet/peers and /fleet/locks/*.
 """
@@ -84,7 +88,20 @@ from fleet_api.models import (
     VideoReply,
     VideoRequest,
 )
+from fleet_api.params import (
+    CAMERAS,
+    SPECS,
+    TUNING_DOC_ID,
+    ParamSet,
+    ParamTarget,
+    camera_intrinsics,
+    changed,
+    defaults,
+    hfov_rad,
+    ros_overrides,
+)
 
+from .calibration import CalibParams, CalibrationError, Session
 from .config_store import ConfigStore, identity, parse_document
 from .detection_rules import CameraGeometry, Effect, RulesEngine
 from .robot import NavResult, RobotPort, RobotView
@@ -99,6 +116,7 @@ RUN_STATES = (AgvState.RUNNING_MISSION, AgvState.CHARGING)  # a mission run is b
 ROUTE_ALARMS = frozenset({"MISSION-SIGNAL-TIMEOUT", "TRAFFIC-BLOCKED", "CHARGE-FAILED"})
 STICKY_ALARMS = frozenset({"NAV-GOAL-FAILED", "DOCK-FAILED"})  # stay until the next goal or clear_faults
 QUIET_COMMANDS = (CommandName.PING, CommandName.SIGNAL)  # commands that do not count as someone at the AGV
+QUIET_CALIBRATION = frozenset({"status"})  # calibrate actions that are polls: no event, no activity
 MAX_PATH_POSES = 200
 
 
@@ -128,6 +146,7 @@ class AgentParams:
     battery: BatteryParams = field(default_factory=BatteryParams)
     camera_hfov_rad: float = math.radians(60.0)  # TODO(hardware): C260 horizontal field of view
     camera_x_m: float = 0.30  # cameras sit at the chassis ends (front faces +x, rear -x)
+    calib: CalibParams = field(default_factory=CalibParams)
 
     def __post_init__(self) -> None:
         if self.traffic_mode not in ("peer", "solo"):
@@ -198,7 +217,11 @@ class AgentCore:
         self._planner: RoutePlanner | None = None
         self._idle_board = Board()
         self._route_alarms: set[str] = set()
+        self.tuning: ParamSet | None = None  # active tunable parameters (None = catalog defaults)
+        self.calib: Session | None = None  # calibration wizard (inside manual control)
+        self._calib_moving = False
         self._load_stored()
+        self._apply_cameras()
         self._log(LogLevel.INFO, "agent", f"{self.name} booting")
 
     # ------------------------------------------------------------------ helpers
@@ -247,6 +270,9 @@ class AgentCore:
         ddoc = self.store.get(ConfigKind.DETECTION_RULES, DETECTION_RULES_DOC_ID)
         if ddoc is not None and isinstance(ddoc.body, dict) and hasattr(self, "rules"):
             self.rules.set_rules(DetectionRules.model_validate(ddoc.body).rules)
+        tdoc = self.store.get(ConfigKind.PARAMS, TUNING_DOC_ID)
+        if tdoc is not None and isinstance(tdoc.body, dict):
+            self.tuning = ParamSet.model_validate(tdoc.body)  # the launch file already passed it to the nodes
         rdoc = self.store.get(ConfigKind.ROSTER, ROSTER_DOC_ID)
         if rdoc is not None and isinstance(rdoc.body, dict):
             self.roster = Roster.model_validate(rdoc.body)  # the PC's roster wins over the parameter
@@ -331,7 +357,114 @@ class AgentCore:
             self.robot.cancel_navigation()
         self._drop_control(reason)
 
+    # ------------------------------------------------------------------ tuning and calibration
+    def tuning_values(self) -> dict[str, float]:
+        return self.tuning.resolved() if self.tuning else defaults()
+
+    def _apply_cameras(self) -> None:
+        """Camera field of view for the rule bearings from the calibrated focal lengths."""
+        if self.tuning is None:
+            return  # keep the agent parameter (camera_hfov_rad) until intrinsics are calibrated
+        values = self.tuning.values
+        for cam in CAMERAS:
+            if cam in self.rules.cameras and f"camera.{cam}.fx" in values:
+                geo = self.rules.cameras[cam]
+                fov = hfov_rad(camera_intrinsics(values, cam)["fx"])
+                self.rules.cameras[cam] = CameraGeometry(geo.yaw_rad, fov, geo.x_m)
+
+    def _apply_tuning(self, ps: ParamSet, user: str) -> None:
+        old = self.tuning.values if self.tuning else {}
+        diff = changed(old, ps.values)
+        self.tuning = ps
+        live_base = {SPECS[n].ros_name for n in diff if SPECS[n].live and SPECS[n].target is ParamTarget.BASE}
+        if live_base:
+            base = ros_overrides(ps.values, ParamTarget.BASE)
+            ok, msg = self.robot.apply_params({k: float(v) for k, v in base.items() if k in live_base})
+            if not ok:
+                self._log(LogLevel.WARNING, "params", f"live parameters not applied: {msg}")
+        self._apply_cameras()
+        live = [n for n in diff if SPECS[n].live]
+        later = [n for n in diff if not SPECS[n].live]
+        self._event("params", f"parameters v{ps.params_version}: {len(live)} applied now"
+                    + (f", {len(later)} after restart ({', '.join(later)})" if later else ""), user,
+                    version=ps.params_version, live=live, restart=later)
+
+    def _camera_call(self, camera: str, op: str) -> tuple[bool, str]:
+        return self.robot.camera_calibration(camera, op)
+
+    def _calibrate(self, p: dict[str, Any], user: str) -> tuple[bool, str, dict[str, Any]]:
+        action, session = str(p["action"]), str(p["session_id"])
+        cal = self.calib
+        if action == "status":
+            if cal is None or cal.session_id != session:
+                return True, "no calibration", {"calibration": None}
+            cal.last_seen = self.now
+            return True, cal.proc.phase, {"calibration": cal.status()}
+        if self.state is not AgvState.MANUAL or not self.control_session or self.control_session != session:
+            return False, "take manual control first (the wizard needs the control lock)", {}
+        try:
+            if action == "start":
+                if cal is not None and cal.session_id == session and cal.proc.phase in ("running", "input"):
+                    return False, f"{cal.proc.TITLE} is still running: cancel it first", {}
+                inputs = {k: float(v) for k, v in dict(p.get("inputs") or {}).items()}
+                self.calib = cal = Session.start(session, str(p["procedure"]), inputs, self.tuning_values(),
+                                                 self.params.calib, self._camera_call, self.now)
+                self._event("calibration", f"{cal.proc.TITLE} started", user, procedure=cal.proc.NAME)
+            elif cal is None or cal.session_id != session:
+                return False, "no calibration running", {}
+            elif action == "next":
+                cal.proc.next(self.now)
+            elif action == "input":
+                cal.proc.give({k: float(v) for k, v in dict(p.get("inputs") or {}).items()}, self.now)
+            elif action == "cancel":
+                self._end_calibration("cancelled by the user")
+            else:
+                return False, f"unknown action {action}", {}
+        except CalibrationError as exc:
+            return False, str(exc), {"calibration": cal.status() if cal else None}
+        cal.last_seen = self.now
+        if cal.proc.phase == "done":
+            self._event("calibration", f"{cal.proc.TITLE} done: {cal.proc.message}", user,
+                        procedure=cal.proc.NAME, proposal=cal.proc.proposal)
+        return True, cal.proc.message, {"calibration": cal.status()}
+
+    def _end_calibration(self, reason: str) -> None:
+        cal = self.calib
+        if cal is None or cal.finished:
+            return
+        cal.proc.phase, cal.proc.message = "cancelled", reason
+        self._event("calibration", f"{cal.proc.TITLE} cancelled: {reason}", procedure=cal.proc.NAME)
+        if self._calib_moving:
+            self.robot.send_teleop(0.0, 0.0, 0.0)
+            self._calib_moving = False
+
+    def _tick_calibration(self, now: float) -> tuple[float, float, float] | None:
+        """Wizard motion for this cycle, or None when the wizard is not driving (teleop applies)."""
+        cal = self.calib
+        if cal is None or cal.finished:
+            self._calib_moving = False
+            return None
+        if now - cal.last_seen > self.params.calib.keepalive_timeout_s:
+            self._end_calibration("the UI stopped polling (keepalive)")
+            return (0.0, 0.0, 0.0)
+        phase = cal.proc.phase
+        cmd = cal.proc.update(self.view, self.robot.scan_points(), now)
+        if cal.proc.phase == "done" and phase != "done":
+            self._event("calibration", f"{cal.proc.TITLE} done: {cal.proc.message}", procedure=cal.proc.NAME,
+                        proposal=cal.proc.proposal)
+        elif cal.proc.phase == "failed" and phase != "failed":
+            self._event("calibration", f"{cal.proc.TITLE} failed: {cal.proc.message}", procedure=cal.proc.NAME)
+        if cal.proc.phase != "running" and not self._calib_moving:
+            return None
+        self._calib_moving = cal.proc.MOVES and cal.proc.phase == "running"
+        if self._calib_moving and self.rule_effect.hold:
+            cal.proc.message = "held by a detection stop rule: waiting until it clears"
+        c = self.params.calib
+        vmax = min(c.max_speed_m_s, self.limits.manual_max_speed_m_s, self.speed_limit)
+        return clamp_velocity(cmd[0], cmd[1], cmd[2], vmax, min(c.max_yaw_rate_rad_s, self.limits.max_yaw_rate_rad_s))
+
     def _drop_control(self, reason: str) -> None:
+        self._end_calibration(f"manual control ended ({reason})")
         if not self.control_session:
             return
         self.control_session = ""
@@ -402,9 +535,15 @@ class AgentCore:
                 self._set_state(AgvState.IDLE, f"goal {view.nav_result.value}")
 
         if self.state is AgvState.MANUAL:
-            if now - self.last_teleop > self.limits.deadman_timeout_s:
-                self.teleop_target = (0.0, 0.0, 0.0)  # dead-man (rule 5)
-            self.robot.send_teleop(*self._rule_limited(self.teleop_target))
+            wizard = self._tick_calibration(now)
+            if wizard is not None:
+                self.robot.send_teleop(*self._rule_limited(wizard))
+            else:
+                if now - self.last_teleop > self.limits.deadman_timeout_s:
+                    self.teleop_target = (0.0, 0.0, 0.0)  # dead-man (rule 5)
+                self.robot.send_teleop(*self._rule_limited(self.teleop_target))
+        elif self.calib is not None and not self.calib.finished:
+            self._end_calibration(f"AGV left manual control ({self.state.value})")
 
     def set_link(self, info: LinkInfo) -> None:
         """Active network link from the link monitor; a change of link type is a failover event."""
@@ -428,10 +567,12 @@ class AgentCore:
                 ok, msg, data = self._dispatch(req)
             except (KeyError, TypeError, ValueError) as exc:
                 ok, msg, data = False, f"bad parameters: {exc}", {}
-        if req.command not in QUIET_COMMANDS:
+        poll = req.command is CommandName.CALIBRATE and req.params.get("action") in QUIET_CALIBRATION
+        if req.command not in QUIET_COMMANDS and not poll:
             self._activity_t = now
-        self._event("command", f"{req.command.value}: {'ok' if ok else 'rejected'} {msg}".strip(), req.user,
-                    command=req.command.value, ok=ok, role=req.role.value)
+        if not poll:
+            self._event("command", f"{req.command.value}: {'ok' if ok else 'rejected'} {msg}".strip(), req.user,
+                        command=req.command.value, ok=ok, role=req.role.value)
         return CommandReply(agv_id=self.agv_id, stamp=now, request_id=req.request_id, ok=ok, message=msg,
                             state=self.state, data=data)
 
@@ -581,6 +722,8 @@ class AgentCore:
         if c is CommandName.REBOOT:
             ok, msg = self.robot.reboot()
             return ok, msg, {}
+        if c is CommandName.CALIBRATE:
+            return self._calibrate(p, user)
         return False, f"unsupported command {c.value}", {}
 
     def _goal_from(self, c: CommandName, p: dict[str, Any]) -> _Goal | str:
@@ -959,6 +1102,8 @@ class AgentCore:
             self.roster = parsed
         elif isinstance(parsed, DetectionRules):
             self.rules.set_rules(parsed.rules)
+        elif isinstance(parsed, ParamSet):
+            self._apply_tuning(parsed, req.user)
         self._event("config", f"{kind.value} {doc_id} v{version} stored", req.user)
         return reply(True, "stored", doc_id=doc_id, version=version, checksum=checksum)
 

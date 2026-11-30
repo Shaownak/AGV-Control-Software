@@ -40,6 +40,27 @@ export interface paths {
         patch: operations["patch_agv_api_v1_agvs__agv_id__patch"];
         trace?: never;
     };
+    "/api/v1/agvs/{agv_id}/calibration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Calibration
+         * @description Drive a calibration wizard on the AGV (needs the control lock's session). Status polls are not audited;
+         *     every other action is.
+         */
+        post: operations["calibration_api_v1_agvs__agv_id__calibration_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agvs/{agv_id}/commands": {
         parameters: {
             query?: never;
@@ -160,6 +181,64 @@ export interface paths {
          * @description Stop SLAM, have the AGV save the map, download it and store it as a new PC version.
          */
         post: operations["stop_mapping_api_v1_agvs__agv_id__mapping_stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agvs/{agv_id}/params": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Params */
+        get: operations["get_params_api_v1_agvs__agv_id__params_get"];
+        /**
+         * Put Params
+         * @description Save the values as a new version and publish it to the AGV (live parameters apply at once).
+         */
+        put: operations["put_params_api_v1_agvs__agv_id__params_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agvs/{agv_id}/params/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rollback Params
+         * @description Publish an older version's values again, as a new version that records where it came from.
+         */
+        post: operations["rollback_params_api_v1_agvs__agv_id__params_rollback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agvs/{agv_id}/params/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Param Versions */
+        get: operations["param_versions_api_v1_agvs__agv_id__params_versions_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -630,6 +709,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/params/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalog */
+        get: operations["catalog_api_v1_params_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/route-graphs": {
         parameters: {
             query?: never;
@@ -842,6 +938,22 @@ export interface components {
             /** User */
             user: string;
         };
+        /** CalibrationBody */
+        CalibrationBody: {
+            /** Action */
+            action: string;
+            /** Inputs */
+            inputs?: {
+                [key: string]: number;
+            };
+            /**
+             * Procedure
+             * @default
+             */
+            procedure?: string;
+            /** Session Id */
+            session_id: string;
+        };
         /** CommandBody */
         CommandBody: {
             command: components["schemas"]["CommandName"];
@@ -854,7 +966,7 @@ export interface components {
          * CommandName
          * @enum {string}
          */
-        CommandName: "ping" | "enable_motion" | "disable_motion" | "pause" | "resume" | "soft_estop" | "release_estop" | "clear_faults" | "set_speed_limit" | "goto_node" | "goto_pose" | "start_mission" | "cancel_mission" | "signal" | "set_loaded" | "acquire_control" | "release_control" | "start_mapping" | "stop_mapping" | "home_steering" | "self_test" | "reboot";
+        CommandName: "ping" | "enable_motion" | "disable_motion" | "pause" | "resume" | "soft_estop" | "release_estop" | "clear_faults" | "set_speed_limit" | "goto_node" | "goto_pose" | "start_mission" | "cancel_mission" | "signal" | "set_loaded" | "acquire_control" | "release_control" | "start_mapping" | "stop_mapping" | "home_steering" | "self_test" | "reboot" | "calibrate";
         /** CommandReply */
         CommandReply: {
             /** Agv Id */
@@ -1212,6 +1324,77 @@ export interface components {
              */
             name?: string;
         };
+        /** ParamSpecOut */
+        ParamSpecOut: {
+            /** Default */
+            default: number;
+            /** Description */
+            description: string;
+            /** Group */
+            group: string;
+            /** Hardware Todo */
+            hardware_todo: boolean;
+            /** Live */
+            live: boolean;
+            /** Max */
+            max: number;
+            /** Min */
+            min: number;
+            /** Name */
+            name: string;
+            /** Target */
+            target: string;
+            /** Unit */
+            unit: string;
+        };
+        /** ParamVersionInfo */
+        ParamVersionInfo: {
+            /** Based On */
+            based_on: number;
+            /** Changed */
+            changed: string[];
+            /** Created At */
+            created_at: number;
+            /** Created By */
+            created_by: string;
+            /** Note */
+            note: string;
+            /** Version */
+            version: number;
+        };
+        /** ParamsBody */
+        ParamsBody: {
+            /** Base Version */
+            base_version?: number | null;
+            /**
+             * Note
+             * @default
+             */
+            note?: string;
+            /** Values */
+            values: {
+                [key: string]: number;
+            };
+        };
+        /** ParamsOut */
+        ParamsOut: {
+            /** Agv Id */
+            agv_id: number;
+            /** Agv Version */
+            agv_version?: number | null;
+            /** Live */
+            live?: string[];
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            } | null;
+            /** Restart */
+            restart?: string[];
+            /** Results */
+            results?: {
+                [key: string]: components["schemas"]["PublishResult"];
+            };
+        };
         /** PasswordBody */
         PasswordBody: {
             /** New Password */
@@ -1268,6 +1451,16 @@ export interface components {
          * @enum {string}
          */
         Role: "operator" | "engineer" | "admin";
+        /** RollbackBody */
+        RollbackBody: {
+            /**
+             * Note
+             * @default
+             */
+            note?: string;
+            /** Version */
+            version: number;
+        };
         /** RosterBody */
         RosterBody: {
             /** Agv Ids */
@@ -1554,6 +1747,41 @@ export interface operations {
             };
         };
     };
+    calibration_api_v1_agvs__agv_id__calibration_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agv_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalibrationBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandReply"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     send_command_api_v1_agvs__agv_id__commands_post: {
         parameters: {
             query?: never;
@@ -1805,6 +2033,140 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_params_api_v1_agvs__agv_id__params_get: {
+        parameters: {
+            query?: {
+                version?: number | null;
+            };
+            header?: never;
+            path: {
+                agv_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParamsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_params_api_v1_agvs__agv_id__params_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agv_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParamsBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParamsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rollback_params_api_v1_agvs__agv_id__params_rollback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agv_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RollbackBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParamsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    param_versions_api_v1_agvs__agv_id__params_versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agv_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParamVersionInfo"][];
                 };
             };
             /** @description Validation Error */
@@ -2765,6 +3127,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_api_v1_params_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParamSpecOut"][];
                 };
             };
         };

@@ -21,6 +21,11 @@
 .PARAMETER Count
   With sim-serve (2D simulator): number of AGVs, 1-5. AGV i publishes its fleet API on 127.0.0.1:(7447+i); with
   more than one they all start localized on one shared map of the hall.
+.PARAMETER StartPose
+  With sim-serve and one AGV: start pose "x,y,yaw" in the hall (default: the world's 3,3,0).
+.PARAMETER SimArgs
+  With sim-serve: extra launch arguments, e.g. simulated sensor errors for the calibration wizards
+  "sim_encoder_scale:=1.05 sim_gyro_bias_rad_s:=0.01 sim_lidar_yaw_error_rad:=0.035".
 .EXAMPLE
   .\scripts\robot.ps1 test
   .\scripts\robot.ps1 sim-agent -Gazebo
@@ -34,7 +39,9 @@ param(
     [ValidateRange(1, 5)]
     [int]$Count = 1,
     [ValidateRange(1, 100)]
-    [int]$Battery = 80  # sim-serve: start charge of the simulated batteries (%)
+    [int]$Battery = 80,  # sim-serve: start charge of the simulated batteries (%)
+    [string]$StartPose = "",  # sim-serve, one AGV: start pose "x,y,yaw" in the hall
+    [string]$SimArgs = ""  # sim-serve: extra launch args, e.g. "sim_encoder_scale:=1.05 sim_gyro_bias_rad_s:=0.01"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -62,7 +69,8 @@ switch ($Action) {
         # so the WebRTC candidate is 127.0.0.1 (published ports)
         $ports += @("-p", "8889:8889", "-p", "8189:8189/udp", "-e", "MTX_WEBRTCADDITIONALHOSTS=127.0.0.1")
         docker compose -f $compose run --rm --name fcs-sim-serve @ports -e "SIM_MODE=$simMode" -e "AGV_COUNT=$n" `
-            -e "SIM_BATTERY_PCT=$Battery" dev bash /ws/src/robot/docker/sim_serve.sh
+            -e "SIM_BATTERY_PCT=$Battery" -e "START_POSE=$StartPose" -e "SIM_ARGS=$SimArgs" `
+            dev bash /ws/src/robot/docker/sim_serve.sh
     }
     "pi-image" {
         $out = Join-Path $root "robot/docker/out"

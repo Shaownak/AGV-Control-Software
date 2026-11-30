@@ -37,6 +37,7 @@ packaging with the backend service comes in P4.3). `fcs-ui.exe --kiosk` starts f
 | Native (Tauri) | window, tray icon (left click shows, menu Show/Quit), OS notifications for error/critical alarms, full screen / `--kiosk`, strict CSP |
 | Camera panel (P2.3) | In the Fleet context panel of the selected AGV: one button per camera the AGV reports, live WebRTC video played straight from the AGV's MediaMTX (WHEP, `lib/whep.ts`, retries while the stream starts), the AGV's detections drawn on top (`lib/overlay.ts`, people in red, vehicles in amber, stale boxes hidden after 1.5 s), detections on/off. The stream is requested through `POST /api/v1/agvs/{id}/video` (start, keepalive every 5 s, stop on close); the AGV stops it 15 s after the last keepalive. The desktop CSP allows WHEP on port 8889. |
 | Settings (P3.5) | Site roster (AGV ids, out of service, publish to the AGVs) and the detection rules editor (class, zone, distance, action slow/stop/alarm, speed, min score, hold; live validation; publish to all AGVs with per-AGV results) |
+| Tuning (P3.6) | Per-AGV parameters (live / after-restart marks, range checks), save as a version with a note, version history with rollback; calibration wizards with control lock, prompts, live plots and proposals copied into the draft. Roles from one table (`api/permissions.ts`) |
 | Later | Missions, Tuning, Settings, launch at login |
 
 ## Layout

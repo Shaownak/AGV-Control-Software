@@ -15,9 +15,12 @@ from typing import Any, ClassVar
 import rclpy
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from fleet_api.limits import SafetyLimits
+from fleet_api.params import SPECS, ParamTarget
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
+from rcl_interfaces.msg import SetParametersResult
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import BatteryState, Imu, JointState, Range
 from std_msgs.msg import Bool, Float64
@@ -28,11 +31,12 @@ from agv_interfaces.srv import HomeSteering
 
 from . import mega_config
 from .arduino_link import ArduinoLink, LinkState, SerialTransport, Transport
-from .core import CoreParams, DriverCore
+from .core import CoreParams, DriverCore, modules_from
 from .driver import BaseDriver, BaseSnapshot
 from .gazebo_hw import GazeboHubMotorBus, GazeboMega
 from .hub_motor_bus import BusParams, HubMotorBus, M0601Bus, MockHubMotorBus
 from .mock_arduino import MockArduino
+from .odometry import Odometry as WheelOdometry
 from .protocol import SONAR_NO_ECHO
 from .sim_battery import SimBattery
 from .swerve import SwerveGeometry
@@ -47,6 +51,9 @@ ODOM_POSE_VAR = 0.01
 ODOM_TWIST_VAR = 0.005
 IMU_GYRO_VAR = 1e-4
 IMU_ACCEL_VAR = 1e-2
+# Tunable parameters set on the running node (fleet_api.params, target base, live): ROS name -> (min, max).
+LIVE_PARAMS: dict[str, tuple[float, float]] = {
+    s.ros_name: (s.min, s.max) for s in SPECS.values() if s.target is ParamTarget.BASE and s.live}
 
 
 def _yaw_to_quat(yaw: float) -> tuple[float, float, float, float]:
@@ -106,6 +113,7 @@ class BaseDriverNode(Node):
         transport: Transport
         self._mock_mega: MockArduino | None = None
         self._gz: GazeboIO | None = None
+        self._mock_bus: MockHubMotorBus | None = None
         bus: HubMotorBus
         clock = self._now
         if p["hardware"] == "mock":
@@ -117,7 +125,10 @@ class BaseDriverNode(Node):
                 drive_drain_pct_min=p["sim_battery_drive_drain_pct_min"])
             # Dock contacts of the simulated world (sim_scan): closed contacts charge the simulated battery.
             self.create_subscription(Bool, "sim/dock_contact", self._on_dock_contact, 10)
-            transport, bus = self._mock_mega, MockHubMotorBus(bus_params, clock=clock)
+            mock_bus = MockHubMotorBus(bus_params, clock=clock)
+            mock_bus.encoder_scale = float(p["sim_encoder_scale"])
+            self._mock_bus = mock_bus
+            transport, bus = self._mock_mega, mock_bus
         elif p["hardware"] == "gazebo":
             self.get_logger().info("hardware=gazebo: simulated Mega safety chain, steering and wheels in Gazebo")
             mega = GazeboMega(clock=clock)
@@ -130,6 +141,13 @@ class BaseDriverNode(Node):
         core = DriverCore(CoreParams(limits, geometry, p["max_yaw_accel_rad_s2"]))
         self.driver = BaseDriver(core, ArduinoLink(transport, mega_values, clock=clock), bus, bus_params)
         self.p = p
+        self._apply_live(p)
+        # Simulation ground truth (true wheel speeds): the simulated LiDAR and gyro follow it, so a simulated
+        # encoder error shows up in odometry exactly like a wrong wheel diameter would on the real AGV.
+        self._truth = WheelOdometry(geometry) if self._mock_bus is not None else None
+        self._truth_last: float | None = None
+        self.pub_truth = self.create_publisher(Odometry, "sim/truth_odom", 10) if self._truth else None
+        self.add_on_set_parameters_callback(self._on_set_params)
         self._next_diag = 0.0
         self._next_base_status = 0.0
         self._last_reason = ""
@@ -186,6 +204,15 @@ class BaseDriverNode(Node):
             "battery_full_v": 16.8,
             "sonar_fov_rad": 0.26,
             "sonar_min_range_m": 0.02,
+            # Calibration (fleet_api.params; the agent sets the live ones, the launch file passes the stored set).
+            "odom_linear_scale": 1.0,
+            "odom_angular_scale": 1.0,
+            "gyro_bias_z_rad_s": 0.0,
+            "motor_speed_kp": 1.0,  # TODO(hardware): M0601 speed loop gains
+            "motor_speed_ki": 0.0,
+            # hardware:=mock only: simulated sensor errors the calibration wizards should find
+            "sim_encoder_scale": 1.0,  # reported wheel speed = true speed * this
+            "sim_gyro_bias_rad_s": 0.0,
         }
         out: dict[str, Any] = {k: self.declare_parameter(k, v).value for k, v in defaults.items()}
         out["mega"] = {e.name: int(self.declare_parameter(f"mega.{e.name}", e.default).value)
@@ -194,6 +221,11 @@ class BaseDriverNode(Node):
             raise ValueError("loop_rate_hz must be in [10, 200]")
         if not 0.0 < out["battery_empty_v"] < out["battery_full_v"]:
             raise ValueError("battery_empty_v must be below battery_full_v")
+        for name, (lo, hi) in LIVE_PARAMS.items():
+            if not lo <= float(out[name]) <= hi:
+                raise ValueError(f"{name} must be in [{lo}, {hi}]")
+        if not 0.5 <= out["sim_encoder_scale"] <= 1.5 or abs(out["sim_gyro_bias_rad_s"]) > 0.2:
+            raise ValueError("sim_encoder_scale must be in [0.5, 1.5] and |sim_gyro_bias_rad_s| <= 0.2")
         if len(out["motor_invert"]) != 2:
             raise ValueError("motor_invert needs two entries")
         if not out["hardware"]:
@@ -208,6 +240,39 @@ class BaseDriverNode(Node):
         if self.get_parameter("use_sim_time").value:
             return float(self.get_clock().now().nanoseconds) * 1e-9
         return time.monotonic()
+
+    def _apply_live(self, values: dict[str, Any]) -> None:
+        odom = self.driver.odom
+        odom.linear_scale = float(values.get("odom_linear_scale", odom.linear_scale))
+        odom.angular_scale = float(values.get("odom_angular_scale", odom.angular_scale))
+        if "gyro_bias_z_rad_s" in values:
+            self.p["gyro_bias_z_rad_s"] = float(values["gyro_bias_z_rad_s"])
+        if "motor_speed_kp" in values or "motor_speed_ki" in values:
+            self.p.update({k: float(v) for k, v in values.items() if k in ("motor_speed_kp", "motor_speed_ki")})
+            set_gains = getattr(self.driver.bus, "set_gains", None)
+            try:
+                if set_gains is not None:
+                    set_gains(self.p["motor_speed_kp"], self.p["motor_speed_ki"])
+            except NotImplementedError:
+                self.get_logger().warn("hub motor gains not sent: TODO(hardware) M0601 protocol")
+
+    def _on_set_params(self, params: list[Parameter]) -> SetParametersResult:
+        """Live calibration values from the agent (fleet_api.params). Everything else applies at the next start."""
+        changes: dict[str, float] = {}
+        for prm in params:
+            if prm.name == "use_sim_time":
+                continue
+            if prm.name not in LIVE_PARAMS:
+                return SetParametersResult(successful=False, reason=f"{prm.name} applies at the next start")
+            lo, hi = LIVE_PARAMS[prm.name]
+            v = prm.value
+            if not isinstance(v, int | float) or isinstance(v, bool) or not lo <= float(v) <= hi:
+                return SetParametersResult(successful=False, reason=f"{prm.name} must be a number in [{lo}, {hi}]")
+            changes[prm.name] = float(v)
+        if changes:
+            self._apply_live(changes)
+            self.get_logger().info("calibration applied: " + ", ".join(f"{k}={v:g}" for k, v in changes.items()))
+        return SetParametersResult(successful=True)
 
     # ---- callbacks -------------------------------------------------------------------------------
     def _on_cmd(self, msg: Twist, manual: bool) -> None:
@@ -252,9 +317,19 @@ class BaseDriverNode(Node):
             self._gz.after_step()
         if self._mock_mega is not None:
             self._mock_mega.speed_m_s = math.hypot(snap.odom.vx_m_s, snap.odom.vy_m_s)
-        if self._mock_mega is not None:  # simulated gyro = odometry yaw rate (keeps the EKF consistent in sim)
-            self._mock_mega.gyro_z_cdeg_s = max(-32768, min(32767, round(snap.odom.wz_rad_s / CDEG_TO_RAD)))
         stamp = self.get_clock().now().to_msg()
+        wz_true = snap.odom.wz_rad_s
+        if self._truth is not None and self._mock_bus is not None and self.pub_truth is not None:
+            e = self._mock_bus.encoder_scale
+            wheels = (snap.wheel_speed_measured_m_s[0] / e, snap.wheel_speed_measured_m_s[1] / e)
+            dt = 0.0 if self._truth_last is None else now - self._truth_last
+            self._truth_last = now
+            truth = self._truth.update(modules_from(snap.steer_measured_rad, wheels), dt)
+            wz_true = truth.wz_rad_s
+            self._publish_odom_msg(self.pub_truth, truth, stamp)
+        if self._mock_mega is not None:  # simulated gyro = true yaw rate (+ simulated bias)
+            gyro = (wz_true + float(self.p["sim_gyro_bias_rad_s"])) / CDEG_TO_RAD
+            self._mock_mega.gyro_z_cdeg_s = max(-32768, min(32767, round(gyro)))
         self._publish_odom(snap, stamp)
         self._publish_steering(snap, stamp)
         link = self.driver.link
@@ -281,7 +356,9 @@ class BaseDriverNode(Node):
             self._publish_diag(snap, stamp)
 
     def _publish_odom(self, snap: BaseSnapshot, stamp: Any) -> None:
-        o = snap.odom
+        self._publish_odom_msg(self.pub_odom, snap.odom, stamp)
+
+    def _publish_odom_msg(self, pub: Any, o: Any, stamp: Any) -> None:
         msg = Odometry()
         msg.header.stamp = stamp
         msg.header.frame_id = self.p["odom_frame"]
@@ -297,7 +374,7 @@ class BaseDriverNode(Node):
             msg.twist.covariance[i] = ODOM_TWIST_VAR
         for i in (14, 21, 28):  # z, roll, pitch: not observed
             msg.pose.covariance[i] = msg.twist.covariance[i] = 1e6
-        self.pub_odom.publish(msg)
+        pub.publish(msg)
 
     def _publish_steering(self, snap: BaseSnapshot, stamp: Any) -> None:
         msg = SteeringState()
@@ -321,6 +398,7 @@ class BaseDriverNode(Node):
             a * G_M_S2 / 1000.0 for a in imu.accel_mg)
         msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z = (
             w * CDEG_TO_RAD for w in imu.gyro_cdeg_s)
+        msg.angular_velocity.z -= float(self.p["gyro_bias_z_rad_s"])  # calibrated offset (imu wizard)
         for i in (0, 4, 8):
             msg.angular_velocity_covariance[i] = IMU_GYRO_VAR
             msg.linear_acceleration_covariance[i] = IMU_ACCEL_VAR

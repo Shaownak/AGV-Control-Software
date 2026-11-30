@@ -242,3 +242,36 @@ def test_9_detection_rules_published_to_agvs(env: dict[str, Any]) -> None:
     env["app"].state.fcs.store.flush()
     actions = {a["action"] for a in c.get("/api/v1/audit", headers=admin, params={"limit": 500}).json()}
     assert {"set_detection_rules", "publish_detection_rules"} <= actions
+
+
+def test_10_params_versions_publish_and_rollback(env: dict[str, Any]) -> None:
+    c, admin, eng, op = env["client"], env["admin"], env["eng"], env["op"]
+    cat = c.get("/api/v1/params/catalog", headers=op).json()
+    assert {"odometry.linear_scale", "lidar.yaw_rad", "camera.front.fx"} <= {s["name"] for s in cat}
+    assert c.get("/api/v1/agvs/1/params", headers=op).json()["params"] is None
+    body = {"values": {"odometry.linear_scale": 1.03}, "note": "odometry wizard", "base_version": 0}
+    assert c.put("/api/v1/agvs/1/params", headers=op, json=body).status_code == 403
+    bad = {"values": {"odometry.linear_scale": 3.0}}
+    assert c.put("/api/v1/agvs/1/params", headers=eng, json=bad).status_code == 400
+    r = c.put("/api/v1/agvs/1/params", headers=eng, json=body).json()
+    assert r["params"]["params_version"] == 1 and r["results"]["1"]["ok"], r
+    assert r["live"] == ["odometry.linear_scale"] and r["restart"] == []
+    assert c.put("/api/v1/agvs/1/params", headers=eng, json=body).status_code == 409  # stale base_version
+    r2 = c.put(
+        "/api/v1/agvs/1/params",
+        headers=eng,
+        json={"values": {"odometry.linear_scale": 1.03, "lidar.yaw_rad": 3.10}, "base_version": 1},
+    ).json()
+    assert r2["params"]["params_version"] == 2 and r2["restart"] == ["lidar.yaw_rad"]
+    rb = c.post("/api/v1/agvs/1/params/rollback", headers=eng, json={"version": 1}).json()
+    assert rb["params"]["params_version"] == 3 and rb["params"]["based_on"] == 1
+    assert rb["params"]["values"] == {"odometry.linear_scale": 1.03} and rb["restart"] == ["lidar.yaw_rad"]
+    vers = c.get("/api/v1/agvs/1/params/versions", headers=op).json()
+    assert [v["version"] for v in vers] == [1, 2, 3] and vers[2]["note"] == "rollback to v1"
+    assert vers[1]["changed"] == ["lidar.yaw_rad"] and vers[1]["created_by"] == "erik"
+    assert c.get("/api/v1/agvs/1/params", headers=op).json()["agv_version"] == 3
+    assert c.get("/api/v1/agvs/1/params?version=2", headers=op).json()["params"]["params_version"] == 2
+    assert c.post("/api/v1/agvs/1/params/rollback", headers=eng, json={"version": 9}).status_code == 404
+    env["app"].state.fcs.store.flush()
+    actions = {a["action"] for a in c.get("/api/v1/audit", headers=admin, params={"limit": 500}).json()}
+    assert {"set_params", "rollback_params", "publish_params"} <= actions

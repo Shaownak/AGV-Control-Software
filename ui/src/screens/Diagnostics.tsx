@@ -4,6 +4,7 @@ import { CircleAlert, CircleCheck, CircleHelp, Clock, Download, Play, RefreshCw,
 import { useState } from "react";
 
 import { useAuth } from "../api/auth";
+import { useCan } from "../api/permissions";
 import { ApiError } from "../api/client";
 import { sendCommand, useAgvEvents, useAgvLogs, useDiagnostics, useFaultLibrary } from "../api/queries";
 import { isStale, useTelemetry } from "../api/telemetry";
@@ -112,7 +113,7 @@ function HealthChecks({ report }: { report: HealthReportOut }) {
 
 function HealthTab({ agvId }: { agvId: number }) {
   const diag = useDiagnostics(agvId);
-  const canTest = useAuth((s) => s.can("engineer"));
+  const canTest = useCan("self_test");
   const [selfTest, setSelfTest] = useState<{ at: number; report: HealthReportOut } | null>(null);
   const [busy, setBusy] = useState(false);
   const d = diag.data;
@@ -376,7 +377,7 @@ function LibraryTab() {
 
 // ------------------------------------------------------------------ screen
 
-function AgvPicker() {
+export function AgvPicker() {
   const agvs = useTelemetry((s) => s.agvs);
   const config = useTelemetry((s) => s.config);
   const { selected, select } = useUi();

@@ -81,6 +81,7 @@ the result to its local audit log and emits an `EventMsg`. The backend also audi
 | `start_mapping` / `stop_mapping` | `map_id` | engineer | slam_toolbox |
 | `home_steering` | `module_mask` | engineer | |
 | `self_test` | `checks` | engineer | reply carries a `HealthReport` |
+| `calibrate` | `action` (start/next/input/cancel/status), `session_id`, `procedure`, `inputs` | engineer | calibration wizard inside manual control (control holder only); reply `data.calibration` = wizard status (docs/tuning.md §4) |
 | `reboot` | — | admin | Pi reboot |
 
 `CommandReply`: `request_id`, `ok`, `message`, `state` (after the command), optional `data` map.

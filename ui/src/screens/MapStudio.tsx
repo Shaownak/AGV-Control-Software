@@ -3,7 +3,7 @@
 import { Crosshair, FileUp, Map as MapIcon, Play, Send, Square, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { useAuth } from "../api/auth";
+import { useCan } from "../api/permissions";
 import { ApiError } from "../api/client";
 import {
   sendGoal,
@@ -44,7 +44,7 @@ function useAgvOptions() {
 function MapList({ selected, onSelect }: { selected: string | null; onSelect: (id: string | null) => void }) {
   const maps = useMaps();
   const del = useDeleteMap();
-  const canEdit = useAuth((s) => s.can("engineer"));
+  const canEdit = useCan("edit_maps");
   const [confirm, setConfirm] = useState<MapMeta | null>(null);
   const list = maps.data ?? [];
 
@@ -202,7 +202,7 @@ function ImportMap({ onImported }: { onImported: (id: string) => void }) {
 
 function MappingCard({ onSaved }: { onSaved: (id: string) => void }) {
   const agvs = useAgvOptions();
-  const canEdit = useAuth((s) => s.can("engineer"));
+  const canEdit = useCan("edit_maps");
   const stop = useStopMapping();
   const [agvId, setAgvId] = useState<number | null>(null);
   const [mappingOn, setMappingOn] = useState<number | null>(null);
@@ -285,7 +285,7 @@ function MappingCard({ onSaved }: { onSaved: (id: string) => void }) {
 
 function PublishCard({ map }: { map: MapMeta | null }) {
   const agvs = useAgvOptions();
-  const canEdit = useAuth((s) => s.can("engineer"));
+  const canEdit = useCan("edit_maps");
   const pub = usePublishMap();
   const [chosen, setChosen] = useState<Set<number>>(new Set());
   const [activate, setActivate] = useState(true);

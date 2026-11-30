@@ -61,6 +61,9 @@ def clamp_rpm(rpm: float, max_rpm: float) -> float:
     return max(-max_rpm, min(max_rpm, rpm))
 
 
+MIN_SIM_KP = 0.1  # below this the simulated motor would barely move
+
+
 class MockHubMotorBus:
     """First-order speed model per motor with position integration and fault injection."""
 
@@ -79,6 +82,17 @@ class MockHubMotorBus:
         self._pos = [0.0] * n
         self._faults = [MotorFault.NONE] * n
         self._last = [0.0] * n
+        self.kp = 1.0  # speed loop gain: the simulated response time is tau_s / kp (drive.speed_kp)
+        self.encoder_scale = 1.0  # simulated encoder error: reported speed = true speed * encoder_scale
+
+    def set_gains(self, kp: float, ki: float) -> None:
+        """Speed loop gains (fleet_api.params drive.speed_kp / speed_ki). The mock models kp only."""
+        if not (math.isfinite(kp) and kp >= 0 and math.isfinite(ki) and ki >= 0):
+            raise ValueError("gains must be finite and >= 0")
+        self.kp = kp
+
+    def true_speed_rpm(self, motor_id: int) -> float:
+        return self._speed[motor_id]
 
     def _now(self) -> float:
         return float(self._clock())  # type: ignore[operator]
@@ -124,7 +138,8 @@ class MockHubMotorBus:
         dt = max(0.0, now - self._last[motor_id])
         self._last[motor_id] = now
         target = 0.0 if self._faults[motor_id] & ~MotorFault.COMM_TIMEOUT else self._target[motor_id]
-        alpha = 1.0 - math.exp(-dt / self.tau_s) if self.tau_s > 0 else 1.0
+        tau = self.tau_s / max(self.kp, MIN_SIM_KP)
+        alpha = 1.0 - math.exp(-dt / tau) if tau > 0 else 1.0
         prev = self._speed[motor_id]
         self._speed[motor_id] = prev + alpha * (target - prev)
         self._pos[motor_id] += (prev + self._speed[motor_id]) / 2.0 * dt / 60.0
@@ -136,7 +151,8 @@ class MockHubMotorBus:
         if self.comm_drop_rate and self._rng.random() < self.comm_drop_rate:
             faults |= MotorFault.COMM_TIMEOUT
         current = 0.3 + 0.01 * abs(self._speed[motor_id])
-        return MotorFeedback(self._speed[motor_id], self._pos[motor_id], current, faults, self._now())
+        return MotorFeedback(self._speed[motor_id] * self.encoder_scale, self._pos[motor_id] * self.encoder_scale,
+                             current, faults, self._now())
 
 
 class M0601Bus:
@@ -154,6 +170,9 @@ class M0601Bus:
 
     def open(self) -> None:
         raise self._missing()
+
+    def set_gains(self, kp: float, ki: float) -> None:
+        raise self._missing()  # TODO(hardware): whether and how the M0601 takes speed loop gains
 
     def close(self) -> None:
         return None

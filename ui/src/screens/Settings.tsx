@@ -1,10 +1,12 @@
-// Settings (P3.5): site roster (the AGVs' zone-lock quorum base) and the detection rules the AGVs enforce.
-// Viewing needs any role; publishing needs engineer (the backend checks again).
+// Settings: site roster (the AGVs' zone-lock quorum base), the detection rules the AGVs enforce (P3.5), and users
+// and roles (P3.6). Viewing needs any role; roster and rules need engineer, users need admin (the backend checks
+// again).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Plus, Send, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, Plus, Send, Trash2, UserPlus, XCircle } from "lucide-react";
 import { useState } from "react";
 
 import { useAuth } from "../api/auth";
+import { useCan } from "../api/permissions";
 import { ApiError, api } from "../api/client";
 import type { components } from "../generated/api";
 import { Button } from "../components/ui/button";
@@ -28,6 +30,10 @@ import {
 
 type RosterOut = components["schemas"]["RosterOut"];
 type RulesOut = components["schemas"]["RulesOut"];
+type UserOut = components["schemas"]["UserOut"];
+type Role = UserOut["role"];
+const ROLES: Role[] = ["operator", "engineer", "admin"];
+const MIN_PASSWORD = 8;
 
 const INPUT = "h-9 rounded-md border border-border bg-panel-2 px-2 text-sm text-fg";
 
@@ -245,11 +251,103 @@ function RulesCard({ canEdit }: { canEdit: boolean }) {
   );
 }
 
+function UsersCard() {
+  const isAdmin = useCan("users");
+  const me = useAuth((s) => s.user);
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["users"], queryFn: () => api<UserOut[]>("/users"), enabled: isAdmin });
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState<Role>("operator");
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["users"] });
+
+  async function run(what: string, fn: () => Promise<unknown>) {
+    try {
+      await fn();
+      toast.ok(what);
+      refresh();
+    } catch (err) {
+      toast.error(`${what}: ${errorText(err)}`);
+    }
+  }
+
+  const nameOk = /^[A-Za-z0-9_.-]{2,64}$/.test(name);
+  return (
+    <Card data-testid="users-card">
+      <CardHeader>
+        <CardTitle>Users and roles</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <p className="text-muted">
+          Operators run the fleet (missions, stops, manual drive). Engineers also release E-stops, clear faults, map, edit
+          routes and missions, publish, tune and calibrate. Admins also manage users and AGV registration.
+        </p>
+        {!isAdmin ? (
+          <p className="text-muted">Only admins manage users.</p>
+        ) : (
+          <>
+            <table className="w-full text-left">
+              <thead className="text-xs text-muted"><tr><th className="p-1">User</th><th className="p-1">Role</th><th className="p-1">Active</th><th className="p-1" /></tr></thead>
+              <tbody>
+                {(q.data ?? []).map((u) => {
+                  const self = u.id === me?.id;
+                  return (
+                    <tr key={u.id} className="border-t border-border" data-testid="user-row">
+                      <td className="p-1 font-medium">{u.username}{self ? " (you)" : ""}</td>
+                      <td className="p-1">
+                        <select className={INPUT} value={u.role} disabled={self} aria-label={`role of ${u.username}`}
+                          onChange={(e) => void run(`${u.username} is now ${e.target.value}`, () => api(`/users/${u.id}`, { method: "PATCH", body: { role: e.target.value } }))}>
+                          {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                        </select>
+                      </td>
+                      <td className="p-1">
+                        <input type="checkbox" checked={u.active} disabled={self} aria-label={`${u.username} active`}
+                          onChange={(e) => void run(`${u.username} ${e.target.checked ? "enabled" : "disabled"}`, () => api(`/users/${u.id}`, { method: "PATCH", body: { active: e.target.checked } }))} />
+                      </td>
+                      <td className="p-1">
+                        <Button size="icon" variant="ghost" disabled={self} aria-label={`delete user ${u.username}`}
+                          onClick={() => void run(`${u.username} deleted`, () => api(`/users/${u.id}`, { method: "DELETE" }))}>
+                          <Trash2 className="h-4 w-4" aria-hidden />
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="flex flex-wrap items-end gap-2 border-t border-border pt-2">
+              <label className="flex flex-col gap-1">User name<input className={INPUT} value={name} onChange={(e) => setName(e.target.value)} aria-label="new user name" /></label>
+              <label className="flex flex-col gap-1">Initial password<input className={INPUT} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="new user password" /></label>
+              <label className="flex flex-col gap-1">Role
+                <select className={INPUT} value={role} onChange={(e) => setRole(e.target.value as Role)} aria-label="new user role">
+                  {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>
+              </label>
+              <Button variant="primary" disabled={!nameOk || password.length < MIN_PASSWORD}
+                onClick={() => void run(`user ${name} added`, async () => {
+                  await api("/users", { method: "POST", body: { username: name, password, role } });
+                  setName("");
+                  setPassword("");
+                })}>
+                <UserPlus className="h-4 w-4" aria-hidden /> Add user
+              </Button>
+            </div>
+            {password && password.length < MIN_PASSWORD && <p className="text-xs text-st-fault">password: at least {MIN_PASSWORD} characters</p>}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function Settings() {
-  const canEdit = useAuth((s) => s.can("engineer"));
+  const canEdit = useCan("edit_maps");
   return (
     <div className="grid h-full grid-cols-1 gap-3 overflow-y-auto p-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,2.2fr)]">
-      <RosterCard canEdit={canEdit} />
+      <div className="space-y-3">
+        <RosterCard canEdit={canEdit} />
+        <UsersCard />
+      </div>
       <RulesCard canEdit={canEdit} />
     </div>
   );

@@ -72,3 +72,17 @@ cd ..; ..\.venv\Scripts\python.exe -m ruff check .; ..\.venv\Scripts\python.exe 
 ```
 
 In the dev container: `.\scripts\robot.ps1 test`, which runs colcon build and test for all robot packages.
+
+## Calibration parameters (P3.6, docs/tuning.md)
+
+| Parameter | Default | Live | Meaning |
+|---|---|---|---|
+| `odom_linear_scale` | 1.0 (0.8–1.2) | yes | wheel odometry distance correction |
+| `odom_angular_scale` | 1.0 (0.8–1.2) | yes | wheel odometry rotation correction |
+| `gyro_bias_z_rad_s` | 0.0 (±0.1) | yes | subtracted from the published yaw rate |
+| `motor_speed_kp` / `motor_speed_ki` | 1.0 / 0.0 | yes | hub motor speed loop gains — TODO(hardware): not sent to the M0601 yet; the mock's response time is `tau / kp` |
+| `sim_encoder_scale`, `sim_gyro_bias_rad_s` | 1.0, 0.0 | no | hardware:=mock only: simulated sensor errors for the wizards |
+
+The agent sets the live ones through `base_driver/set_parameters`; other names are refused at runtime (they apply
+at the next start, from the launch file). With hardware:=mock the node also publishes `sim/truth_odom` (true wheel
+speeds), which the simulated LiDAR and gyro follow.

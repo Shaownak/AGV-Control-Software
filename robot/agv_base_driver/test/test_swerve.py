@@ -101,3 +101,18 @@ def test_wrap_and_validation() -> None:
         SwerveGeometry(track_m=0)
     with pytest.raises(ValueError):
         SwerveGeometry(steer_min_rad=0.1, steer_max_rad=1.0)
+
+
+def test_odometry_scales_apply_to_distance_and_rotation() -> None:
+    from agv_base_driver.odometry import Odometry
+
+    g = SwerveGeometry(track_m=0.4, wheel_diameter_m=0.1, steer_min_rad=-math.pi / 2, steer_max_rad=math.pi / 2)
+    odo = Odometry(g, linear_scale=1.1, angular_scale=0.9)
+    straight = (ModuleState(0.0, 0.5), ModuleState(0.0, 0.5))
+    for _ in range(10):
+        odo.update(straight, 0.1)
+    assert odo.state.x_m == pytest.approx(0.55)
+    odo.reset()
+    spin = (ModuleState(0.0, -0.2), ModuleState(0.0, 0.2))  # wz = 0.4 / 0.4 = 1 rad/s unscaled
+    odo.update(spin, 0.1)
+    assert odo.state.wz_rad_s == pytest.approx(0.9)

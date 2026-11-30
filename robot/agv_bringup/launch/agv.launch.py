@@ -16,6 +16,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
+from agv_bringup.tuning import launch_overrides, stored_values
 from agv_navigation.params import agv_namespace
 
 TF_REMAPS = [("/tf", "tf"), ("/tf_static", "tf_static")]
@@ -35,9 +36,15 @@ def _setup(context: LaunchContext) -> list:
         raise ValueError("sim:=true (2D LiDAR sim) and gazebo:=true are exclusive")
     clock = {"use_sim_time": gazebo}  # Gazebo drives /clock; every node of the AGV uses it
     driver_hw: dict[str, object] = {"hardware": "mock"} if sim else {"hardware": "gazebo"} if gazebo else {}
-    if sim:  # simulated battery (drains, charges on the world's dock contacts)
+    if sim:  # simulated battery (drains, charges on the world's dock contacts) and sensor errors
         driver_hw["sim_battery_start_pct"] = float(LaunchConfiguration("sim_battery_pct").perform(context))
-    urdf_args = {k: LaunchConfiguration(k).perform(context) for k in URDF_ARGS}
+        driver_hw["sim_encoder_scale"] = float(LaunchConfiguration("sim_encoder_scale").perform(context))
+        driver_hw["sim_gyro_bias_rad_s"] = float(LaunchConfiguration("sim_gyro_bias_rad_s").perform(context))
+    physical = {k: LaunchConfiguration(k).perform(context) for k in URDF_ARGS}
+    # Calibration stored on the AGV (P3.6): overrides the mounting arguments and base driver parameters.
+    data_dir = LaunchConfiguration("data_dir").perform(context)
+    tuned_urdf, tuned_base = launch_overrides(stored_values(data_dir))
+    urdf_args = {**physical, **tuned_urdf}
     robot_description = xacro.process_file(os.path.join(bringup, "urdf", "agv.urdf.xacro"),
                                            mappings=urdf_args).toxml()
     base_params = LaunchConfiguration("base_params").perform(context) or os.path.join(
@@ -46,13 +53,17 @@ def _setup(context: LaunchContext) -> list:
     start_pose = [float(v) for v in start_txt.split(",")] if start_txt else [0.0]
     if len(start_pose) not in (1, 3):
         raise ValueError("start_pose must be x,y,yaw")
-    laser_pose = [float(urdf_args["lidar_x_m"]), float(urdf_args["lidar_y_m"]), float(urdf_args["lidar_yaw_rad"])]
+    # sim:=true: the simulated LiDAR sits where the launch arguments say (+ a simulated mounting error); the URDF
+    # holds the calibrated belief, so the LiDAR wizard can find the difference.
+    laser_pose = [float(physical["lidar_x_m"]), float(physical["lidar_y_m"]),
+                  float(physical["lidar_yaw_rad"]) + float(LaunchConfiguration("sim_lidar_yaw_error_rad").perform(
+                      context))]
 
     actions: list = [
         Node(package="robot_state_publisher", executable="robot_state_publisher", namespace=ns,
              parameters=[{"robot_description": robot_description}, clock], remappings=TF_REMAPS, output="screen"),
         Node(package="agv_base_driver", executable="base_driver", name="base_driver", namespace=ns,
-             parameters=[base_params, {**driver_hw, "track_m": float(urdf_args["track_m"])}, clock],
+             parameters=[base_params, {**driver_hw, "track_m": float(urdf_args["track_m"]), **tuned_base}, clock],
              output="screen", respawn=True, respawn_delay=1.0),
     ]
     if gazebo:
@@ -61,7 +72,8 @@ def _setup(context: LaunchContext) -> list:
         world = LaunchConfiguration("world").perform(context) or os.path.join(bringup, "worlds", "hall.yaml")
         actions.append(Node(package="agv_bringup", executable="sim_scan", name="sim_scan", namespace=ns,
                             output="screen", parameters=[{"world_file": world, "laser_pose": laser_pose,
-                                                          "start_pose": start_pose}]))
+                                                          "start_pose": start_pose,
+                                                          "odom_topic": "sim/truth_odom"}]))
     else:
         actions.append(Node(
             package="rplidar_ros", executable="rplidar_node", name="rplidar", namespace=ns, output="screen",
@@ -85,7 +97,7 @@ def _setup(context: LaunchContext) -> list:
         actions.append(Node(
             package="agv_agent", executable="agv_agent", name="agv_agent", namespace=ns, output="screen",
             remappings=TF_REMAPS,
-            parameters=[{"agv_id": agv_id, "data_dir": LaunchConfiguration("data_dir").perform(context),
+            parameters=[{"agv_id": agv_id, "data_dir": data_dir,
                          "simulated": sim or gazebo,
                          "initial_nav_mode": "auto" if nav_mode == "localization" else nav_mode,
                          "zenoh_listen": csv or [""], "zenoh_connect": connect or [""],
@@ -128,6 +140,12 @@ def generate_launch_description() -> LaunchDescription:
                                           "solo = the only AGV on the site"),
         DeclareLaunchArgument("sim_battery_pct", default_value="80.0",
                               description="sim:=true: start charge of the simulated battery (%)"),
+        DeclareLaunchArgument("sim_encoder_scale", default_value="1.0",
+                              description="sim:=true: wheel encoder error (odometry wizard test), 1.0 = none"),
+        DeclareLaunchArgument("sim_gyro_bias_rad_s", default_value="0.0",
+                              description="sim:=true: gyro z bias (IMU wizard test)"),
+        DeclareLaunchArgument("sim_lidar_yaw_error_rad", default_value="0.0",
+                              description="sim:=true: LiDAR mounting yaw error (LiDAR wizard test)"),
         DeclareLaunchArgument("roster", default_value="",
                               description="site roster 'id,id,...' until the PC publishes one (simulation)"),
         DeclareLaunchArgument("vision", default_value="true", description="cameras + detection + video (agv_vision)"),

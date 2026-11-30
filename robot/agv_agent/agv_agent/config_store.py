@@ -34,10 +34,11 @@ from fleet_api.formats import (
 )
 from fleet_api.maps import MapDoc
 from fleet_api.models import ConfigItem, ConfigKind
+from fleet_api.params import TUNING_DOC_ID, ParamSet
 from pydantic import ValidationError
 
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-Document = RouteGraph | MissionProgram | MapDoc | Roster | DetectionRules
+Document = RouteGraph | MissionProgram | MapDoc | Roster | DetectionRules | ParamSet
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,8 @@ def parse_document(kind: ConfigKind, body: dict[str, Any], graph: RouteGraph | N
             return "", Roster.model_validate(body)
         if kind is ConfigKind.DETECTION_RULES:
             return "", DetectionRules.model_validate(body)
+        if kind is ConfigKind.PARAMS:
+            return "", ParamSet.model_validate(body)
     except ValidationError as exc:
         return f"invalid {kind.value}: {exc.error_count()} error(s): {exc.errors()[0]['msg']}", None
     return f"{kind.value} documents are not parsed", None
@@ -87,12 +90,14 @@ def identity(doc: Document) -> tuple[str, int, str]:
         return ROSTER_DOC_ID, doc.roster_version, ""
     if isinstance(doc, DetectionRules):
         return DETECTION_RULES_DOC_ID, doc.version, ""
+    if isinstance(doc, ParamSet):
+        return TUNING_DOC_ID, doc.params_version, ""
     return doc.map_id, doc.version, doc.checksum
 
 
 class ConfigStore:
     PARSED_KINDS = (ConfigKind.ROUTE_GRAPH, ConfigKind.MISSION, ConfigKind.MAP, ConfigKind.ROSTER,
-                    ConfigKind.DETECTION_RULES)
+                    ConfigKind.DETECTION_RULES, ConfigKind.PARAMS)
 
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root)

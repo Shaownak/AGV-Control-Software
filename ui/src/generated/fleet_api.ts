@@ -61,7 +61,7 @@ export interface Battery {
   charging?: boolean;
 }
 
-export type CommandName = "ping" | "enable_motion" | "disable_motion" | "pause" | "resume" | "soft_estop" | "release_estop" | "clear_faults" | "set_speed_limit" | "goto_node" | "goto_pose" | "start_mission" | "cancel_mission" | "signal" | "set_loaded" | "acquire_control" | "release_control" | "start_mapping" | "stop_mapping" | "home_steering" | "self_test" | "reboot";
+export type CommandName = "ping" | "enable_motion" | "disable_motion" | "pause" | "resume" | "soft_estop" | "release_estop" | "clear_faults" | "set_speed_limit" | "goto_node" | "goto_pose" | "start_mission" | "cancel_mission" | "signal" | "set_loaded" | "acquire_control" | "release_control" | "start_mapping" | "stop_mapping" | "home_steering" | "self_test" | "reboot" | "calibrate";
 
 export interface CommandReply {
   v?: number;
@@ -293,6 +293,14 @@ export interface MissionStep {
 }
 
 export type NodeType = "waypoint" | "station" | "charger" | "dock";
+
+export interface ParamSet {
+  format?: "fcs.params";
+  params_version: number;
+  values?: Record<string, number>;
+  note?: string;
+  based_on?: number;
+}
 
 export interface PathMsg {
   v?: number;

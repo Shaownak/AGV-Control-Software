@@ -9,12 +9,22 @@ from __future__ import annotations
 import enum
 import math
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 from fleet_api.maps import MapDoc, encode_gray_png
 
 HOMED = 2
 HOMING_FAILED = 3
+
+
+@dataclass
+class CameraReply:
+    """Latest answer of a vision calibration service (camera intrinsics wizard), filled in by the ROS node."""
+
+    seq: int
+    op: str
+    ok: bool
+    data: dict[str, Any]
 
 
 class NavResult(enum.Enum):
@@ -43,6 +53,9 @@ class RobotView:
     scan_age_s: float = math.inf
     odom_age_s: float = math.inf
     imu_age_s: float = math.inf
+    gyro_z_rad_s: float = 0.0  # imu yaw rate (bias-corrected by the base driver)
+    odom_pose: tuple[float, float, float] = (0.0, 0.0, 0.0)  # raw wheel odometry (odom frame), for calibration
+    odom_velocity: tuple[float, float, float] = (0.0, 0.0, 0.0)  # raw wheel odometry twist (base_link)
     sonar_mm: list[int] = field(default_factory=lambda: [0xFFFF] * 8)
     # navigation
     nav_expected: bool = True  # False when no map is stored yet (odom only): boot does not wait for Nav2
@@ -67,6 +80,7 @@ class RobotView:
     detector_backend: dict[str, str] = field(default_factory=dict)
     vision_age_s: float = math.inf
     person_age_s: float = math.inf  # since a camera last detected a person (blocks overtaking)
+    camera_calib: dict[str, CameraReply] = field(default_factory=dict)  # camera -> last calibration answer
 
     @property
     def homed(self) -> bool:
@@ -98,6 +112,9 @@ class RobotPort(Protocol):
     def reboot(self) -> tuple[bool, str]: ...
     def start_video(self, camera: str) -> tuple[bool, str]: ...  # (ok, stream path or error)
     def stop_video(self, camera: str) -> None: ...
+    def apply_params(self, values: dict[str, float]) -> tuple[bool, str]: ...  # live base driver parameters
+    def scan_points(self) -> list[tuple[float, float]]: ...  # latest LiDAR returns (x, y) in base_link
+    def camera_calibration(self, camera: str, op: str) -> tuple[bool, str]: ...  # async; answer in the view
 
 
 @dataclass
@@ -112,6 +129,9 @@ class FakeRobot:
     active_map: str = ""
     nav_accept: bool = True
     paths: list[list[tuple[float, float, float]]] = field(default_factory=list)
+    params: dict[str, float] = field(default_factory=dict)  # live base driver parameters applied
+    scan: list[tuple[float, float]] = field(default_factory=list)
+    camera_ops: list[tuple[str, str]] = field(default_factory=list)
 
     def _call(self, name: str, *args: object) -> None:
         self.calls.append((name, args))
@@ -208,3 +228,15 @@ class FakeRobot:
 
     def stop_video(self, camera: str) -> None:
         self._call("stop_video", camera)
+
+    def apply_params(self, values: dict[str, float]) -> tuple[bool, str]:
+        self._call("apply_params", dict(values))
+        self.params.update(values)
+        return True, "requested"
+
+    def scan_points(self) -> list[tuple[float, float]]:
+        return list(self.scan)
+
+    def camera_calibration(self, camera: str, op: str) -> tuple[bool, str]:
+        self.camera_ops.append((camera, op))
+        return True, "requested"

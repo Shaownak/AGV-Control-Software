@@ -7,6 +7,7 @@ when the PC is off.
 | Module | Purpose |
 |---|---|
 | `core.py` | State machine (BOOTING → HOMING → IDLE …), commands, alarms, status and health. Same command semantics as `sim/fake_agv`. Missions and goto_node run through `agv_route` (MissionRunner) along the route graph's lanes; traffic with the other AGVs through `agv_traffic` (PeerTraffic, site roster from the config store or the `roster` param). |
+| `calibration.py` | Calibration wizards (IMU bias, odometry, LiDAR mounting, steering zero, motor step, camera intrinsics) run inside manual control; propose parameter values (docs/tuning.md) |
 | `config_store.py` | Persistent store for maps, route graphs, missions and params: versions, checksums, rollback with `force`, atomic writes |
 | `bridge.py` | Zenoh side: publications (status 10 Hz, scan 5 Hz, sonar 4 Hz, info/path/health 1 Hz, alarms, events, logs), queryables `cmd` / `config` / `logs` / `video`, teleop and STOP ALL, liveliness token |
 | `robot.py` | `RobotView` (inputs) and `RobotPort` (actions): the boundary to ROS. `FakeRobot` is used in tests. |

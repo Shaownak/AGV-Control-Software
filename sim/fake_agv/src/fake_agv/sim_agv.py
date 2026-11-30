@@ -53,6 +53,7 @@ from fleet_api.models import (
     TeleopMsg,
     Velocity2D,
 )
+from fleet_api.params import TUNING_DOC_ID, ParamSet
 
 from .kinematics import integrate_pose, limit_accel, swerve_ik, wrap_angle
 from .mapping import generate_map
@@ -629,6 +630,12 @@ class SimAgv:
             if not ok or parsed is None:
                 return reply(False, msg)
             doc_id, version, checksum = _document_identity(parsed)
+        if req.kind is ConfigKind.PARAMS:  # tunable parameters (P3.6): validated like the real agent
+            try:
+                ps = ParamSet.model_validate(req.body)
+            except ValueError as exc:
+                return reply(False, f"invalid params: {exc}")
+            doc_id, version = TUNING_DOC_ID, ps.params_version
         # Version check before anything is activated (route_graph_format §4).
         current = self.versions.get((req.kind, doc_id))
         if current is not None and version < current and not req.force:

@@ -224,6 +224,40 @@
         "title": "AuditOut",
         "type": "object"
       },
+      "CalibrationBody": {
+        "properties": {
+          "action": {
+            "pattern": "^(start|input|next|cancel|status)$",
+            "title": "Action",
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "procedure": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Procedure",
+            "type": "string"
+          },
+          "session_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "session_id"
+        ],
+        "title": "CalibrationBody",
+        "type": "object"
+      },
       "CommandBody": {
         "properties": {
           "command": {
@@ -264,7 +298,8 @@
           "stop_mapping",
           "home_steering",
           "self_test",
-          "reboot"
+          "reboot",
+          "calibrate"
         ],
         "title": "CommandName",
         "type": "string"
@@ -1092,6 +1127,197 @@
         "title": "MappingStop",
         "type": "object"
       },
+      "ParamSpecOut": {
+        "properties": {
+          "default": {
+            "title": "Default",
+            "type": "number"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "hardware_todo": {
+            "title": "Hardware Todo",
+            "type": "boolean"
+          },
+          "live": {
+            "title": "Live",
+            "type": "boolean"
+          },
+          "max": {
+            "title": "Max",
+            "type": "number"
+          },
+          "min": {
+            "title": "Min",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "group",
+          "unit",
+          "default",
+          "min",
+          "max",
+          "target",
+          "live",
+          "description",
+          "hardware_todo"
+        ],
+        "title": "ParamSpecOut",
+        "type": "object"
+      },
+      "ParamVersionInfo": {
+        "properties": {
+          "based_on": {
+            "title": "Based On",
+            "type": "integer"
+          },
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "number"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "created_at",
+          "created_by",
+          "note",
+          "based_on",
+          "changed"
+        ],
+        "title": "ParamVersionInfo",
+        "type": "object"
+      },
+      "ParamsBody": {
+        "properties": {
+          "base_version": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Version"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Note",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "title": "ParamsBody",
+        "type": "object"
+      },
+      "ParamsOut": {
+        "properties": {
+          "agv_id": {
+            "title": "Agv Id",
+            "type": "integer"
+          },
+          "agv_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agv Version"
+          },
+          "live": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Live",
+            "type": "array"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params"
+          },
+          "restart": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Restart",
+            "type": "array"
+          },
+          "results": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PublishResult"
+            },
+            "title": "Results",
+            "type": "object"
+          }
+        },
+        "required": [
+          "agv_id",
+          "params"
+        ],
+        "title": "ParamsOut",
+        "type": "object"
+      },
       "PasswordBody": {
         "properties": {
           "new_password": {
@@ -1223,6 +1449,26 @@
         ],
         "title": "Role",
         "type": "string"
+      },
+      "RollbackBody": {
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Note",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "RollbackBody",
+        "type": "object"
       },
       "RosterBody": {
         "properties": {
@@ -1807,6 +2053,61 @@
         "summary": "Patch Agv"
       }
     },
+    "/api/v1/agvs/{agv_id}/calibration": {
+      "post": {
+        "description": "Drive a calibration wizard on the AGV (needs the control lock's session). Status polls are not audited;\nevery other action is.",
+        "operationId": "calibration_api_v1_agvs__agv_id__calibration_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agv_id",
+            "required": true,
+            "schema": {
+              "title": "Agv Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalibrationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandReply"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Calibration"
+      }
+    },
     "/api/v1/agvs/{agv_id}/commands": {
       "post": {
         "operationId": "send_command_api_v1_agvs__agv_id__commands_post",
@@ -2206,6 +2507,222 @@
           }
         ],
         "summary": "Stop Mapping"
+      }
+    },
+    "/api/v1/agvs/{agv_id}/params": {
+      "get": {
+        "operationId": "get_params_api_v1_agvs__agv_id__params_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agv_id",
+            "required": true,
+            "schema": {
+              "title": "Agv Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParamsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Params"
+      },
+      "put": {
+        "description": "Save the values as a new version and publish it to the AGV (live parameters apply at once).",
+        "operationId": "put_params_api_v1_agvs__agv_id__params_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agv_id",
+            "required": true,
+            "schema": {
+              "title": "Agv Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParamsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParamsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Params"
+      }
+    },
+    "/api/v1/agvs/{agv_id}/params/rollback": {
+      "post": {
+        "description": "Publish an older version's values again, as a new version that records where it came from.",
+        "operationId": "rollback_params_api_v1_agvs__agv_id__params_rollback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agv_id",
+            "required": true,
+            "schema": {
+              "title": "Agv Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollbackBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParamsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rollback Params"
+      }
+    },
+    "/api/v1/agvs/{agv_id}/params/versions": {
+      "get": {
+        "operationId": "param_versions_api_v1_agvs__agv_id__params_versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agv_id",
+            "required": true,
+            "schema": {
+              "title": "Agv Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ParamVersionInfo"
+                  },
+                  "title": "Response Param Versions Api V1 Agvs  Agv Id  Params Versions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Param Versions"
       }
     },
     "/api/v1/agvs/{agv_id}/video": {
@@ -3775,6 +4292,33 @@
           }
         ],
         "summary": "Mission Versions"
+      }
+    },
+    "/api/v1/params/catalog": {
+      "get": {
+        "operationId": "catalog_api_v1_params_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ParamSpecOut"
+                  },
+                  "title": "Response Catalog Api V1 Params Catalog Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Catalog"
       }
     },
     "/api/v1/route-graphs": {

@@ -30,6 +30,7 @@ from fleet_api.models import (
     StopAllMsg,
     TeleopMsg,
 )
+from fleet_api.params import ParamSet
 from fleet_api.session import ZenohSettings, open_session
 
 from agv_agent.bridge import BridgeRates, FleetBridge
@@ -142,12 +143,14 @@ def test_publications_commands_teleop_and_stop_all(agent_and_pc: tuple[Agent, An
 
 def test_config_and_logs(agent_and_pc: tuple[Agent, Any]) -> None:
     _, pc = agent_and_pc
-    put = ConfigRequest(op=ConfigOp.PUT, kind=ConfigKind.PARAMS, doc_id="base", version=2,
-                        body={"track_m": 0.41}, user="eng", role=Role.ENGINEER)
+    put = ConfigRequest(op=ConfigOp.PUT, kind=ConfigKind.PARAMS, doc_id="tuning", version=2,
+                        body=ParamSet(params_version=2, values={"drive.track_m": 0.41}).to_doc(), user="eng",
+                        role=Role.ENGINEER)
     assert _query(pc, Topic.CONFIG, put, ConfigReply)[0].ok
     lst = _query(pc, Topic.CONFIG, ConfigRequest(op=ConfigOp.LIST, kind=ConfigKind.PARAMS), ConfigReply)[0]
-    assert [(i.doc_id, i.version) for i in lst.items] == [("base", 2)]
-    old = put.model_copy(update={"version": 1, "request_id": "r2"})
+    assert [(i.doc_id, i.version) for i in lst.items] == [("tuning", 2)]
+    old = put.model_copy(update={"version": 1, "request_id": "r2",
+                                 "body": ParamSet(params_version=1).to_doc()})
     assert not _query(pc, Topic.CONFIG, old, ConfigReply)[0].ok  # older version refused
     chunks = _query(pc, Topic.LOGS, LogQuery(since=0.0), LogChunk)
     assert any("booting" in r.message for c in chunks for r in c.records)

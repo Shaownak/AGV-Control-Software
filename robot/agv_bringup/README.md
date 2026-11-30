@@ -57,3 +57,11 @@ config store will provide these per robot (P1.4).
 | `noise_std_m` | 0.01 | Range noise (standard deviation) |
 | `laser_pose` | [0, 0, π] | LiDAR position (x, y, yaw) in `base_link` |
 | `frame_id` | laser | Frame of the published scan |
+
+## Stored calibration (P3.6)
+
+`agv_bringup/tuning.py`: at start, `agv.launch.py` reads the parameter set the agent stored
+(`<data_dir>/config/params/tuning.msgpack`) and passes the explicitly set values as URDF arguments (LiDAR mounting,
+track) and base driver parameters (incl. `mega.*` keys). Simulation-only launch arguments for the wizards:
+`sim_encoder_scale`, `sim_gyro_bias_rad_s`, `sim_lidar_yaw_error_rad` (the simulated LiDAR sits at the launch
+arguments plus this error; the URDF holds the calibrated belief).

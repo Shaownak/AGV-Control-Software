@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from . import formats, maps, models
+from . import formats, maps, models, params
 from .version import SCHEMA_VERSION
 
 ROOT_MODELS: list[type[BaseModel]] = [
@@ -40,6 +40,7 @@ ROOT_MODELS: list[type[BaseModel]] = [
     formats.MissionProgram,
     formats.Roster,
     formats.DetectionRules,
+    params.ParamSet,
     maps.MapDoc,
 ]
 

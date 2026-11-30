@@ -124,6 +124,7 @@ class CommandName(StrEnum):
     HOME_STEERING = "home_steering"
     SELF_TEST = "self_test"
     REBOOT = "reboot"
+    CALIBRATE = "calibrate"  # calibration wizards (P3.6, docs/tuning.md)
 
 
 COMMAND_MIN_ROLE: dict[CommandName, Role] = {
@@ -149,6 +150,7 @@ COMMAND_MIN_ROLE: dict[CommandName, Role] = {
     CommandName.HOME_STEERING: Role.ENGINEER,
     CommandName.SELF_TEST: Role.ENGINEER,
     CommandName.REBOOT: Role.ADMIN,
+    CommandName.CALIBRATE: Role.ENGINEER,
 }
 
 

@@ -38,8 +38,10 @@ from nav2_msgs.action import DockRobot, FollowPath, NavigateToPose, UndockRobot
 from nav2_msgs.msg import SpeedLimit
 from nav_msgs.msg import OccupancyGrid, Odometry
 from nav_msgs.msg import Path as PathMsg
+from rcl_interfaces.srv import SetParameters
 from rclpy.action import ActionClient
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import BatteryState, Imu, LaserScan
@@ -55,6 +57,7 @@ from agv_interfaces.msg import PeerState as PeerStateMsg
 from agv_interfaces.srv import HomeSteering
 
 from .bridge import BridgeRates, FleetBridge
+from .calibration import parse_reply
 from .config_store import ConfigStore
 from .convert import detections_to_msg, localization_score, quaternion_yaw, scan_to_msg, sonar_to_msg
 from .core import AgentCore, AgentParams
@@ -327,6 +330,47 @@ class RosRobot:
         if client is not None and client.service_is_ready():
             client.call_async(SetBool.Request(data=False))
 
+    # ---- tuning and calibration (P3.6) ---------------------------------------------------------------
+    def apply_params(self, values: dict[str, float]) -> tuple[bool, str]:
+        """Set live calibration parameters on the running base driver (it validates them again)."""
+        client = self.n.cli_base_params
+        if not client.service_is_ready():
+            return False, "base driver parameter service not available"
+        req = SetParameters.Request()
+        req.parameters = [Parameter(k, value=float(v)).to_parameter_msg() for k, v in values.items()]
+        fut = client.call_async(req)
+
+        def done(f: Any) -> None:
+            res = f.result()
+            bad = [r.reason for r in (res.results if res else []) if not r.successful]
+            log = self.n.get_logger()
+            if res is None or bad:
+                log.error(f"live parameters refused by the base driver: {bad or 'no answer'}")
+            else:
+                log.info(f"live parameters applied: {sorted(values)}")
+
+        fut.add_done_callback(done)
+        return True, "requested"
+
+    def scan_points(self) -> list[tuple[float, float]]:
+        return self.n.scan_points()
+
+    def camera_calibration(self, camera: str, op: str) -> tuple[bool, str]:
+        client = self.n.cli_calib.get((camera, op))
+        if client is None or not client.service_is_ready():
+            return False, f"vision calibration service for camera {camera} not available"
+        fut = client.call_async(Trigger.Request())
+
+        def done(f: Any) -> None:
+            res = f.result()
+            with self.n.lock:
+                self.n.calib_seq += 1
+                ok, msg = (bool(res.success), str(res.message)) if res is not None else (False, "no answer")
+                self.n.view.camera_calib[camera] = parse_reply(self.n.calib_seq, op, ok, msg)
+
+        fut.add_done_callback(done)
+        return True, "requested"
+
 
 class AgentNode(Node):
     def __init__(self) -> None:
@@ -399,7 +443,11 @@ class AgentNode(Node):
         self.cli_enable = self.create_client(SetBool, "motion_enable")
         self.cli_clear = self.create_client(Trigger, "clear_faults")
         self.cli_home = self.create_client(HomeSteering, "home_steering")
+        self.cli_base_params = self.create_client(SetParameters, "base_driver/set_parameters")
         cams = [c for c in p["cameras"] if c]
+        self.cli_calib = {(c, op): self.create_client(Trigger, f"camera_{c}/calib_{op}")
+                          for c in cams for op in ("capture", "solve", "reset")}
+        self.calib_seq = 0
         self.cli_stream = {c: self.create_client(SetBool, f"camera_{c}/stream") for c in cams}
         for c in cams:
             self.create_subscription(Detection2DArray, f"camera_{c}/detections",
@@ -589,6 +637,13 @@ class AgentNode(Node):
             v.localization_score = localization_score(c[0], c[7], c[35])
         else:
             v.localization_score = 0.0
+        if (raw := m.get("odom")) is not None:  # raw wheel odometry (calibration wizards)
+            q = raw.pose.pose.orientation
+            v.odom_pose = (raw.pose.pose.position.x, raw.pose.pose.position.y, quaternion_yaw(q.x, q.y, q.z, q.w))
+            tw = raw.twist.twist
+            v.odom_velocity = (tw.linear.x, tw.linear.y, tw.angular.z)
+        if (imu := m.get("imu")) is not None:
+            v.gyro_z_rad_s = float(imu.angular_velocity.z)
         odom = m.get("odom_f") or m.get("odom")
         if odom is not None:
             t = odom.twist.twist
@@ -632,6 +687,26 @@ class AgentNode(Node):
         yaw = self._laser_mount_yaw()
         return [(scan.angle_min + i * scan.angle_increment + yaw, float(r))
                 for i, r in enumerate(scan.ranges) if i % 2 == 0 and math.isfinite(r) and scan.range_min <= r]
+
+    def scan_points(self) -> list[tuple[float, float]]:
+        """Latest LiDAR returns as (x, y) in base_link through the full mounting transform (calibration)."""
+        scan = self._msgs.get("scan")
+        if scan is None:
+            return []
+        try:
+            tf = self.tf_buffer.lookup_transform("base_link", self.p["laser_frame"], Time())
+        except TransformException:
+            return []
+        q, t = tf.transform.rotation, tf.transform.translation
+        yaw = quaternion_yaw(q.x, q.y, q.z, q.w)
+        c, s = math.cos(yaw), math.sin(yaw)
+        out: list[tuple[float, float]] = []
+        for i, r in enumerate(scan.ranges):
+            if math.isfinite(r) and scan.range_min <= r <= scan.range_max:
+                a = scan.angle_min + i * scan.angle_increment
+                lx, ly = r * math.cos(a), r * math.sin(a)
+                out.append((t.x + c * lx - s * ly, t.y + s * lx + c * ly))
+        return out
 
     def _laser_mount_yaw(self) -> float:
         if self._laser_yaw is None:

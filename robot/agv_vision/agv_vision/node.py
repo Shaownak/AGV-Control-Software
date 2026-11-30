@@ -3,24 +3,29 @@
 Per camera (default front + rear), in its own thread:
   capture (V4L2 MJPEG / GStreamer / synthetic in sim) -> detector at `infer_hz` -> camera_<name>/detections
   and, only while requested, frames -> ffmpeg -> MediaMTX (rtsp://127.0.0.1:8554/<agv>_<camera>, WHEP on :8889).
-Services: camera_<name>/stream (std_srvs/SetBool: true = start / keepalive, false = stop).
+Services: camera_<name>/stream (std_srvs/SetBool: true = start / keepalive, false = stop);
+camera_<name>/calib_capture, calib_solve, calib_reset (std_srvs/Trigger, JSON in the message): checkerboard
+intrinsics calibration (P3.6 camera wizard; the mock camera renders synthetic board views from `mock_fx_px`).
 Publishes vision/health (agv_interfaces/HealthReport) at 1 Hz: frame rate per camera, detector backend and why.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import threading
 import time
+from dataclasses import dataclass
 from typing import Any
 
 import rclpy
 from rclpy.node import Node
-from std_srvs.srv import SetBool
+from std_srvs.srv import SetBool, Trigger
 from vision_msgs.msg import Detection2D, Detection2DArray, ObjectHypothesisWithPose
 
 from agv_interfaces.msg import HealthCheck, HealthReport
 
+from .camera_calib import BoardParams, Collector, camera_matrix, render_view
 from .detectors import DetectorParams, filter_classes, make_detector, timed
 from .sources import CameraParams, MockSource, open_source
 from .stream import StreamParams, StreamPublisher
@@ -29,10 +34,22 @@ STALE_FRAME_S = 2.0
 REOPEN_DELAY_S = 3.0
 
 
+@dataclass(frozen=True)
+class CalibSetup:
+    board: BoardParams
+    mock_fx_px: float
+
+
 class CameraWorker:
     def __init__(self, node: VisionNode, cam: CameraParams, det: DetectorParams, stream: StreamParams,
-                 mock: bool, infer_hz: float) -> None:
+                 mock: bool, infer_hz: float, calib: CalibSetup) -> None:
         self.node, self.cam, self.det_p, self.mock, self.infer_hz = node, cam, det, mock, infer_hz
+        self.calib = calib
+        self.collector: Any = None  # camera_calib.Collector, created on the first capture
+        self._synth_view = 0
+        self.latest: Any = None  # last frame (for calibration captures)
+        for op, fn in (("capture", self._calib_capture), ("solve", self._calib_solve), ("reset", self._calib_reset)):
+            node.create_service(Trigger, f"camera_{cam.name}/calib_{op}", fn)
         self.pub = node.create_publisher(Detection2DArray, f"camera_{cam.name}/detections", 10)
         self.stream = StreamPublisher(stream)
         node.create_service(SetBool, f"camera_{cam.name}/stream", self._on_stream)
@@ -57,6 +74,43 @@ class CameraWorker:
             self.stream.stop()
             res.success, res.message = True, "stopped"
         return res
+
+    # ---- intrinsics calibration ------------------------------------------------------------------
+    def _reply(self, res: Trigger.Response, ok: bool, **data: Any) -> Trigger.Response:
+        res.success, res.message = ok, json.dumps(data)
+        return res
+
+    def _calib_capture(self, _: Trigger.Request, res: Trigger.Response) -> Trigger.Response:
+
+        if self.collector is None:
+            self.collector = Collector(self.calib.board)
+        if self.mock:  # the simulated camera shows the board in the next pose
+            k = camera_matrix(self.calib.mock_fx_px, self.calib.mock_fx_px, self.cam.width / 2, self.cam.height / 2)
+            frame = render_view(self._synth_view, self.cam.width, self.cam.height, k, self.calib.board)
+            self._synth_view += 1
+        else:
+            frame = self.latest
+            if frame is None or time.monotonic() - self.last_frame > STALE_FRAME_S:
+                return self._reply(res, False, message="no camera frames", views=len(self.collector.views))
+        ok, msg = self.collector.add(frame)
+        return self._reply(res, ok, message=msg, views=len(self.collector.views),
+                           needed=self.calib.board.min_views)
+
+    def _calib_solve(self, _: Trigger.Request, res: Trigger.Response) -> Trigger.Response:
+        if self.collector is None:
+            return self._reply(res, False, message="no views captured", views=0)
+        try:
+            out = self.collector.solve()
+        except ValueError as exc:
+            return self._reply(res, False, message=str(exc), views=len(self.collector.views))
+        self.node.get_logger().info(f"camera {self.cam.name} intrinsics: {out}")
+        return self._reply(res, True, message="solved", **out)
+
+    def _calib_reset(self, _: Trigger.Request, res: Trigger.Response) -> Trigger.Response:
+        if self.collector is not None:
+            self.collector.reset()
+        self._synth_view = 0
+        return self._reply(res, True, message="reset", views=0)
 
     def _open(self) -> bool:
         try:
@@ -87,6 +141,7 @@ class CameraWorker:
                 self.source = None
                 continue
             self.frames += 1
+            self.latest = frame
             self.last_frame = time.monotonic()
             self.stream.push(frame)
             if self.last_frame >= next_infer:
@@ -133,6 +188,9 @@ class VisionNode(Node):
             # COCO names; a site-trained model may add e.g. "forklift" or "pallet"
             "classes": ["person", "bicycle", "car", "motorcycle", "truck"],
             "rtsp_base": "rtsp://127.0.0.1:8554", "bitrate_kbps": 1500, "stream_idle_timeout_s": 20.0,
+            # checkerboard for the intrinsics wizard (inner corners) and the simulated camera's true focal length
+            "calib_board_cols": 9, "calib_board_rows": 6, "calib_square_m": 0.025, "calib_min_views": 8,
+            "mock_fx_px": 1000.0,
         }
         p = {k: self.declare_parameter(k, v).value for k, v in d.items()}
         if len(p["devices"]) < len(p["cameras"]):
@@ -143,12 +201,17 @@ class VisionNode(Node):
         det = DetectorParams(backend=backend, hailo_model=p["hailo_model"], cpu_model=p["cpu_model"],
                              score_threshold=p["score_threshold"], classes=tuple(c for c in p["classes"] if c))
         self.agv_id = int(p["agv_id"])
+        if not 100.0 <= float(p["mock_fx_px"]) <= 5000.0:
+            raise ValueError("mock_fx_px must be in [100, 5000]")
+        calib = CalibSetup(BoardParams(int(p["calib_board_cols"]), int(p["calib_board_rows"]),
+                                       float(p["calib_square_m"]), int(p["calib_min_views"])),
+                           float(p["mock_fx_px"]))
         self.workers: list[CameraWorker] = []
         for name, device in zip(p["cameras"], p["devices"], strict=False):
             cam = CameraParams(name, device, int(p["width"]), int(p["height"]), float(p["fps"]))
             stream = StreamParams(p["rtsp_base"], f"agv_{self.agv_id:02d}_{name}", cam.width, cam.height, cam.fps,
                                   int(p["bitrate_kbps"]), float(p["stream_idle_timeout_s"]))
-            self.workers.append(CameraWorker(self, cam, det, stream, bool(p["mock"]), float(p["infer_hz"])))
+            self.workers.append(CameraWorker(self, cam, det, stream, bool(p["mock"]), float(p["infer_hz"]), calib))
         self.pub_health = self.create_publisher(HealthReport, "vision/health", 10)
         self._frames_prev = {w.cam.name: 0 for w in self.workers}
         for w in self.workers:

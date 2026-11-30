@@ -1,6 +1,6 @@
 """Simulated RPLIDAR for headless tests (`agv.launch.py sim:=true`): raycasts a 2D world from the mock base's
-odometry and publishes `scan` in the `laser` frame. The mock base driver's odometry is exact, so it doubles as
-ground truth: world pose = start_pose (+) odom pose.
+ground truth (`odom_topic`, the mock base driver's `sim/truth_odom`) and publishes `scan` in the `laser` frame:
+world pose = start_pose (+) truth pose. With `odom` it raycasts from the base driver's odometry instead.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ class SimScan(Node):
         self.pub = self.create_publisher(LaserScan, "scan", qos_profile_sensor_data)
         # Charging contacts of the world's docks (read by the mock base driver's simulated battery).
         self.pub_contact = self.create_publisher(Bool, "sim/dock_contact", 10)
-        self.create_subscription(Odometry, "odom", self._on_odom, 10)
+        self.create_subscription(Odometry, str(self.declare_parameter("odom_topic", "odom").value), self._on_odom, 10)
         self.create_timer(1.0 / self.rate_hz, self._tick)
         self.get_logger().info(f"sim_scan: world '{self.world.name}' with {len(self.world.segments)} segments")
 

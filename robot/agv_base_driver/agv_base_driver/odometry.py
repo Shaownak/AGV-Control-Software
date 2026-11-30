@@ -24,8 +24,11 @@ class OdomState:
 
 
 class Odometry:
-    def __init__(self, geometry: SwerveGeometry) -> None:
+    def __init__(self, geometry: SwerveGeometry, linear_scale: float = 1.0, angular_scale: float = 1.0) -> None:
         self.g = geometry
+        # Calibration (fleet_api.params odometry.*): true / measured, from the odometry wizards.
+        self.linear_scale = linear_scale
+        self.angular_scale = angular_scale
         self.reset()
 
     def reset(self, x_m: float = 0.0, y_m: float = 0.0, yaw_rad: float = 0.0) -> None:
@@ -34,6 +37,7 @@ class Odometry:
 
     def update(self, modules: tuple[ModuleState, ModuleState], dt_s: float) -> OdomState:
         vx, vy, wz = forward(modules, self.g)
+        vx, vy, wz = vx * self.linear_scale, vy * self.linear_scale, wz * self.angular_scale
         if 0.0 < dt_s <= MAX_ODOM_DT_S:
             mid = self._yaw + wz * dt_s / 2.0  # midpoint heading
             c, s = math.cos(mid), math.sin(mid)
