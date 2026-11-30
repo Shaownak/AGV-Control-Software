@@ -59,3 +59,7 @@ robot/docker/out/
 
 # start.bat / stop.bat bookkeeping
 .run/
+
+# --- UI Playwright output
+ui/test-results/
+ui/playwright-report/

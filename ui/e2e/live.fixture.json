@@ -1,0 +1,5 @@
+{
+  "_comment": "Test account of the isolated live-test backend only (ui/e2e/live-backend.ps1, data in .run/ui-live-data). Never a real site password.",
+  "username": "admin",
+  "password": "fcs-ui-live-test"
+}

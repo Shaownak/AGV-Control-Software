@@ -6,6 +6,20 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "ui", "run", "dev"],
       "port": 1420
+    },
+    {
+      "name": "fake-agv-10",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "fake_agv", "--count", "10", "--auto-start",
+        "--fault", "3:estop@45", "--fault", "5:bumper@70", "--fault", "7:comm_drop@55+30",
+        "--fault", "9:motor@90", "--fault", "2:battery_low@30"],
+      "port": 7447
+    },
+    {
+      "name": "fcs-backend-live",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "ui/e2e/live-backend.ps1"],
+      "port": 8470
     }
   ]
 }

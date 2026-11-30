@@ -1,11 +1,12 @@
 # progress.md — Fleet Control Station
 
-_Last updated: 2026-11-30 by Claude Code session 15_
+_Last updated: 2026-12-01 by Claude Code session 16 (UI Transformation)_
 
 ## Current phase
 Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptance only waits for a GitHub remote (CI never ran). Phase 4 tasks P4.1-P4.5 done; Phase 4 acceptance needs a real PC and Pi set up from the docs (see Next up).
 
 ## In progress
+- **UI Transformation (session 16): see the section "UI Transformation" below.** Resume at its first unchecked task.
 - Task: none open. All MASTER_PROMPT tasks are done in simulation. Next: hardware. Close the blockers, run
   docs/hardware_bringup.md per AGV, then the Phase 4 acceptance (fresh PC + Pi from the docs) and docs/pilot_test_plan.md.
 - Notes: Python packages use src/ layout (see decisions). The UI consumes the backend's OpenAPI at /api/v1/openapi.json.
@@ -348,6 +349,31 @@ Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptan
 - [x] P2.1 Multi-AGV networking — **DONE (sim) – needs hardware test**. rmw_zenoh peer-to-peer with no router: agv_bringup/config/rmw_zenoh_peer.json5 (derived from the rmw_zenoh 0.2.13 default: no connect endpoints, listen tcp/[::]:0, multicast scouting on) via ZENOH_SESSION_CONFIG_URI + ZENOH_ROUTER_CHECK_ATTEMPTS=-1 in the Pi image, dev compose and all sim scripts (zenohd removed); verified between two containers on one network with no router. Multi-AGV sim: sim_serve.sh AGV_COUNT=N / robot.ps1 sim-serve -Count N / start.bat docker N (1-5); each AGV /agv_0i, own data dir and fleet API port 7447+i, all localized on one shared map of the hall (world2d.rasterize + seed_sim, start poses (3,3),(3,5),(3,7)); sim_scan start_pose parameter. Fleet API discovery: backend multicast scouting on site or zenoh_connect list (docs/architecture.md section 8). Wired/Wi-Fi: agv_agent/link.py (active link = lowest-metric default route on an up interface, IP, Wi-Fi RSSI), failover event, NETWORK-WEAK below -75 dBm; actual failover by NetworkManager route metrics (deploy/pi/network). Nav2 tuning: MPPI 1000 x 50 (was 2000 x 56), bt_navigator server timeout 200 ms (20 ms timed out under load). Results: 3 AGVs online on one map in the backend, two driven at once (0.11 m / 0.02 m; the third stayed parked), link reported per AGV; agent 29 tests, container 118 tests. Limits: the 2D sim AGVs do not see each other in their scans; 3 stacks in one Docker VM run MPPI at 7-10 Hz (slow but they arrive).
 - [x] Phase 1 acceptance (sim) — Gazebo Harmonic: sim/gazebo (agv_gazebo: swerve model with steering/wheel joints, casters, GPU LiDAR; hall world generated from the 2D world YAML; ros_gz bridge; gazebo.launch.py). Base driver hardware:=gazebo (simulated Mega safety chain, joint commands only with the contactor closed, sim clock). Results: robot.ps1 sim-agent -Gazebo all steps passed (SLAM goal 0.09 m, teleop + dead-man, map 15 x 19 m, AMCL goal 0.07 m, STOP ALL latch/release, max 0.50 m/s); Windows backend REST flow passed (0.08 / 0.06 m); wheel odometry vs ground truth ~4 cm after ~8 m; RTF 1.0 headless. Not simulated: sonars, IMU (gyro from odometry), cameras, battery. Container 115 tests, Windows robot 111 tests.
 - [x] P2.4 Diagnostics v1 (sim): fleet_api.faults library (30 codes: severity, category, cause, fix steps, Arduino bits; test cross-checks the firmware enum); fake_agv on the library (Arduino fault_bits meaning; LiDAR loss stops motion and recovers without latching); server /faults, /agvs/{id}/diagnostics, /logs/{id}, /logs/{id}/export (audited), alarm fixes filled from the library; UI Diagnostics screen (health + self-test, faults with fix steps, logs with search/export, events, fault library). Live-tested every tab against fake AGVs. Tests: fleet_api 55, fake_agv 29, server 41, UI 45 (repo total 223).
+
+## UI Transformation
+Front-end only redesign of ui/ ("Precision Mission Control"). No backend, fleet API, robot or safety-logic changes.
+Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `.claude/launch.json` entries
+`fake-agv-10` (10 AGVs with scheduled E-stop / bumper / comm drop / motor fault / low battery), `fcs-backend-live`
+(isolated DB in .run/ui-live-data, test admin from ui/e2e/live.fixture.json), then `ui/e2e/seed_live.py`, then `fcs-ui`.
+
+- [x] UI.0 Baseline + tooling: live-test harness (isolated backend, seed), dependencies (motion, three/R3F/drei/postprocessing, uPlot, fonts, Playwright), task list
+- [ ] UI.1 Design system: tokens (CSS variables + Tailwind theme, dark hero + light), local OFL fonts (Inter, JetBrains Mono), branding.ts, restyled primitives in src/design-system (button, panel, chip, input, select, tabs, switch, slider, dialog, skeleton, rings, gauges, sparkline, ticker, KPI tile, illustrations), app-wide prefs store (theme, accent, motion, quality, sound)
+- [ ] UI.2 App shell: frameless window + custom title bar (Mica via window-vibrancy, fallback), collapsible icon rail with animated indicator, command bar (Ctrl+K palette, alarm bell, user menu, STOP ALL always on top), route transitions, safety banners (E-stop latched, critical alarm until acknowledged), stacked toasts
+- [ ] UI.3 Sound: original Web Audio synth palette, categories + volumes, alarm repeat until ack, E-stop tone, admin-only lock for alarm volume, debounce/caps
+- [ ] UI.4 Boot + login: splash with real startup checklist (services, fleet network, AGV discovery, maps), skip, cold start only; glass login over ambient background
+- [ ] UI.5 Fleet Overview: KPI strip, AGV cards (battery ring, signal bars, mission progress, filter/search, reorder animation), context panel (speed gauge, quick actions, mini camera), alarms/events drawer
+- [ ] UI.6 3D digital twin: procedural AGV model (live steering/wheels), fleet scene (occupancy floor, lanes with chevrons, pads, lock zones, interpolated AGVs, path ribbons, labels, LiDAR), 2D/3D toggle, fly-to/follow/reset, quality presets with GPU auto-detect, WebGL fallback
+- [ ] UI.7 AGV Detail screen: hero 3D, tabs Overview / Cameras / Telemetry (uPlot live charts) / Parameters / Diagnostics / Logs
+- [ ] UI.8 Manual Drive cockpit HUD
+- [ ] UI.9 Map Studio editor feel (floating tool palette, validation cards, publish progress)
+- [ ] UI.10 Missions visual step timeline (drag and drop, icons, live progress)
+- [ ] UI.11 Tuning wizard (step bar, 3D part highlight, large plots, versions)
+- [ ] UI.12 Diagnostics (health gauge, component list, 3D fault hotspots, fault cards, animated self-test, logs)
+- [ ] UI.13 Settings sections incl. Appearance & Branding, Sound, Quality (live previews) + Replay restyle
+- [ ] UI.14 Design-system showcase page (dev only, both themes)
+- [ ] UI.15 Playwright: visual screenshots per screen x theme, STOP ALL from every screen
+- [ ] UI.16 Verification: every screen against fake_agv (faults, E-stop, critical alarm, offline/online, overtaking), dark/light, Performance + reduced motion; fps + cold start numbers; tests/lint/typecheck; .msi build
+- [ ] UI.17 Docs: operator manual screenshots + Appearance / Sound / Quality settings; final summary here
 
 ## Next up
 - [ ] Phase 0 acceptance: clean clone builds on Windows (done) and in the dev container (pending Docker); fake_agv runs 5 AGVs on Windows (done); CI green (pending remote)
