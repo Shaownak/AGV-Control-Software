@@ -1,8 +1,6 @@
 import { Construction } from "lucide-react";
 
-const PLANNED: Record<string, string> = {
-  missions: "Missions: build mission programs, assign them to AGVs and follow progress (P3).",
-};
+const PLANNED: Record<string, string> = {};
 
 export function Placeholder({ screen }: { screen: string }) {
   return (

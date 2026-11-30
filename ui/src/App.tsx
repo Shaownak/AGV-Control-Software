@@ -13,6 +13,7 @@ import { MapStudio } from "./screens/MapStudio";
 import { Placeholder } from "./screens/Placeholder";
 import { Replay } from "./screens/Replay";
 import { ConnectionBanner } from "./components/ConnectionBanner";
+import { Missions } from "./screens/Missions";
 import { Settings } from "./screens/Settings";
 import { Tuning } from "./screens/Tuning";
 import { useUi } from "./store";
@@ -39,7 +40,8 @@ function Shell() {
           {screen === "settings" && <Settings />}
           {screen === "tuning" && <Tuning />}
           {screen === "replay" && <Replay />}
-          {!["fleet", "drive", "map", "diagnostics", "settings", "tuning", "replay"].includes(screen) && (
+          {screen === "missions" && <Missions />}
+          {!["fleet", "drive", "map", "missions", "diagnostics", "settings", "tuning", "replay"].includes(screen) && (
             <Placeholder screen={screen} />
           )}
         </main>

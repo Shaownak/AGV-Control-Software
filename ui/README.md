@@ -40,6 +40,14 @@ packaging with the backend service comes in P4.3). `fcs-ui.exe --kiosk` starts f
 | Tuning (P3.6) | Per-AGV parameters (live / after-restart marks, range checks), save as a version with a note, version history with rollback; calibration wizards with control lock, prompts, live plots and proposals copied into the draft. Roles from one table (`api/permissions.ts`) |
 | Later | Missions, Tuning, Settings, launch at login |
 
+## Missions screen (P4.5a)
+
+`screens/Missions.tsx` (logic in `missionsLogic.ts`): the mission list; a step editor (go to / wait / wait for signal /
+dock / charge until / loop, node pickers from the route graph, a charge-when-low rule) with local checks, server
+validation against the route graph, and versioned save (engineer); publish to selected AGVs, which shows the version
+stored on each AGV (engineer); start / pause / resume / cancel and signals for "wait for signal" steps (operator);
+live progress from `AgvStatus.mission`. Edits are functional state updates, so quick successive edits are never lost.
+
 ## Performance, states, accessibility (P4.4)
 
 - **Telemetry batching.** The backend sends one WebSocket frame per AGV per tick (10 AGVs at 10 Hz = 100 frames/s).

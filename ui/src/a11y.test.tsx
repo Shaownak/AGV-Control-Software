@@ -17,7 +17,8 @@ const NOW_S = 1_800_000_000;
 const responses: Record<string, unknown> = {
   "/alarms": [{ id: 1, agv_id: 1, code: "BUMPER", severity: "error", message: "Bumper hit", suggested_fix: "Free it", raised_at: NOW_S, cleared_at: null, active: true, acked_by: null, acked_at: null }],
   "/maps": [{ map_id: "hall", version: 2, name: "Hall", resolution_m: 0.05, origin: { x: 0, y: 0 }, width: 600, height: 400, size_m: [30, 20], checksum: "c", created_at: NOW_S, created_by: "admin" }],
-  "/route-graphs": [],
+  "/route-graphs": [{ doc_id: "hall", version: 1, ref_id: "hall", checksum: "c", created_at: NOW_S, created_by: "eng" }],
+  "/missions": [{ doc_id: "loop_a", version: 2, ref_id: "hall", checksum: "c", created_at: NOW_S, created_by: "eng" }],
   "/fleet/roster": { roster: { roster_version: 1, agv_ids: [1, 2], out_of_service: [] } },
   "/fleet/detection-rules": { detection_rules: { version: 1, rules: [] } },
   "/users": [{ id: 1, username: "admin", role: "admin", active: true }],
@@ -51,6 +52,7 @@ const { Tuning } = await import("./screens/Tuning");
 const { Replay } = await import("./screens/Replay");
 const { ManualDrive } = await import("./screens/ManualDrive");
 const { Login } = await import("./screens/Login");
+const { Missions } = await import("./screens/Missions");
 const { TopBar } = await import("./components/TopBar");
 const { NavRail } = await import("./components/NavRail");
 const { ConnectionBanner } = await import("./components/ConnectionBanner");
@@ -103,6 +105,7 @@ describe("accessibility (axe)", () => {
     ["fleet overview", () => <FleetOverview />],
     ["manual drive", () => <ManualDrive />],
     ["map studio", () => <MapStudio />],
+    ["missions", () => <Missions />],
     ["diagnostics", () => <Diagnostics />],
     ["tuning", () => <Tuning />],
     ["replay", () => <Replay />],
