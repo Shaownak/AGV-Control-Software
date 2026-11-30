@@ -1,56 +1,151 @@
 @import "tailwindcss";
 
-/* Dark theme by default (class "dark" on <html>); light theme removes the class. */
+/* "Precision Mission Control" design tokens (UI Transformation, UI.1). One source of truth: the CSS variables below
+   (switched per theme and, for the accent, at runtime from src/branding.ts / Settings > Appearance) feed the
+   Tailwind theme, the design-system components (src/design-system) and, through src/design-system/tokens.ts,
+   the 2D map and the 3D scene. Dark theme is the default ("dark" class on <html>). */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  --font-sans: "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
 
-  /* Surface and text tokens are switched by theme below. */
+  /* Surfaces and text (existing names kept, so every screen picks up the new look). */
   --color-bg: var(--fcs-bg);
-  --color-panel: var(--fcs-panel);
-  --color-panel-2: var(--fcs-panel-2);
+  --color-panel: var(--fcs-surface-1);
+  --color-panel-2: var(--fcs-surface-2);
+  --color-panel-3: var(--fcs-surface-3);
   --color-border: var(--fcs-border);
+  --color-border-strong: var(--fcs-border-strong);
   --color-fg: var(--fcs-fg);
   --color-muted: var(--fcs-muted);
+  --color-subtle: var(--fcs-subtle);
 
-  /* Status colours (always paired with an icon, see src/status.ts), per theme so text in them meets WCAG AA
-     (>= 4.5:1 on the panels; P4.4). The map draws with its own fixed colours (TONE_CLASS hex). */
+  /* Accents: primary (selection, focus, primary actions, live data) and secondary (highlights, gradients). */
+  --color-accent: var(--fcs-accent);
+  --color-accent-strong: var(--fcs-accent-strong);
+  --color-accent-fg: var(--fcs-accent-fg);
+  --color-accent-2: var(--fcs-accent-2);
+
+  /* Semantic status colours, fixed everywhere (always with icon + label, see src/status.ts). Text variants per
+     theme meet WCAG AA on every surface; fills use the fixed hexes in tokens.ts. */
   --color-st-running: var(--fcs-st-running);
   --color-st-idle: var(--fcs-st-idle);
   --color-st-warning: var(--fcs-st-warning);
   --color-st-fault: var(--fcs-st-fault);
   --color-st-offline: var(--fcs-st-offline);
+
+  /* 8-pt grid radii: 10 / 14 / 20 (Tailwind's md / lg / xl, so existing markup follows). */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+
+  /* Type scale. Minimum body size 13 px (text-xs is 13 px here). */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.15rem;
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.1rem;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.5rem;
+  --text-heading: 1.125rem;
+  --text-heading--line-height: 1.5rem;
+  --text-heading--letter-spacing: -0.01em;
+  --text-title: 1.5rem;
+  --text-title--line-height: 2rem;
+  --text-title--letter-spacing: -0.02em;
+  --text-display: 2.75rem;
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.035em;
+  --text-data: 1.75rem;
+  --text-data--line-height: 1;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-shimmer: fcs-shimmer 1.6s linear infinite;
+  --animate-pulse-soft: fcs-pulse 1.8s ease-in-out infinite;
+  --animate-sweep: fcs-sweep 2.4s var(--ease-out-soft) 1;
+  --animate-alarm: fcs-alarm 1s ease-in-out infinite;
 }
 
+@keyframes fcs-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+@keyframes fcs-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+@keyframes fcs-sweep {
+  0% { transform: translateX(-120%) skewX(-18deg); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translateX(260%) skewX(-18deg); opacity: 0; }
+}
+@keyframes fcs-alarm {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(239 68 68 / 0.55); }
+  50% { box-shadow: 0 0 0 6px rgb(239 68 68 / 0); }
+}
+
+/* Light theme: bright factory floors. Same token names as dark. */
 :root {
-  --fcs-bg: #f4f5f7;
-  --fcs-panel: #ffffff;
-  --fcs-panel-2: #eceef2;
-  --fcs-border: #d4d7de;
-  --fcs-fg: #111827;
-  --fcs-muted: #5b6474;
+  --fcs-bg: #e9eef5;
+  --fcs-bg-2: #f6f8fb;
+  --fcs-bg-glow: rgb(34 211 238 / 0.10);
+  --fcs-surface-1: rgb(255 255 255 / 0.82);
+  --fcs-surface-2: rgb(241 245 250 / 0.92);
+  --fcs-surface-3: rgb(255 255 255 / 0.96);
+  --fcs-solid-1: #ffffff;
+  --fcs-border: rgb(15 23 42 / 0.11);
+  --fcs-border-strong: rgb(15 23 42 / 0.22);
+  --fcs-highlight: rgb(255 255 255 / 0.9);
+  --fcs-shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px -8px rgb(15 23 42 / 0.12);
+  --fcs-shadow-3: 0 2px 6px rgb(15 23 42 / 0.08), 0 24px 60px -12px rgb(15 23 42 / 0.25);
+  --fcs-fg: #0b1220;
+  --fcs-muted: #4b5870;
+  --fcs-subtle: #66738a;
+  --fcs-noise-opacity: 0.025;
+  /* accent (overridden at runtime by applyAccent) */
+  --fcs-accent: #0e9fbd;
+  --fcs-accent-strong: #0b7f98;
+  --fcs-accent-fg: #ffffff;
+  --fcs-accent-2: #5b6cf0;
+  --fcs-accent-glow: rgb(14 159 189 / 0.28);
+  /* status text colours, >= 4.5:1 on surface-1 and bg */
   --fcs-st-running: #15803d;
   --fcs-st-idle: #1d4ed8;
   --fcs-st-warning: #b45309;
   --fcs-st-fault: #b91c1c;
-  --fcs-st-offline: #4b5563;
+  --fcs-st-offline: #475569;
   color-scheme: light;
 }
 
 .dark {
-  --fcs-bg: #0e1116;
-  --fcs-panel: #161b22;
-  --fcs-panel-2: #1f2630;
-  --fcs-border: #2d3540;
-  --fcs-fg: #e6e9ef;
-  --fcs-muted: #8b95a5;
+  --fcs-bg: #070a0f;
+  --fcs-bg-2: #0b1018;
+  --fcs-bg-glow: rgb(34 211 238 / 0.07);
+  --fcs-surface-1: rgb(17 24 36 / 0.72);
+  --fcs-surface-2: rgb(27 36 52 / 0.78);
+  --fcs-surface-3: rgb(31 41 59 / 0.94);
+  --fcs-solid-1: #111824;
+  --fcs-border: rgb(148 163 184 / 0.12);
+  --fcs-border-strong: rgb(148 163 184 / 0.24);
+  --fcs-highlight: rgb(255 255 255 / 0.06);
+  --fcs-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -12px rgb(0 0 0 / 0.6);
+  --fcs-shadow-3: 0 2px 8px rgb(0 0 0 / 0.5), 0 32px 80px -16px rgb(0 0 0 / 0.75);
+  --fcs-fg: #e8edf5;
+  --fcs-muted: #9aa8bd;
+  --fcs-subtle: #7d8ba1;
+  --fcs-noise-opacity: 0.045;
+  --fcs-accent: #22d3ee;
+  --fcs-accent-strong: #22d3ee;
+  --fcs-accent-fg: #03161c;
+  --fcs-accent-2: #7c8cff;
+  --fcs-accent-glow: rgb(34 211 238 / 0.35);
   --fcs-st-running: #22c55e;
-  --fcs-st-idle: #3b82f6;
+  --fcs-st-idle: #5b9bff;
   --fcs-st-warning: #f59e0b;
-  --fcs-st-fault: #ef4444;
-  --fcs-st-offline: #9ca3af;
+  --fcs-st-fault: #f05252;
+  --fcs-st-offline: #94a3b8;
   color-scheme: dark;
 }
 
@@ -62,11 +157,35 @@ body,
 
 body {
   margin: 0;
-  background: var(--fcs-bg);
+  background:
+    radial-gradient(1200px 700px at 78% -10%, var(--fcs-bg-glow), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, rgb(124 140 255 / 0.06), transparent 60%),
+    linear-gradient(180deg, var(--fcs-bg-2), var(--fcs-bg));
+  background-attachment: fixed;
   color: var(--fcs-fg);
   font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
   user-select: none;
+  overflow: hidden;
+}
+
+/* Fine film-grain noise for depth (inline SVG, works offline and under the CSP). */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: var(--fcs-noise-opacity);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+#root {
+  position: relative;
+  z-index: 1;
 }
 
 input,
@@ -74,13 +193,110 @@ textarea {
   user-select: text;
 }
 
-/* Keyboard focus is always visible (also on hand-styled buttons such as AGV cards and list rows). */
-:focus-visible {
-  outline: 2px solid var(--color-st-idle);
-  outline-offset: 2px;
+/* Telemetry, ids and numbers: tabular figures everywhere mono is used. */
+.font-mono,
+code,
+kbd {
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
 }
 
-/* Honour the OS setting: no spinners, pulses or slides for users who turned motion off. */
+/* Native form controls get the design-system look without touching every screen. */
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea) {
+  background-color: var(--fcs-surface-2);
+  border-color: var(--fcs-border-strong);
+  color: var(--fcs-fg);
+  transition: border-color 150ms, box-shadow 150ms;
+}
+:where(input, select, textarea):hover {
+  border-color: color-mix(in srgb, var(--fcs-accent) 35%, var(--fcs-border-strong));
+}
+:where(input, select, textarea):focus {
+  border-color: var(--fcs-accent);
+  box-shadow: 0 0 0 3px var(--fcs-accent-glow);
+  outline: none;
+}
+select option {
+  background: var(--fcs-solid-1);
+  color: var(--fcs-fg);
+}
+:where(input[type="checkbox"], input[type="radio"]) {
+  accent-color: var(--fcs-accent);
+  width: 1rem;
+  height: 1rem;
+}
+
+/* Keyboard focus is always visible: an accent ring with a soft glow. */
+:focus-visible {
+  outline: 2px solid var(--fcs-accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--fcs-accent-glow);
+}
+
+::selection {
+  background: var(--fcs-accent-glow);
+}
+
+/* Scrollbars that belong to the product. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--fcs-border-strong) transparent;
+}
+
+/* Glass surfaces, three elevations (used by Panel/Card and overlays). */
+@utility glass-1 {
+  background: var(--fcs-surface-1);
+  backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid var(--fcs-border);
+  box-shadow: inset 0 1px 0 var(--fcs-highlight), var(--fcs-shadow);
+}
+@utility glass-2 {
+  background: var(--fcs-surface-2);
+  backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid var(--fcs-border-strong);
+  box-shadow: inset 0 1px 0 var(--fcs-highlight), var(--fcs-shadow);
+}
+@utility glass-3 {
+  background: var(--fcs-surface-3);
+  backdrop-filter: blur(28px) saturate(160%);
+  border: 1px solid var(--fcs-border-strong);
+  box-shadow: inset 0 1px 0 var(--fcs-highlight), var(--fcs-shadow-3);
+}
+@utility glow-accent {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fcs-accent) 55%, transparent), 0 0 24px -4px var(--fcs-accent-glow);
+}
+@utility text-gradient {
+  background: linear-gradient(100deg, var(--fcs-fg) 20%, var(--fcs-accent) 60%, var(--fcs-accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+@utility skeleton {
+  background: linear-gradient(90deg, var(--fcs-surface-2) 0%, color-mix(in srgb, var(--fcs-fg) 9%, var(--fcs-surface-2)) 50%, var(--fcs-surface-2) 100%);
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
+  border-radius: 10px;
+}
+@utility drag-region {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+@utility no-drag {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* In-app "Reduce motion" (Settings > Appearance) and the OS setting: no non-essential motion. Essential state
+   (alarm banner, E-stop) stays visible without animating. */
+html.reduce-motion *,
+html.reduce-motion ::before,
+html.reduce-motion ::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
@@ -89,4 +305,35 @@ textarea {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Sparklines draw in once (pathLength=1). */
+.fcs-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: fcs-draw 900ms var(--ease-out-soft) forwards;
+}
+@keyframes fcs-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+/* Radix dialog enter / exit (CSS, so it never delays the action). */
+.fcs-overlay[data-state="open"] { animation: fcs-fade-in 180ms ease-out; }
+.fcs-dialog[data-state="open"] { animation: fcs-pop-in 220ms var(--ease-out-soft); }
+@keyframes fcs-fade-in { from { opacity: 0; } }
+@keyframes fcs-pop-in { from { opacity: 0; transform: translate(-50%, -48%) scale(0.97); } }
+
+/* Light sweep across primary surfaces (splash wordmark, KPI hover). */
+.fcs-sweep {
+  position: relative;
+  overflow: hidden;
+}
+.fcs-sweep::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.18), transparent);
+  animation: var(--animate-sweep);
+  pointer-events: none;
 }

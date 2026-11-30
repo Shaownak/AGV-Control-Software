@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { MotionConfig } from "motion/react";
 
 import { useAuth } from "./api/auth";
 import { ITEMS, NavRail } from "./components/NavRail";
@@ -17,6 +17,8 @@ import { Missions } from "./screens/Missions";
 import { Settings } from "./screens/Settings";
 import { Tuning } from "./screens/Tuning";
 import { useUi } from "./store";
+import { usePrefs } from "./prefs";
+import { useAppearance } from "./shell/useAppearance";
 
 function Shell() {
   useLiveTelemetry();
@@ -52,14 +54,12 @@ function Shell() {
 
 export function App() {
   const token = useAuth((s) => s.token);
-  const theme = useUi((s) => s.theme);
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-  }, [theme]);
+  const reduce = usePrefs((s) => s.reduceMotion);
+  useAppearance();
   return (
-    <>
+    <MotionConfig reducedMotion={reduce ? "always" : "user"}>
       {token ? <Shell /> : <Login />}
       <Toasts />
-    </>
+    </MotionConfig>
   );
 }

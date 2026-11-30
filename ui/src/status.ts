@@ -52,7 +52,7 @@ export const TONE_CLASS: Record<Tone, { text: string; bg: string; border: string
   idle: { text: "text-st-idle", bg: "bg-st-idle/15", border: "border-st-idle/50", hex: 0x3b82f6 },
   warning: { text: "text-st-warning", bg: "bg-st-warning/15", border: "border-st-warning/50", hex: 0xf59e0b },
   fault: { text: "text-st-fault", bg: "bg-st-fault/15", border: "border-st-fault/50", hex: 0xef4444 },
-  offline: { text: "text-st-offline", bg: "bg-st-offline/15", border: "border-st-offline/50", hex: 0x6b7280 },
+  offline: { text: "text-st-offline", bg: "bg-st-offline/15", border: "border-st-offline/50", hex: 0x64748b },
 };
 
 export function allStates(): AgvState[] {
