@@ -55,6 +55,8 @@ class Board:
     route: Route | None = None
     blocked_until: dict[str, float] = field(default_factory=dict)  # lane id -> time it may be used again
     failed_lane: str = ""  # lane that made the last FollowRoute fail (Reroute avoids it)
+    failed_toward: str = ""  # node of failed_lane the blockage lies toward ("" = unknown / whole lane)
+    blocked_toward: dict[str, str] = field(default_factory=dict)  # blocked lane -> node the blockage lies toward
     failure: str = ""  # reason of the last failure
     lane_id: str = ""  # lane the AGV is on (FollowPeer / Overtake inputs)
     next_lane_id: str = ""

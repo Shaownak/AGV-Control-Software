@@ -13,7 +13,7 @@ from fleet_api.formats import Roster, RouteGraph
 
 
 def cross() -> RouteGraph:
-    """W(0,0) - X(5,0) - E(15,0) with intersection zone Z on W-X and X-S; S(5,-5). Lane XE is long, 2.0 m wide
+    """W(0,0) - X(5,0) - E(15,0) with intersection zone Z on W-X and X-S; S(5,-5). Lane XE is long, 3.6 m wide
     and allows passing."""
     return RouteGraph.model_validate({
         "graph_id": "g", "version": 1, "map_id": "m",
@@ -21,7 +21,7 @@ def cross() -> RouteGraph:
                   {"id": "S", "x": 5.0, "y": -5.0}],
         "lanes": [{"id": "WX", "from": "W", "to": "X", "width_m": 1.2, "speed_limit": 0.5, "lock_zone_id": "Z"},
                   {"id": "XS", "from": "X", "to": "S", "width_m": 1.2, "speed_limit": 0.5, "lock_zone_id": "Z"},
-                  {"id": "XE", "from": "X", "to": "E", "width_m": 2.0, "speed_limit": 0.5,
+                  {"id": "XE", "from": "X", "to": "E", "width_m": 3.6, "speed_limit": 0.5,
                    "passing_allowed": True, "direction": "one_way"}]})
 
 

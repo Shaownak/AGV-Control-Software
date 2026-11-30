@@ -163,7 +163,7 @@ function LaneProps({ ed, lane }: { ed: RouteEditor; lane: RouteLane }) {
       </Field>
       <p className="text-xs text-muted">
         Width {LANE_WIDTH_MIN_M}-{LANE_WIDTH_MAX_M} m, speed {LANE_SPEED_MIN_M_S}-{LIMITS.maxSpeedMs} m/s. Overtaking needs passing and
-        ≥ 1.8 m. Lanes with the same lock zone form one mutually exclusive zone (intersections, narrow aisles).
+        ≥ 3.6 m (two AGVs side by side). Lanes with the same lock zone form one mutually exclusive zone (intersections, narrow aisles).
       </p>
       <Button size="sm" variant="danger" onClick={() => ed.edit((g) => deleteLane(g, lane.id)) && ed.select(null)}>
         <Trash2 className="h-4 w-4" aria-hidden /> Delete lane

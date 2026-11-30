@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import heapq
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from fleet_api.formats import RouteGraph, RouteLane
@@ -117,17 +118,23 @@ class RoutePlanner:
                     heapq.heappush(heap, (nd, nxt))
         return dist, prev
 
-    def plan(self, x: float, y: float, goal: str, blocked: frozenset[str] = frozenset()) -> Route | str:
-        """Route from the AGV at (x, y) to node `goal`, or the reason there is none."""
+    def plan(self, x: float, y: float, goal: str, blocked: frozenset[str] = frozenset(),
+             blocked_toward: Mapping[str, str] | None = None) -> Route | str:
+        """Route from the AGV at (x, y) to node `goal`, or the reason there is none. `blocked_toward` = for a blocked
+        lane, the node the blockage lies toward: standing on that lane, the AGV may still leave it by its other end
+        (two-way lanes only), e.g. back out of a lane blocked by a broken-down AGV ahead."""
         if goal not in self.nodes:
             return f"unknown node {goal}"
         # Entry legs: from the AGV onto the graph. Standing on a lane, the AGV may continue to either end it is
         # allowed to drive to; near a node, it joins there with a short straight segment.
         entries: dict[str, Leg] = {}
         on = self.lane_under(x, y)
-        if on is not None and on[0].id not in blocked:
+        if on is not None:
             lane, _t = on
             ends = [lane.to_node] + ([lane.from_node] if lane.direction.value == "two_way" else [])
+            if lane.id in blocked:
+                toward = (blocked_toward or {}).get(lane.id, "")
+                ends = [e for e in ends if toward and e != toward]
             for end in ends:
                 other = lane.from_node if end == lane.to_node else lane.to_node
                 entries[end] = self._leg(lane, other, end, start=(x, y))

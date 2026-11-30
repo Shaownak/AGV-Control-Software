@@ -212,7 +212,9 @@ class PlanRoute(Node):
 
     def tick(self, ctx: Context) -> Status:
         x, y, _ = ctx.state.pose
-        route = ctx.planner.plan(x, y, self.target, ctx.board.blocked(ctx.now))
+        blocked = ctx.board.blocked(ctx.now)
+        toward = {lane: node for lane, node in ctx.board.blocked_toward.items() if lane in blocked}
+        route = ctx.planner.plan(x, y, self.target, blocked, toward)
         if isinstance(route, str):
             ctx.board.failure = route
             ctx.board.failed_lane = ""
@@ -347,6 +349,7 @@ class FollowRoute(Node):
         if leg.lane_id and ctx.traffic.leader_stopped_s(leg.lane_id, ctx.now) >= p.queue_reroute_s and not b.offsets:
             ctx.alarms.add("TRAFFIC-BLOCKED")
             b.failed_lane, b.failure = leg.lane_id, f"lane {leg.lane_id} blocked by a stopped AGV"
+            b.failed_toward = leg.to_node  # the stopped AGV is ahead: the lane may still be left backwards
             return Status.FAILURE
 
         if end < self.leg:  # holding at a zone entrance
@@ -453,8 +456,12 @@ class Reroute(Node):
         self.count += 1
         lane = b.failed_lane
         b.blocked_until[lane] = ctx.now + ctx.params.reroute_block_s
+        if b.failed_toward:
+            b.blocked_toward[lane] = b.failed_toward
+        else:
+            b.blocked_toward.pop(lane, None)
         ctx.emit(f"rerouting around lane {lane} ({b.failure}); attempt {self.count}/{ctx.params.max_reroutes}")
-        b.failed_lane = ""
+        b.failed_lane, b.failed_toward = "", ""
         self.child.halt(ctx)
         self.child.reset()
         return Status.RUNNING

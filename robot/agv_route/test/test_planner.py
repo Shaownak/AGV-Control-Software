@@ -53,3 +53,14 @@ def test_path_and_progress(plus: RouteGraph) -> None:
     assert progress_on(r.legs, 2.0, 0.1) == (0, 2.0)
     assert progress_on(r.legs, 7.0, 0.0) == (1, 2.0)
     assert progress_on(r.legs, 2.0, 0.0, from_leg=1)[0] == 1  # never goes back
+
+
+def test_blocked_lane_under_the_agv_can_be_left_away_from_the_blockage(plus: RouteGraph) -> None:
+    """Queued in two-way L1 behind a broken-down AGV toward X: back out to W and go round (P3.7 breakdown scenario)."""
+    planner = RoutePlanner(plus)
+    assert "not on the route graph" in str(planner.plan(2.0, 0.0, "N", frozenset({"L1"})))  # direction unknown
+    r = planner.plan(2.0, 0.0, "N", frozenset({"L1"}), {"L1": "X"})
+    assert isinstance(r, Route) and r.lane_ids == ["L1", "L5", "L7"] and r.legs[0].to_node == "W"
+    assert math.isclose(r.legs[0].length_m, 2.0)
+    fwd = planner.plan(2.0, 0.0, "N", frozenset({"L1"}), {"L1": "W"})  # blockage behind: on toward X
+    assert isinstance(fwd, Route) and fwd.legs[0].to_node == "X"

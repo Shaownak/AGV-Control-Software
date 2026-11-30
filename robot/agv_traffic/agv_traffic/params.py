@@ -19,12 +19,15 @@ class TrafficParams:
     lock_grant_fresh_s: float = 0.2  # a chain is granted only if the route asked for it this recently
     follow_detect_distance_m: float = 3.0  # leaders within this distance (along our path) are followed
     follow_gap_m: float = 1.5  # gap kept between footprints (+ braking distance)
+    follow_gap_off_route_m: float = 0.7  # gap to a peer straight on past our lane end, off our route (we turn)
     max_decel_m_s2: float = DEFAULT_MAX_ACCEL_M_S2  # braking assumed for the following gap (0.44 m/s^2)
     stopped_speed_m_s: float = 0.02  # below this a peer counts as standing still
     overtake_stopped_s: float = 10.0  # leader stopped this long -> overtake trigger
     overtake_slower_ratio: float = 0.30  # leader this much slower than our lane speed ...
     overtake_slow_s: float = 5.0  # ... for this long -> overtake trigger
-    overtake_min_width_m: float = 1.8  # passing only on lanes at least this wide
+    overtake_min_width_m: float = 3.6  # passing only on lanes at least this wide (see overtake_lateral_clearance_m)
+    overtake_side_margin_m: float = 0.15  # passing offset keeps this much space to the lane edge (as agv_route)
+    overtake_lateral_clearance_m: float = 0.30  # gap between the footprints beside the leader (centred in the lane)
     overtake_merge_gap_m: float = 1.5  # merge back once the leader is this far behind our footprint
     overtake_retry_s: float = 10.0  # after an aborted or refused overtake, wait this long before trying again
     overtake_notify_s: float = 1.0  # NOTIFYING lasts this long (the leader sees us and holds its speed)

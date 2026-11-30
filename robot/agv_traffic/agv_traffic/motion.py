@@ -43,6 +43,7 @@ class Leader:
     speed_m_s: float
     same_lane: bool
     s_m: float  # leader position along our lane in our driving direction (same lane only)
+    off_route: bool = False  # straight on past the end of our lane, not on our route
 
 
 def pass_zone(lane_id: str) -> str:
@@ -94,6 +95,11 @@ class Motion:
                     rev = math.hypot(nxt.x1 - end[0], nxt.y1 - end[1]) < math.hypot(nxt.x0 - end[0], nxt.y0 - end[1])
                     s_peer, _ = _along(nxt, st.x, st.y, rev)
                     cand = Leader(peer.agv_id, lane.length_m - s_me + max(0.0, s_peer) - r2, st.speed, False, -1.0)
+            if cand is None:
+                # Straight on past our lane's end, off our route (we turn there, or it is our goal): still in front.
+                s_peer, lat = _along(lane, st.x, st.y, me.reverse)
+                if s_peer > lane.length_m and abs(lat) <= lane.width_m / 2 + self.p.footprint_radius_m:
+                    cand = Leader(peer.agv_id, s_peer - s_me - r2, st.speed, False, -1.0, off_route=True)
             if cand is None or cand.gap_m + r2 > self.p.follow_detect_distance_m:
                 continue
             if best is None or cand.gap_m < best.gap_m:
@@ -106,7 +112,8 @@ class Motion:
         if ld is None or (self.phase in (OvertakePhase.SHIFTING, OvertakePhase.PASSING, OvertakePhase.MERGING)
                           and ld.agv_id == self.overtaking_id):
             return None
-        return math.sqrt(2.0 * self.p.max_decel_m_s2 * max(0.0, ld.gap_m - self.p.follow_gap_m))
+        gap = self.p.follow_gap_off_route_m if ld.off_route else self.p.follow_gap_m
+        return math.sqrt(2.0 * self.p.max_decel_m_s2 * max(0.0, ld.gap_m - gap))
 
     def being_overtaken_limit(self, me: SelfState, now: float) -> float | None:
         """A peer overtaking us: hold our speed (never speed up while it passes)."""
@@ -170,6 +177,9 @@ class Motion:
             return "lane has no passing"
         if lane.width_m < self.p.overtake_min_width_m:
             return "lane too narrow"
+        r = self.p.footprint_radius_m
+        if lane.width_m / 2 - self.p.overtake_side_margin_m - r < 2 * r + self.p.overtake_lateral_clearance_m:
+            return "lane too narrow to pass beside the leader"
         if now - me.person_seen_t < self.p.person_hold_s:
             return "person detected"
         if self._oncoming(me, lane, now):

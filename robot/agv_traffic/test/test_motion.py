@@ -95,3 +95,33 @@ def test_person_aborts_overtake_and_narrow_lane_never_passes() -> None:
     g.run(15.0)
     assert g.agvs[1].motion.phase is OvertakePhase.NONE  # 1.2 m wide, no passing: queue (and later reroute)
     assert g.agvs[1].leader_stopped_s("WX", g.now) > 13.0
+
+
+def test_passing_needs_room_beside_the_leader() -> None:
+    """Passing at the lane edge must keep overtake_lateral_clearance_m beside the centred leader: 2.0 m is too narrow
+    even with a raised minimum width setting (found by the P3.7 overtake scenario)."""
+    from agv_traffic.geometry import LaneGeom
+    from agv_traffic.motion import Motion
+    from agv_traffic.params import TrafficParams
+    from agv_traffic.peers import PeerTable
+
+    p = TrafficParams(overtake_min_width_m=1.8)
+    m = Motion(p, PeerTable(1, p))
+    me = on_lane(1, 0.0)
+    narrow = LaneGeom("L", 0, 0, 30, 0, 2.0, False, True, 0.5, None)
+    assert m._allowed(me, narrow, 0.0) == "lane too narrow to pass beside the leader"
+    wide = LaneGeom("L", 0, 0, 30, 0, 3.6, False, True, 0.5, None)
+    assert m._allowed(me, wide, 0.0) == "no leader in the lane"  # width fine; fails later for another reason
+
+
+def test_peer_straight_on_past_our_lane_end_is_followed_with_the_short_gap() -> None:
+    """We turn off at X (next lane XS); a peer just past X on the straight line (lane XE, not ours) is still in front
+    of us until we turn (found by the P3.7 queue scenario)."""
+    f = make_fleet([1, 2])
+    f.agvs[1].update_self(on_lane(1, 3.0, lane="WX", next_lanes=["XS"]))
+    f.agvs[2].update_self(on_lane(2, 5.8))
+    f.run(1.0)
+    ld = f.agvs[1].motion.leader
+    assert ld is not None and ld.off_route and math.isclose(ld.gap_m, 5.8 - 3.0 - 0.9)
+    lim = f.agvs[1].follow_limit_m_s("WX", 3.0, "XS", f.now)
+    assert lim is not None and math.isclose(lim, math.sqrt(2 * 0.44 * (1.9 - 0.7)), rel_tol=1e-6)

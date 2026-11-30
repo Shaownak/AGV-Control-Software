@@ -53,6 +53,10 @@ if (Test-Wanted "robot") {
     foreach ($pkg in @("agv_base_driver", "agv_navigation", "agv_bringup", "agv_agent", "agv_vision", "agv_route", "agv_traffic")) {
         Invoke-Step "${pkg}: pytest" "robot/$pkg" @("-m", "pytest", "-q", "test")
     }
+    # P3.7 scenario tests: agent cores on kinematic AGVs (tests/conftest.py puts the robot packages on sys.path)
+    Invoke-Step "scenarios: ruff" "sim/scenarios" @("-m", "ruff", "check", "--config", "../../robot/ruff.toml", ".")
+    Invoke-Step "scenarios: mypy" "sim/scenarios" @("-m", "mypy")
+    Invoke-Step "scenarios: pytest" "sim/scenarios" @("-m", "pytest", "-q", "tests")
     $env:PYTHONPATH = Join-Path $root "sim\gazebo"
     Invoke-Step "agv_gazebo: ruff" "sim/gazebo" @("-m", "ruff", "check", "--config", "../../robot/ruff.toml", ".")
     Invoke-Step "agv_gazebo: pytest" "sim/gazebo" @("-m", "pytest", "-q", "test")

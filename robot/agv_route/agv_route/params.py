@@ -22,7 +22,7 @@ class RouteParams:
     queue_reroute_s: float = 60.0  # blocked behind a stopped leader this long -> TRAFFIC-BLOCKED + reroute
     max_reroutes: int = 3  # reroute attempts per go_to before the step fails
     reroute_block_s: float = 120.0  # a lane that made us reroute is avoided this long
-    overtake_min_width_m: float = 1.8  # lanes narrower than this are never used for passing
+    overtake_min_width_m: float = 3.6  # lanes narrower than this are never used for passing (= agv_traffic)
     overtake_side_margin_m: float = 0.15  # passing offset keeps this much space to the lane edge
     dock_speed_m_s: float = 0.15  # speed on the last lane into a dock (up to the staging pose)
     dock_staging_m: float = 0.7  # staging pose this far before the dock node (docking server staging_x_offset)

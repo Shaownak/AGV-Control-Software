@@ -36,7 +36,7 @@ lanes:
 | `from`, `to` | node id | must exist, `from ≠ to` |
 | `width_m` | float | 0.6 – 10.0 (the AGV is 0.45 m wide) |
 | `direction` | enum | `one_way` (from → to only) \| `two_way` |
-| `passing_allowed` | bool | overtaking also needs `width_m ≥ 1.8` (`traffic.overtake_min_width_m`) |
+| `passing_allowed` | bool | overtaking also needs `width_m ≥ 3.6` (`traffic.overtake_min_width_m`) |
 | `speed_limit` | float | m/s, 0.05 – **0.5** (never above the fleet limit; the AGV clamps again) |
 | `lock_zone_id` | string, optional | lanes sharing a zone id form one lock zone (intersections, no-passing aisles) |
 

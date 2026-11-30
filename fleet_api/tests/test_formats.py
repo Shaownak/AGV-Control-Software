@@ -107,6 +107,7 @@ def test_intersection_warning() -> None:
     res = g.validate_graph()
     assert res.ok, res.errors
     assert any("0.80 m wide" in w for w in res.warnings)
+    assert any("two-way lane L5" in w and "head-on" in w for w in res.warnings)
 
 
 def test_mission_valid(graph: RouteGraph) -> None:

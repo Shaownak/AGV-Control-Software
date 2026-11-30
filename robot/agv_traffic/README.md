@@ -57,7 +57,7 @@ The phases are `REQUESTING` → `NOTIFYING` → `SHIFTING` → `PASSING` → `ME
 
 **Allowed only if:**
 
-- the lane allows passing and is at least 1.8 m wide;
+- the lane allows passing and is at least 3.6 m wide, so the passer at the lane edge keeps 0.3 m beside the leader;
 - no oncoming peer is in the lane;
 - no person was seen by a camera within 1.5 s;
 - the lane is long enough to pass and merge.

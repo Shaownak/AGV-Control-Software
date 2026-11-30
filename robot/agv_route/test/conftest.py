@@ -122,7 +122,7 @@ def plus() -> RouteGraph:
          {"id": "L4", "from": "X", "to": "N", "lock_zone_id": "Z"},
          {"id": "L5", "from": "W", "to": "C"},
          {"id": "L6", "from": "E", "to": "D", "direction": "one_way"},
-         {"id": "L7", "from": "N", "to": "C", "width_m": 2.0, "passing_allowed": True}],
+         {"id": "L7", "from": "N", "to": "C", "width_m": 3.6, "passing_allowed": True}],
     )
 
 

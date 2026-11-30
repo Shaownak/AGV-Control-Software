@@ -89,7 +89,9 @@ Implemented as an extra speed limit fed to the controller — never as an increa
 The slow trigger applies to a moving leader. A stopped leader uses the 10 s trigger. After an abort or refusal
 the AGV waits `overtake_retry_s` (10 s) before trying again.
 
-**Allowed only if:** lane `passing_allowed`, lane `width_m ≥ 1.8` (`overtake_min_width_m`), no oncoming
+**Allowed only if:** lane `passing_allowed`, lane `width_m ≥ 3.6` (`overtake_min_width_m`) and wide enough that the passer, shifted to the lane edge
+(minus `overtake_side_margin_m` 0.15 m), keeps `overtake_lateral_clearance_m` (0.3 m) between its footprint and
+the centred leader's (with the 0.45 m footprint radius: 3.6 m), no oncoming
 peer in the lane (two-way lane: no peer whose path uses the lane in the opposite direction within the
 passing length), no person detected on the passing side, and the passing corridor lock is granted.
 
@@ -126,7 +128,9 @@ alternative path exists (reversing out of a one-way lane is never allowed).
 | `overtake_stopped_s` | 10 | s |
 | `overtake_slower_ratio` | 0.30 | — |
 | `overtake_slow_s` | 5 | s |
-| `overtake_min_width_m` | 1.8 | m |
+| `overtake_min_width_m` | 3.6 | m |
+| `overtake_side_margin_m` | 0.15 | m |
+| `overtake_lateral_clearance_m` | 0.30 | m |
 | `overtake_merge_gap_m` | 1.5 | m |
 | `queue_reroute_s` | 60 | s |
 
