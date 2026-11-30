@@ -34,6 +34,7 @@ multicast discovery, `--listen tcp/0.0.0.0:7447` to expose it on the LAN.
 | `--fault AGV:KIND@S[+D]` | — | inject at S seconds, clear after D seconds. Kinds: `estop`, `bumper`, `lidar`, `arduino`, `motor`, `battery_low`, `comm_drop` |
 | `--duration` | 0 (forever) | stop after N seconds |
 | `--status-hz` | 10 | status publish rate |
+| `--journal-dir` | a new temporary folder | where each AGV keeps its journal (`agv_<id>/`) for log upload and replay (P4.2) |
 
 Simulator constants (track width, battery drain, room size …) are in `SimParams` (`fake_agv/sim_agv.py`) and
 `fake_agv/demo_site.py`; they are simulation values, not hardware facts.

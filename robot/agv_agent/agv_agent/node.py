@@ -27,6 +27,7 @@ import rclpy
 from action_msgs.msg import GoalStatus
 from agv_route.battery import BatteryParams
 from agv_traffic.messages import LockAck, LockGrant, LockRelease, LockRequest, Outgoing, OvertakePhase, PeerState
+from fleet_api.journal import Journal
 from fleet_api.limits import SafetyLimits
 from fleet_api.maps import MapDoc
 from fleet_api.models import AgvState, DetectionsMsg
@@ -418,7 +419,8 @@ class AgentNode(Node):
                                               auto_charge_below_pct=float(p["auto_charge_below_pct"]),
                                               auto_charge_resume_pct=float(p["auto_charge_resume_pct"]),
                                               auto_charge_quiet_s=float(p["auto_charge_quiet_s"]),
-                                              min_start_pct=float(p["min_start_pct"]))), limits)
+                                              min_start_pct=float(p["min_start_pct"]))), limits,
+                              journal=Journal(self.data_dir / "journal"))
         settings = ZenohSettings(mode=p["zenoh_mode"], listen=list(p["zenoh_listen"]),
                                  connect=list(p["zenoh_connect"]), multicast_scouting=p["zenoh_multicast"])
         self.bridge = FleetBridge(self.core, settings, self.lock, BridgeRates(loop_hz=LOOP_HZ))

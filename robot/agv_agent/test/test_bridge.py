@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from fleet_api import decode, encode, keys
+from fleet_api.journal import Journal
 from fleet_api.keys import Topic
 from fleet_api.models import (
     AgvInfo,
@@ -24,6 +25,9 @@ from fleet_api.models import (
     ConfigRequest,
     EventMsg,
     HealthReport,
+    JournalChunk,
+    JournalKind,
+    JournalQuery,
     LogChunk,
     LogQuery,
     Role,
@@ -51,7 +55,8 @@ class Agent:
                          camera_ok={"front": True, "rear": True}, vision_age_s=0.5)
         self.robot = FakeRobot(view=view)
         self.lock = threading.RLock()
-        self.core = AgentCore(3, self.robot, ConfigStore(tmp / "cfg"), time.time())
+        self.core = AgentCore(3, self.robot, ConfigStore(tmp / "cfg"), time.time(),
+                              journal=Journal(tmp / "journal"))
         self.bridge = FleetBridge(self.core, ZenohSettings(listen=[f"tcp/127.0.0.1:{port}"], multicast_scouting=False),
                                   self.lock, BridgeRates(loop_hz=20.0))
         self._stop = threading.Event()
@@ -176,3 +181,21 @@ def test_video_and_detections_over_zenoh(agent_and_pc: tuple[Agent, Any]) -> Non
     reply = _query(pc, Topic.VIDEO, VideoRequest(camera="front", action=VideoAction.START), VideoReply)[0]
     assert reply.ok and reply.whep_url.endswith("/agv_07_front/whep")
     sub.undeclare()
+
+
+def test_journal_upload_after_cursor(agent_and_pc: tuple[Agent, Any]) -> None:
+    """P4.2: the PC reads the AGV's journal (events, logs, track) after its cursor."""
+    agent, pc = agent_and_pc
+    time.sleep(0.3)
+    journal = agent.core.journal
+    assert journal is not None
+    first = _query(pc, Topic.JOURNAL, JournalQuery(after_seq=0, max_records=3), JournalChunk)[0]
+    assert first.journal_id == journal.journal_id and first.more
+    assert [r.seq for r in first.records] == [1, 2, 3]
+    rest = _query(pc, Topic.JOURNAL, JournalQuery(after_seq=3), JournalChunk)[0]
+    assert rest.records and rest.records[0].seq == 4 and not rest.more
+    recs = first.records + rest.records
+    assert any(r.kind is JournalKind.LOG and r.log is not None and "booting" in r.log.message for r in recs)
+    assert any(r.kind is JournalKind.EVENT and r.event is not None and r.event.kind == "state" for r in recs)
+    assert any(r.kind is JournalKind.TRACK and r.track is not None and r.track.state.value == "IDLE" for r in recs)
+    assert rest.last_seq >= rest.records[-1].seq and rest.first_seq == 1

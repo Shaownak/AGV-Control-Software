@@ -195,6 +195,45 @@ export interface HealthReport {
   uptime_s?: number;
 }
 
+export interface JournalChunk {
+  v?: number;
+  stamp?: number;
+  agv_id: number;
+  request_id: string;
+  journal_id: string;
+  first_seq?: number;
+  last_seq?: number;
+  records?: JournalRecord[];
+  more?: boolean;
+}
+
+export interface JournalEvent {
+  kind: string;
+  message?: string;
+  user?: string;
+  data?: Record<string, unknown>;
+}
+
+export type JournalKind = "event" | "log" | "track";
+
+export interface JournalQuery {
+  v?: number;
+  stamp?: number;
+  after_seq?: number;
+  max_records?: number;
+  kinds?: JournalKind[];
+  request_id?: string;
+}
+
+export interface JournalRecord {
+  seq: number;
+  stamp: number;
+  kind: JournalKind;
+  event?: JournalEvent | null;
+  log?: LogRecord | null;
+  track?: TrackSample | null;
+}
+
 export type LaneDirection = "one_way" | "two_way";
 
 export interface LinkInfo {
@@ -394,6 +433,18 @@ export interface TeleopMsg {
   vy?: number;
   wz?: number;
   deadman?: boolean;
+}
+
+export interface TrackSample {
+  x?: number;
+  y?: number;
+  theta?: number;
+  state?: AgvState;
+  speed_m_s?: number;
+  battery_pct?: number;
+  map_id?: string;
+  mission_id?: string;
+  step?: number;
 }
 
 export interface Velocity2D {

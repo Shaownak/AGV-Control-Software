@@ -23,6 +23,8 @@ from fleet_api.models import (
     DetectionsMsg,
     EventMsg,
     HealthReport,
+    JournalChunk,
+    JournalQuery,
     LogChunk,
     LogQuery,
     LogRecord,
@@ -215,6 +217,21 @@ class FleetLink:
                 records.extend(chunk.records)
         records.sort(key=lambda r: r.stamp)
         return records
+
+    def journal(self, agv_id: int, req: JournalQuery) -> JournalChunk | None:
+        """One chunk of the AGV's journal after `req.after_seq`; None if it did not answer (or has no
+        journal)."""
+        for raw in self._query(
+            keys.agv_key(agv_id, Topic.JOURNAL), encode(req), self.settings.config_timeout_s
+        ):
+            try:
+                chunk = decode(raw, JournalChunk)
+            except DecodeError as exc:
+                log.warning("bad journal chunk from AGV %d: %s", agv_id, exc)
+                continue
+            if chunk.request_id == req.request_id and chunk.agv_id == agv_id:
+                return chunk
+        return None
 
     def config(self, agv_id: int, req: ConfigRequest) -> ConfigReply | None:
         for raw in self._query(

@@ -31,6 +31,9 @@ export type TokenOut = components["schemas"]["TokenOut"];
 export type AlarmRecord = components["schemas"]["AlarmOut"];
 export type CommandReply = components["schemas"]["CommandReply"];
 export type CommandName = components["schemas"]["CommandName"];
+export type ReplayOut = components["schemas"]["ReplayOut"];
+export type ReplayEventOut = components["schemas"]["ReplayEvent"];
+export type JournalSyncOut = components["schemas"]["SyncOut"];
 export type ControlOut = components["schemas"]["ControlOut"];
 
 export type PublishOut = components["schemas"]["PublishOut"];

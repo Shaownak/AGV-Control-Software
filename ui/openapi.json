@@ -1441,6 +1441,164 @@
         "title": "PublishResult",
         "type": "object"
       },
+      "ReplayEvent": {
+        "properties": {
+          "agv_id": {
+            "title": "Agv Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ts": {
+            "title": "Ts",
+            "type": "number"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "agv_id",
+          "kind",
+          "message",
+          "user"
+        ],
+        "title": "ReplayEvent",
+        "type": "object"
+      },
+      "ReplayOut": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "events_truncated": {
+            "default": false,
+            "title": "Events Truncated",
+            "type": "boolean"
+          },
+          "since": {
+            "title": "Since",
+            "type": "number"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayTrack"
+            },
+            "title": "Tracks",
+            "type": "array"
+          },
+          "until": {
+            "title": "Until",
+            "type": "number"
+          }
+        },
+        "required": [
+          "since",
+          "until"
+        ],
+        "title": "ReplayOut",
+        "type": "object"
+      },
+      "ReplayPoint": {
+        "properties": {
+          "battery_pct": {
+            "title": "Battery Pct",
+            "type": "number"
+          },
+          "map_id": {
+            "title": "Map Id",
+            "type": "string"
+          },
+          "mission_id": {
+            "title": "Mission Id",
+            "type": "string"
+          },
+          "speed_m_s": {
+            "title": "Speed M S",
+            "type": "number"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          },
+          "t": {
+            "title": "T",
+            "type": "number"
+          },
+          "theta": {
+            "title": "Theta",
+            "type": "number"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "t",
+          "x",
+          "y",
+          "theta",
+          "state",
+          "speed_m_s",
+          "battery_pct",
+          "map_id",
+          "mission_id",
+          "step"
+        ],
+        "title": "ReplayPoint",
+        "type": "object"
+      },
+      "ReplayTrack": {
+        "properties": {
+          "agv_id": {
+            "title": "Agv Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "thinned": {
+            "default": false,
+            "title": "Thinned",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agv_id",
+          "name"
+        ],
+        "title": "ReplayTrack",
+        "type": "object"
+      },
       "Role": {
         "enum": [
           "operator",
@@ -1610,6 +1768,54 @@
           "results"
         ],
         "title": "StopAllOut",
+        "type": "object"
+      },
+      "SyncOut": {
+        "properties": {
+          "agv_id": {
+            "title": "Agv Id",
+            "type": "integer"
+          },
+          "behind": {
+            "title": "Behind",
+            "type": "integer"
+          },
+          "journal_id": {
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "last_seq": {
+            "title": "Last Seq",
+            "type": "integer"
+          },
+          "lost_records": {
+            "title": "Lost Records",
+            "type": "integer"
+          },
+          "newest_seq": {
+            "title": "Newest Seq",
+            "type": "integer"
+          },
+          "online": {
+            "title": "Online",
+            "type": "boolean"
+          },
+          "synced_at": {
+            "title": "Synced At",
+            "type": "number"
+          }
+        },
+        "required": [
+          "agv_id",
+          "online",
+          "journal_id",
+          "last_seq",
+          "newest_seq",
+          "behind",
+          "synced_at",
+          "lost_records"
+        ],
+        "title": "SyncOut",
         "type": "object"
       },
       "TokenOut": {
@@ -3449,6 +3655,34 @@
         "summary": "Health"
       }
     },
+    "/api/v1/journal/sync": {
+      "get": {
+        "description": "How far the PC has read each AGV's journal (log upload and sync after reconnect).",
+        "operationId": "journal_sync_api_v1_journal_sync_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SyncOut"
+                  },
+                  "title": "Response Journal Sync Api V1 Journal Sync Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Journal Sync"
+      }
+    },
     "/api/v1/logs/{agv_id}": {
       "get": {
         "operationId": "agv_logs_api_v1_logs__agv_id__get",
@@ -4319,6 +4553,106 @@
           }
         ],
         "summary": "Catalog"
+      }
+    },
+    "/api/v1/replay": {
+      "get": {
+        "description": "Track points (pose, state, speed, battery, mission) and events of a time window, oldest first.",
+        "operationId": "replay_api_v1_replay_get",
+        "parameters": [
+          {
+            "description": "window start, Unix seconds",
+            "in": "query",
+            "name": "since",
+            "required": true,
+            "schema": {
+              "description": "window start, Unix seconds",
+              "title": "Since",
+              "type": "number"
+            }
+          },
+          {
+            "description": "window end, Unix seconds (default: now)",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "window end, Unix seconds (default: now)",
+              "title": "Until"
+            }
+          },
+          {
+            "description": "AGVs to include (default: all)",
+            "in": "query",
+            "name": "agv_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "AGVs to include (default: all)",
+              "title": "Agv Id"
+            }
+          },
+          {
+            "description": "per AGV",
+            "in": "query",
+            "name": "max_points",
+            "required": false,
+            "schema": {
+              "default": 5000,
+              "description": "per AGV",
+              "maximum": 50000,
+              "minimum": 10,
+              "title": "Max Points",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replay"
       }
     },
     "/api/v1/route-graphs": {

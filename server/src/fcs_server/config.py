@@ -54,6 +54,16 @@ class Settings(BaseModel):
     ws_event_queue: int = Field(default=1000, ge=10)  # per WebSocket client, oldest dropped first
     pc_heartbeat_hz: float = Field(default=1.0, gt=0, le=10)
 
+    # AGV journal upload and sync (P4.2)
+    journal_sync_s: float = Field(
+        default=5.0, gt=0, le=600
+    )  # how often online AGVs are asked for new records
+    journal_chunk_records: int = Field(default=2000, ge=1, le=5000)  # records per query
+    journal_max_chunks: int = Field(default=20, ge=1)  # per AGV and round (catch-up continues next round)
+    journal_retention_days: float = Field(
+        default=30.0, gt=0
+    )  # uploaded track points and AGV logs kept this long
+
     @field_validator("zenoh_mode")
     @classmethod
     def _mode(cls, v: str) -> str:

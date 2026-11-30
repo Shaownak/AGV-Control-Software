@@ -427,6 +427,71 @@ class LogChunk(AgvMessage):
     more: bool = False
 
 
+# ---------------------------------------------------------------- journal (log upload and sync, P4.2)
+
+
+class JournalKind(StrEnum):
+    EVENT = "event"
+    LOG = "log"
+    TRACK = "track"
+
+
+class JournalEvent(FleetModel):
+    """An EventMsg as journaled (its stamp is the record's stamp)."""
+
+    kind: str
+    message: str = ""
+    user: str = ""
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class TrackSample(FleetModel):
+    """Where the AGV was and what it did: recorded on the AGV for replay, also while the PC is off."""
+
+    x: float = 0.0
+    y: float = 0.0
+    theta: float = 0.0
+    state: AgvState = AgvState.IDLE
+    speed_m_s: NonNegFloat = 0.0
+    battery_pct: float = 0.0
+    map_id: str = ""
+    mission_id: str = ""
+    step: int = 0
+
+
+class JournalRecord(FleetModel):
+    """One journal entry; exactly the field matching `kind` is set. `seq` increases by 1 per record."""
+
+    seq: int = Field(ge=1)
+    stamp: float
+    kind: JournalKind
+    event: JournalEvent | None = None
+    log: LogRecord | None = None
+    track: TrackSample | None = None
+
+
+class JournalQuery(Envelope):
+    """Records with seq > after_seq, oldest first (log upload and sync after reconnect)."""
+
+    after_seq: int = Field(default=0, ge=0)
+    max_records: int = Field(default=2000, ge=1, le=5000)
+    kinds: list[JournalKind] = Field(default_factory=lambda: list(JournalKind))
+    request_id: str = Field(default_factory=_uuid)
+
+
+class JournalChunk(AgvMessage):
+    """`journal_id` changes when the AGV's journal is recreated (seq restarts at 1). `first_seq` is the
+    oldest record still stored (older ones were rotated out), `last_seq` the newest; `more` = records after
+    this chunk."""
+
+    request_id: str
+    journal_id: str
+    first_seq: int = 0
+    last_seq: int = 0
+    records: list[JournalRecord] = Field(default_factory=list)
+    more: bool = False
+
+
 class VideoRequest(Envelope):
     camera: str
     action: VideoAction

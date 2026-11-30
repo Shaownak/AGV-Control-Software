@@ -6,6 +6,7 @@ import argparse
 import logging
 import re
 import signal
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -57,6 +58,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--duration", type=float, default=0.0, help="stop after N seconds (0 = run until Ctrl+C)")
     p.add_argument("--status-hz", type=float, default=10.0)
+    p.add_argument(
+        "--journal-dir",
+        type=Path,
+        help="where the AGVs keep their journals (log upload / replay); default: a new temporary folder",
+    )
     p.add_argument("-v", "--verbose", action="store_true")
     return p
 
@@ -78,7 +84,11 @@ def main(argv: list[str] | None = None) -> int:
     else:
         missions = [demo_site.demo_mission(graph, i) for i in range(args.count)]
     poses = demo_site.spawn_poses(graph, args.count)
-    agvs = build_fleet(args.count, graph, missions, poses, time.time(), demo_site.ROOM)
+    journal_dir = args.journal_dir or Path(tempfile.mkdtemp(prefix="fcs_fake_journal_"))
+    agvs = build_fleet(
+        args.count, graph, missions, poses, time.time(), demo_site.ROOM, journal_dir=journal_dir
+    )
+    logging.info("AGV journals in %s", journal_dir)
 
     settings = ZenohSettings(
         listen=args.listen or [DEFAULT_LISTEN], connect=args.connect, multicast_scouting=args.scouting

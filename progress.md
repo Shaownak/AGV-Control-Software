@@ -3,11 +3,11 @@
 _Last updated: 2026-11-30 by Claude Code session 15_
 
 ## Current phase
-Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptance only waits for a GitHub remote (CI never ran). Phase 4 in progress: P4.1 done (sim).
+Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptance only waits for a GitHub remote (CI never ran). Phase 4 in progress: P4.1 and P4.2 done (sim).
 
 ## In progress
-- Task: none open. P4.1 failure-injection tests done (sim). Next: P4.2 log upload and sync after reconnect, replay of a
-  recorded time window on the map.
+- Task: none open. P4.2 log upload / sync / replay done (sim). Next: P4.3 packaging (Windows .msi with the backend as
+  a service, Linux .deb, Pi setup script, backup and restore).
 - Notes: Python packages use src/ layout (see decisions). The UI consumes the backend's OpenAPI at /api/v1/openapi.json.
 - Notes: in a fresh shell refresh PATH: `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' +
   [Environment]::GetEnvironmentVariable('Path','User')` (scripts/test.ps1 does this itself).
@@ -26,6 +26,39 @@ Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptan
 - [x] P1.2 agv_base_driver — **DONE (sim) – needs hardware test**. robot/agv_base_driver (ament_python): protocol.py (Python mirror of lib/fcs_protocol; 3 golden frames asserted on both sides, firmware test added), mega_config.py (27 keys + config CRC; test compares with fcs_config.cpp), arduino_link.py (HELLO -> CONFIG -> READY, 20 Hz heartbeat, steering targets re-sent at 10 Hz, protocol-mismatch / rejected-config FAULT, status-timeout and Mega-reset re-handshake, enable request dropped when the Mega opens the contactor = no auto-resume), mock_arduino.py, hub_motor_bus.py (interface + mock + M0601 stub TODO(hardware)), swerve.py (IK with wheel flip in the steering range, FK, alignment scale), core.py (teleop 300 ms / cmd_vel 500 ms timeouts -> zero wheels, fleet_api.limits clamp, per-wheel speed cap, accel + yaw-accel ramps, alignment scaling), odometry.py, driver.py (ROS-free cycle), node.py (topics/services/params per docs/ros_interfaces.md, /diagnostics), config + launch. 59 pytest tests on Windows (ruff + mypy strict via robot/ruff.toml + robot/mypy.ini, added to test.ps1 + CI); colcon build + test in the container 63 tests, 0 failures; launch smoke test with mock hardware: 50 Hz odom, enable -> 0.3 m/s for 4 s -> 1.03 m, stops on cmd timeout. Real M0601 bus and serial port untested.
 - [x] P1.3 agv_bringup + agv_navigation + Pi image — **DONE (sim) – needs hardware test**. agv_navigation: EKF (wheel vx/vy/wz + gyro z, 2D), slam_toolbox online async (0.05 m), AMCL OmniMotionModel + map_server, Nav2 Jazzy with MPPI Omni (0.5 m/s, 0.44 m/s^2, 1 rad/s), NavFn, velocity smoother, collision monitor (stop + slow zones from LiDAR and 8 sonars), RangeSensorLayer with all 8 sonars; launch nests params under /agv_<id>/ (params.py, `<robot_namespace>` placeholder) with namespaced TF; slam_toolbox under its own lifecycle manager. agv_bringup: URDF/xacro (chassis, modules, casters, laser, imu, 8 sonars, 2 cameras; mounting TODO(hardware) as launch args), rplidar_ros A2M12, agv.launch.py (sim:=true -> mock hardware + sim_scan), sim_scan (2D raycast world, worlds/hall.yaml), sim_nav_check (goal-driving acceptance). Pi: robot/docker/pi.Dockerfile (arm64, multi-stage), pi_entrypoint.sh, pi.compose.yaml, deploy/pi/99-fcs-agv.rules, `robot.ps1 pi-image`. Tests: Windows 78 (59 + 13 + 6; limits in nav2.yaml checked against fleet_api.limits, sonar yaws vs Mega defaults), container colcon 82 tests 0 failures; `robot.ps1 sim-nav` (rmw_zenoh, SLAM): 3/3 goals reached (errors 0.07/0.09/0.08 m, incl. one behind a rack), max speed 0.47 m/s, 20 x 20 m map built. Found while testing: slam_toolbox (Jazzy) stays unconfigured without a lifecycle manager and publishes on absolute /map by default; Nav2 collision monitor treats a +inf sonar Range as an invalid source and stops the robot (base driver now sends max_range for no echo on the Range topics). MPPI ran at 7–10 Hz instead of 20 Hz in the Windows container: measure on the Pi 5.
 - [x] P1.4 agv_agent — **DONE (sim) – needs hardware test**. robot/agv_agent: core.py (state machine BOOTING/HOMING/IDLE/RUNNING_MISSION/MANUAL/PAUSED/ESTOP/FAULT; fake_agv command semantics; soft E-stop latches and is accepted while booting; Mega stop conditions, lost base driver, silent LiDAR, motor faults -> ESTOP/FAULT, navigation cancelled, never re-enabled; control lock + 300 ms dead-man + manual clamp; alarms from Mega fault bits + agent codes via fleet_api.faults; events for every command/state change), config_store.py (persistent, atomic, versions/rollback, checksums), bridge.py (Zenoh: status 10 Hz, scan 5, sonar 4, info/path/health 1 Hz, alarms re-sent 10 s, live logs, cmd/config/logs/video queryables, teleop, STOP ALL, liveliness), node.py (base driver services, Nav2 NavigateToPose with bt_navigator lifecycle gate, cmd_vel_teleop, SpeedLimit, TF pose, AMCL score, initial pose from the last saved pose, ROS AgvStatus for the Mega heartbeat), nav_supervisor.py (navigation launch as child process: slam/localization/odom_only), maps.py (SLAM OccupancyGrid -> MapDoc -> map_server files), system_health.py. New agv_interfaces/BaseStatus (base driver 10 Hz). Namespace now /agv_<2-digit id> as docs/fleet_api.md defines (agv_navigation.params uses fleet_api.keys). Backend: start/stop_mapping and self_test use the config timeout (SLOW_COMMANDS). Tests: agent 27 on Windows (incl. real Zenoh loopback), container colcon 109 tests 0 failures; `robot.ps1 sim-agent` (fleet API only): boot without map -> SLAM -> goal 0.09 m -> teleop + dead-man -> map saved/downloaded -> AMCL goal 0.06 m -> STOP ALL latch/release; `robot.ps1 sim-serve` + Windows backend + scripts/agent_backend_e2e.py: same flow over REST (31 audit entries); UI in the browser: map from SLAM shown, goal clicked in Map Studio, AGV reached it (0.04 m). Found while testing: Nav2's action server exists before bt_navigator is active (goals rejected) -> readiness from lifecycle state; localization score must reset per navigation run; MPPI overshot a goal by ~1.3 m and came back (loop at 7–10 Hz in the Windows container) -> measure/tune on the Pi 5.
+- [x] P4.2 Log upload, sync after reconnect, replay — **DONE (sim) – needs hardware test**. Contents:
+  - **AGV journal** (`fleet_api.journal`, shared by agv_agent and fake_agv). Every event, every log record >= `journal_min_level` (info) and a track sample (pose, state, speed, battery, map, mission step) are journaled: every 1 s while moving, every 10 s standing, and at every state change.
+    - Stored on the AGV's own disk (`/data/journal`) as 4 MB JSON-lines segments, 200 MB in total.
+    - Has a `journal_id`; a torn last line after a power cut is skipped; the newest 5000 records are cached in memory.
+    - Recorded with or without a PC.
+  - **Fleet API:** new queryable `fcs/agv/<id>/journal` (`JournalQuery` after_seq -> `JournalChunk`). The bridge serves it without the agent lock, so the 20 Hz loop is never delayed.
+  - **Backend:**
+    - Migration 0003: `journal_cursors`, `track_points`, `agv_logs`, and an events (agv_id, ts) index.
+    - `sync.py`: every 5 s per online AGV, and at once when one comes online, it reads the records after the stored cursor. Records and the cursor are written in one transaction.
+    - A new journal id restarts the cursor at 0; records rotated out before upload are counted and noted.
+    - Events that also arrived live are stored once. State changes from the journal go to the audit log, so changes made with the PC off are audited (rule 8).
+    - Track points and AGV logs are kept 30 days.
+    - API: `GET /replay` (window <= 24 h; thinned to 5000 points per AGV, state changes kept) and `GET /journal/sync`.
+    - `/logs` and the export now read the uploaded journal, so they also work for an offline AGV; before an AGV's first upload they still query it live.
+  - **fake_agv:** journals like the agent (`--journal-dir`, default a temp folder).
+  - **UI Replay screen** (nav "Replay"):
+    - window presets (15 min .. 24 h) or a from/to pick;
+    - play/pause, 1x/10x/60x/300x, a time slider;
+    - FleetMap draws the recorded AGVs with trails (new `replay` prop);
+    - side panel: AGVs at the replay time (state, speed, battery, mission step), events of the last 2 min (click jumps), upload status per AGV (last upload, records behind, lost).
+
+  Tests:
+  - fleet_api journal 6 (rotation, restart, torn line, lost meta, recorder, codec);
+  - agent: bridge journal over Zenoh, journal sampling;
+  - server 4, including fake AGVs recording with no backend; the backend starts and uploads the missed track and the bumper FAULT event (also into the audit log); then it is stopped, restarted, and continues from its cursor with no duplicates;
+  - UI replayLogic 5.
+
+  All Windows checks pass; container 216 tests, 0 failures. Checked in the browser against 3 fake AGVs: the window loaded (3 AGVs, 165 points, 21 events), playback at 10x moved the AGVs along their trails, the panels matched, no console errors.
+
+  Limits:
+  - AGV clocks must be roughly right (records carry the AGV's wall time; NTP on the Pi is a P4.3 setup item).
+  - Only the agent's own logs are journaled, not Nav2's or the base driver's.
+  - No video/detection replay.
 - [x] P4.1 Failure-injection tests — **DONE (sim) – needs hardware test**. sim/scenarios/fcs_scenarios/faults.py on the P3.7 world, which gained:
   - a Mega model: Pi heartbeat watchdog 0.2 s, contactor, latched HEARTBEAT-LOST, USB link state;
   - Wi-Fi loss per AGV (no peer messages, no PC);
@@ -240,6 +273,7 @@ Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptan
 - [ ] Phase 4 acceptance: fresh PC and Pi set up from the docs alone (P4.3/P4.5); all failure-injection tests pass in simulation (done, P4.1); pilot checklist ready (P4.5)
 
 ## Decisions log
+- 2026-11-30 (P4.2): One mechanism for logs, events and replay: an append-only journal on each AGV, read by the PC with a per-AGV cursor (`seq > cursor`) whenever the AGV is online. A PC outage is a cursor that is behind; there is no special reconnect path. Track points are recorded on the AGV (not from PC telemetry), so a replay window can include time when the PC was off. Live and uploaded events are de-duplicated by (AGV, stamp, kind, message).
 - 2026-11-30 (P4.1): A lock zone is also occupied by any fresh AGV whose footprint touches it, held or not, and an AGV inside a lock zone has top lock priority. A Pi reboot does not resume a mission: the Mega latches HEARTBEAT-LOST, the agent boots into FAULT, and an operator clears, enables and restarts (rule 4 spirit). Manual control is bound to the PC backend instance that granted it (PcHeartbeat.instance_id) and ends 10 s after that instance goes silent; the 300 ms dead-man stays the stopping mechanism.
 - 2026-11-30: Passing needs the lane wide enough for two footprints side by side (3.6 m with the 0.45 m radius); a leader is not shifted aside. Narrow two-way lanes need a lock zone (validation warns). Scenario tests run the real agent cores in one process (sim/scenarios) instead of Gazebo, so 8 simulated hours take ~4 minutes.
 - 2026-11-24: PC side is Windows-native with NO ROS. Backend + Tauri app + fake_agv run natively on Windows; backend talks to AGVs only through the ROS-free fleet API over Zenoh (zenoh-python, MessagePack) defined in `fleet_api/`. ROS 2 Jazzy is used only under `robot/`, built/tested in a Docker dev container (or WSL2 Ubuntu 24.04), never on Windows directly. PC installer is a Windows .msi with the backend as a Windows service (Linux .deb secondary). — User develops on Windows; keeps the PC free of ROS and makes the PC a thin, replaceable client of the fleet.
@@ -280,6 +314,8 @@ Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptan
 - Dock design: the marker (currently assumed: a free-standing flat plate 0.40 m wide at LiDAR height, 0.7 m ahead of the docked base so the front sonar stays beyond the Mega's 250 mm stop distance and the collision-monitor stop zone), the charging contact geometry (floor spring contacts under the AGV?), the charger current and the charging-current threshold (0.5 A). (Mechanical / electrical team.)
 
 ## Hardware tests pending
+- P4.2 on the fleet — run missions with the PC off for an hour, start it: Replay shows the hour, the audit log holds the state changes, the upload does not disturb the missions; journal write rate and SD card usage on the Pi over a day; pull power during writing and check the journal resumes; Pi clock (NTP) offset vs the PC.
+
 - P4.1 on the fleet — switch off the Wi-Fi AP (one AGV, then all) during mission loops: AGVs wait at zone entrances and recover; kill the backend during manual drive: AGV stops, control ends after 10 s, restarted backend takes control; reboot a Pi while its AGV stands in a lock zone: nobody enters, FAULT after boot, clear + enable + restart; pull the Mega USB while driving: stop, FAULT, no auto-resume; freeze one agent (`docker pause`): others wait 30 s, then continue away from it.
 
 - P1.1 firmware bench test — flash `pio run -e mega -t upload`; with a USB-serial test script: HELLO/HELLO_ACK, all CONFIG keys (CONFIG_INVALID clears), heartbeat at 20 Hz then stop it -> contactor opens within 200 ms and lights go to fault; E-stop and each bumper open the contactor and latch until FAULT_CLEAR + MOTION_ENABLE; sonar ranges plausible for each of the 8 sensors and SONAR_STOP while "moving" toward an obstacle; homing of both modules from several start angles (ends straight ahead, never beyond the cable range); IMU and battery readings plausible; LED patterns and tower; `crc_errors` stays near 0 at 1 Mbaud with the LED strip animating; pull the USB cable / hang the loop -> MCU watchdog resets with the contactor open.

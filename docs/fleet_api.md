@@ -53,10 +53,11 @@ The PC marks an AGV `OFFLINE` when its liveliness token disappears or no `status
 |---|---|---|
 | `fcs/agv/<id>/cmd` | `CommandRequest` → `CommandReply` | state and motion commands (§3) |
 | `fcs/agv/<id>/config` | `ConfigRequest` → `ConfigReply` | get/put/list maps, route graphs, missions, params, detection rules, roster |
-| `fcs/agv/<id>/logs` | `LogQuery` → one or more `LogChunk` | log upload after reconnect, log viewer |
+| `fcs/agv/<id>/logs` | `LogQuery` → one or more `LogChunk` | live log buffer of the agent (fallback log viewer) |
+| `fcs/agv/<id>/journal` | `JournalQuery` → `JournalChunk` | log upload and sync after reconnect, replay (§7) |
 | `fcs/agv/<id>/video` | `VideoRequest` → `VideoReply` | start/keepalive/stop the WebRTC stream |
 
-Query timeout on the PC: 2 s for `cmd`, 30 s for `config` and `logs`.
+Query timeout on the PC: 2 s for `cmd`, 30 s for `config`, `logs` and `journal`.
 
 ## 3. Commands (`CommandRequest.command`)
 
@@ -118,9 +119,28 @@ limit (0.3 m/s default) and sends zero if no message arrives for 300 ms or `dead
   `more` flag for paging.
 - `VideoRequest` (`camera`, `action: start|keepalive|stop`) / `VideoReply` (`ok`, `whep_url`, `message`).
   Stream stops 15 s after the last keepalive.
+- `JournalQuery` (`after_seq`, `max_records` ≤ 5000, `kinds`) / `JournalChunk` (`journal_id`, `first_seq`,
+  `last_seq`, `records`, `more`); `JournalRecord` = `seq`, `stamp`, `kind` (`event|log|track`) and one of `event`
+  (`JournalEvent`: kind, message, user, data), `log` (`LogRecord`), `track` (`TrackSample`: x, y, theta, state,
+  speed_m_s, battery_pct, map_id, mission_id, step).
 
 ## 6. Security
 
 Zenoh traffic stays on the site network (isolated VLAN recommended). Phase 4 adds Zenoh TLS + access
 control (`TODO`). Role checks happen in the backend **and** again on the AGV for `release_estop`, `reboot`,
 mapping and calibration commands.
+
+## 7. Journal: log upload and sync after reconnect (P4.2)
+
+Every AGV keeps a durable journal on its own disk (`fleet_api.journal`, `/data/journal` on the Pi): every event,
+every log record at or above `journal_min_level` (info) and a track sample every 1 s while moving, every 10 s while
+standing and at every state change. It records with or without a PC.
+
+- Records have a `seq` that increases by 1. The PC keeps a cursor per AGV and asks for `seq > cursor` every 5 s
+  while the AGV is online, and at once when it comes online. After a PC outage the cursor is simply behind, and the
+  AGV uploads what the PC missed. The upload is read-only on the AGV and never touches a running mission.
+- `journal_id` is new whenever the journal is recreated (wiped disk): the PC starts that AGV over at seq 0.
+- Storage: JSON-lines segments of 4 MB, 200 MB in total (oldest segments deleted, about 15 days). `first_seq` tells
+  the PC when records were rotated out before it read them; it counts them as lost and notes it.
+- Events that also arrived live are stored once (same AGV, stamp, kind and message). State changes from the journal
+  go to the audit log, so changes made while the PC was off are audited once it is back (rule 8).

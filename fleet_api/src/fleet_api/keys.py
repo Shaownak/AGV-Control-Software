@@ -36,6 +36,7 @@ class Topic(StrEnum):
     CMD = "cmd"  # queryable
     CONFIG = "config"  # queryable
     LOGS = "logs"  # queryable
+    JOURNAL = "journal"  # queryable (log upload and sync)
     VIDEO = "video"  # queryable
 
 

@@ -34,6 +34,8 @@ ROOT_MODELS: list[type[BaseModel]] = [
     models.ConfigReply,
     models.LogQuery,
     models.LogChunk,
+    models.JournalQuery,
+    models.JournalChunk,
     models.VideoRequest,
     models.VideoReply,
     formats.RouteGraph,

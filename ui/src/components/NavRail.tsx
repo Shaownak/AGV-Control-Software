@@ -1,4 +1,4 @@
-import { Activity, Gamepad2, LayoutGrid, ListChecks, Map, Settings, SlidersHorizontal } from "lucide-react";
+import { Activity, Gamepad2, History, LayoutGrid, ListChecks, Map, Settings, SlidersHorizontal } from "lucide-react";
 
 import { cn } from "../lib/utils";
 import { useUi, type Screen } from "../store";
@@ -10,6 +10,7 @@ const ITEMS: { screen: Screen; label: string; icon: typeof Map }[] = [
   { screen: "missions", label: "Missions", icon: ListChecks },
   { screen: "tuning", label: "Tuning", icon: SlidersHorizontal },
   { screen: "diagnostics", label: "Diagnostics", icon: Activity },
+  { screen: "replay", label: "Replay", icon: History },
   { screen: "settings", label: "Settings", icon: Settings },
 ];
 

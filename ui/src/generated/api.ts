@@ -482,6 +482,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/journal/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Journal Sync
+         * @description How far the PC has read each AGV's journal (log upload and sync after reconnect).
+         */
+        get: operations["journal_sync_api_v1_journal_sync_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/logs/{agv_id}": {
         parameters: {
             query?: never;
@@ -718,6 +738,26 @@ export interface paths {
         };
         /** Catalog */
         get: operations["catalog_api_v1_params_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Replay
+         * @description Track points (pose, state, speed, battery, mission) and events of a time window, oldest first.
+         */
+        get: operations["replay_api_v1_replay_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1446,6 +1486,72 @@ export interface components {
              */
             version?: number;
         };
+        /** ReplayEvent */
+        ReplayEvent: {
+            /** Agv Id */
+            agv_id: number;
+            /** Kind */
+            kind: string;
+            /** Message */
+            message: string;
+            /** Ts */
+            ts: number;
+            /** User */
+            user: string;
+        };
+        /** ReplayOut */
+        ReplayOut: {
+            /** Events */
+            events?: components["schemas"]["ReplayEvent"][];
+            /**
+             * Events Truncated
+             * @default false
+             */
+            events_truncated?: boolean;
+            /** Since */
+            since: number;
+            /** Tracks */
+            tracks?: components["schemas"]["ReplayTrack"][];
+            /** Until */
+            until: number;
+        };
+        /** ReplayPoint */
+        ReplayPoint: {
+            /** Battery Pct */
+            battery_pct: number;
+            /** Map Id */
+            map_id: string;
+            /** Mission Id */
+            mission_id: string;
+            /** Speed M S */
+            speed_m_s: number;
+            /** State */
+            state: string;
+            /** Step */
+            step: number;
+            /** T */
+            t: number;
+            /** Theta */
+            theta: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** ReplayTrack */
+        ReplayTrack: {
+            /** Agv Id */
+            agv_id: number;
+            /** Name */
+            name: string;
+            /** Points */
+            points?: components["schemas"]["ReplayPoint"][];
+            /**
+             * Thinned
+             * @default false
+             */
+            thinned?: boolean;
+        };
         /**
          * Role
          * @enum {string}
@@ -1516,6 +1622,25 @@ export interface components {
             results: {
                 [key: string]: components["schemas"]["CommandReply"] | null;
             };
+        };
+        /** SyncOut */
+        SyncOut: {
+            /** Agv Id */
+            agv_id: number;
+            /** Behind */
+            behind: number;
+            /** Journal Id */
+            journal_id: string;
+            /** Last Seq */
+            last_seq: number;
+            /** Lost Records */
+            lost_records: number;
+            /** Newest Seq */
+            newest_seq: number;
+            /** Online */
+            online: boolean;
+            /** Synced At */
+            synced_at: number;
         };
         /** TokenOut */
         TokenOut: {
@@ -2614,6 +2739,26 @@ export interface operations {
             };
         };
     };
+    journal_sync_api_v1_journal_sync_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncOut"][];
+                };
+            };
+        };
+    };
     agv_logs_api_v1_logs__agv_id__get: {
         parameters: {
             query?: {
@@ -3147,6 +3292,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParamSpecOut"][];
+                };
+            };
+        };
+    };
+    replay_api_v1_replay_get: {
+        parameters: {
+            query: {
+                /** @description window start, Unix seconds */
+                since: number;
+                /** @description window end, Unix seconds (default: now) */
+                until?: number | null;
+                /** @description AGVs to include (default: all) */
+                agv_id?: number[] | null;
+                /** @description per AGV */
+                max_points?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

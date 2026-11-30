@@ -19,6 +19,9 @@ Command semantics follow sim/fake_agv (the backend and UI are developed against 
   at once (base driver parameters, camera intrinsics for the rule bearings); the rest applies at the next start.
 - Calibration wizards (calibration.py) run inside manual control, only for the control holder; wizard motion uses
   the teleop path (manual limit, timeouts, rules) and stops when the UI's polls stop or control ends.
+- Journal (P4.2, fleet_api.journal): every event, every log record >= `journal_min_level` and a track sample (pose,
+  state, speed, battery, mission) go to a durable journal on the AGV, also with no PC; the PC uploads what it missed
+  through the fleet bridge's journal queryable (log upload and sync after reconnect, replay).
 - Traffic between AGVs (agv_traffic, traffic_mode peer): peer broadcast, decentralised zone locks with quorum over
   the site roster, following and overtaking. The node carries its messages on /fleet/peers and /fleet/locks/*.
 """
@@ -27,6 +30,7 @@ from __future__ import annotations
 
 import math
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -51,6 +55,7 @@ from fleet_api.formats import (
     RouteGraph,
     StepType,
 )
+from fleet_api.journal import Journal, TrackRecorder
 from fleet_api.limits import SafetyLimits, clamp_velocity
 from fleet_api.maps import MapDoc
 from fleet_api.models import (
@@ -72,6 +77,7 @@ from fleet_api.models import (
     HealthCheck,
     HealthLevel,
     HealthReport,
+    JournalEvent,
     LinkInfo,
     LinkType,
     LogLevel,
@@ -83,6 +89,7 @@ from fleet_api.models import (
     Role,
     Severity,
     TeleopMsg,
+    TrackSample,
     Velocity2D,
     VideoAction,
     VideoReply,
@@ -113,6 +120,7 @@ STOPPING_CODES = frozenset({"ESTOP-A", "ESTOP-B", "BUMPER", "SONAR-STOP", "HEART
 ESTOP_CODES = frozenset({"ESTOP-A", "ESTOP-B"})
 MOTION_TASK_STATES = (AgvState.IDLE, AgvState.PAUSED, AgvState.RUNNING_MISSION)
 RUN_STATES = (AgvState.RUNNING_MISSION, AgvState.CHARGING)  # a mission run is being executed
+LOG_LEVELS = tuple(lv.value for lv in LogLevel)  # ascending severity
 ROUTE_ALARMS = frozenset({"MISSION-SIGNAL-TIMEOUT", "TRAFFIC-BLOCKED", "CHARGE-FAILED"})
 STICKY_ALARMS = frozenset({"NAV-GOAL-FAILED", "DOCK-FAILED"})  # stay until the next goal or clear_faults
 QUIET_COMMANDS = (CommandName.PING, CommandName.SIGNAL)  # commands that do not count as someone at the AGV
@@ -148,10 +156,17 @@ class AgentParams:
     camera_x_m: float = 0.30  # cameras sit at the chassis ends (front faces +x, rear -x)
     calib: CalibParams = field(default_factory=CalibParams)
     control_pc_timeout_s: float = 10.0  # manual control ends when the PC instance that granted it is silent this long
+    journal_track_moving_s: float = 1.0  # track sample period while moving (journal, replay)
+    journal_track_idle_s: float = 10.0  # track sample period while standing (and at every state change)
+    journal_min_level: str = "info"  # log records at or above this level are journaled (debug|info|warning|error)
 
     def __post_init__(self) -> None:
         if self.traffic_mode not in ("peer", "solo"):
             raise ValueError("traffic_mode must be peer or solo")
+        if self.journal_min_level not in LOG_LEVELS:
+            raise ValueError(f"journal_min_level must be one of {', '.join(LOG_LEVELS)}")
+        if not 0 < self.journal_track_moving_s <= self.journal_track_idle_s:
+            raise ValueError("need 0 < journal_track_moving_s <= journal_track_idle_s")
         for name in ("boot_timeout_s", "base_timeout_s", "scan_timeout_s", "control_pc_timeout_s"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be > 0")
@@ -175,6 +190,7 @@ class AgentCore:
     now: float
     params: AgentParams = field(default_factory=AgentParams)
     limits: SafetyLimits = field(default_factory=SafetyLimits)
+    journal: Journal | None = None  # durable events / logs / track for the PC (None = not recorded, tests)
 
     def __post_init__(self) -> None:
         self.name = self.params.name or f"AGV-{self.agv_id:02d}"
@@ -223,17 +239,37 @@ class AgentCore:
         self.tuning: ParamSet | None = None  # active tunable parameters (None = catalog defaults)
         self.calib: Session | None = None  # calibration wizard (inside manual control)
         self._calib_moving = False
+        self._track = TrackRecorder(self.params.journal_track_moving_s, self.params.journal_track_idle_s)
+        self._journal_min = LOG_LEVELS.index(self.params.journal_min_level)
+        self._journal_failed = False
         self._load_stored()
         self._apply_cameras()
         self._log(LogLevel.INFO, "agent", f"{self.name} booting")
 
     # ------------------------------------------------------------------ helpers
     def _log(self, level: LogLevel, source: str, message: str) -> None:
-        self.logs.append(LogRecord(stamp=self.now, level=level, source=source, message=message))
+        rec = LogRecord(stamp=self.now, level=level, source=source, message=message)
+        self.logs.append(rec)
+        if self.journal is not None and LOG_LEVELS.index(level.value) >= self._journal_min:
+            self._journal(lambda j: j.append(self.now, log=rec))
+
+    def _journal(self, write: Callable[[Journal], int]) -> None:
+        """Journal writes never stop the agent (a full or failing disk only loses records)."""
+        if self.journal is None:
+            return
+        try:
+            write(self.journal)
+        except (OSError, ValueError) as err:
+            if not self._journal_failed:
+                self._journal_failed = True
+                self.logs.append(LogRecord(stamp=self.now, level=LogLevel.ERROR, source="journal",
+                                           message=f"journal write failed: {err}"))
 
     def _event(self, kind: str, message: str, user: str = "", **data: Any) -> None:
         self.outbox.append(EventMsg(agv_id=self.agv_id, stamp=self.now, kind=kind, message=message, user=user,
                                     data=data))
+        self._journal(lambda j: j.append(self.now, event=JournalEvent(kind=kind, message=message, user=user,
+                                                                       data=data)))
         self._log(LogLevel.INFO, "agent", f"{kind}: {message}" + (f" (by {user})" if user else ""))
 
     def _set_state(self, state: AgvState, reason: str, user: str = "") -> None:
@@ -528,6 +564,7 @@ class AgentCore:
         self._tick_route()
         self._tick_battery()
         self._traffic_tick()
+        self._journal_track()
 
         if self.state is AgvState.RUNNING_MISSION and self.goal is not None and not self._goal_held:
             if view.nav_result is NavResult.SUCCEEDED:
@@ -559,6 +596,17 @@ class AgentCore:
                 self.robot.send_teleop(*self._rule_limited(self.teleop_target))
         elif self.calib is not None and not self.calib.finished:
             self._end_calibration(f"AGV left manual control ({self.state.value})")
+
+    def _journal_track(self) -> None:
+        v = self.view
+        speed = math.hypot(v.velocity[0], v.velocity[1])
+        if self.journal is None or not self._track.due(self.now, self.state, speed):
+            return
+        prog = self.mission_progress()
+        sample = TrackSample(x=v.pose[0], y=v.pose[1], theta=v.pose[2], state=self.state, speed_m_s=speed,
+                             battery_pct=v.battery_pct, map_id=self.store.active_id(ConfigKind.MAP),
+                             mission_id=prog.mission_id, step=prog.step)
+        self._journal(lambda j: j.append(self.now, track=sample))
 
     def on_pc_heartbeat(self, instance_id: str, now: float) -> None:
         """A PC heartbeat (informational: nothing but manual control depends on the PC). Manual control is granted

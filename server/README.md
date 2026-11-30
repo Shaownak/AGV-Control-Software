@@ -23,6 +23,10 @@ Defaults < `server/fcs_server.toml` (or `$FCS_CONFIG`) < environment `FCS_<KEY>`
 defaults: [config/fcs_server.example.toml](config/fcs_server.example.toml). Important ones: `bind_host`
 (LAN access), `zenoh_connect` / `zenoh_listen`, `offline_timeout_s`, `telemetry_hz`.
 
+AGV journal upload (P4.2, `sync.py`): `journal_sync_s` (5 s between uploads per online AGV), `journal_chunk_records`
+(2000 per query), `journal_max_chunks` (20 per AGV and round), `journal_retention_days` (30: uploaded track points and
+AGV logs older than this are deleted daily). See docs/fleet_api.md §7.
+
 ## What is implemented (P1.5)
 
 | Area | Endpoints |

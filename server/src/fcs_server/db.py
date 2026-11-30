@@ -13,6 +13,7 @@ from sqlalchemy import (
     Boolean,
     Float,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
@@ -85,6 +86,7 @@ class AlarmRecord(Base):
 
 class EventRecord(Base):
     __tablename__ = "events"
+    __table_args__ = (Index("ix_events_agv_ts", "agv_id", "ts"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ts: Mapped[float] = mapped_column(Float, index=True)
     agv_id: Mapped[int] = mapped_column(Integer, index=True)
@@ -147,6 +149,50 @@ class Publication(Base):
     doc_id: Mapped[str] = mapped_column(String(32))
     version: Mapped[int] = mapped_column(Integer)
     ok: Mapped[bool] = mapped_column(Boolean)
+    message: Mapped[str] = mapped_column(Text, default="")
+
+
+class JournalCursor(Base):
+    """How far the PC has read an AGV's journal (P4.2 log upload and sync)."""
+
+    __tablename__ = "journal_cursors"
+    agv_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    journal_id: Mapped[str] = mapped_column(String(64), default="")
+    last_seq: Mapped[int] = mapped_column(Integer, default=0)
+    newest_seq: Mapped[int] = mapped_column(Integer, default=0)  # the AGV's newest record at the last sync
+    synced_at: Mapped[float] = mapped_column(Float, default=0.0)
+    lost_records: Mapped[int] = mapped_column(Integer, default=0)  # rotated out on the AGV before upload
+
+
+class TrackPoint(Base):
+    """One track sample from an AGV journal: where it was and what it did (replay)."""
+
+    __tablename__ = "track_points"
+    __table_args__ = (Index("ix_track_points_agv_ts", "agv_id", "ts"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    agv_id: Mapped[int] = mapped_column(Integer)
+    ts: Mapped[float] = mapped_column(Float, index=True)
+    x: Mapped[float] = mapped_column(Float)
+    y: Mapped[float] = mapped_column(Float)
+    theta: Mapped[float] = mapped_column(Float)
+    state: Mapped[str] = mapped_column(String(24))
+    speed_m_s: Mapped[float] = mapped_column(Float, default=0.0)
+    battery_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    map_id: Mapped[str] = mapped_column(String(32), default="")
+    mission_id: Mapped[str] = mapped_column(String(64), default="")
+    step: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class AgvLog(Base):
+    """A log record uploaded from an AGV journal."""
+
+    __tablename__ = "agv_logs"
+    __table_args__ = (Index("ix_agv_logs_agv_ts", "agv_id", "ts"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    agv_id: Mapped[int] = mapped_column(Integer)
+    ts: Mapped[float] = mapped_column(Float, index=True)
+    level: Mapped[str] = mapped_column(String(16))
+    source: Mapped[str] = mapped_column(String(64), default="")
     message: Mapped[str] = mapped_column(Text, default="")
 
 

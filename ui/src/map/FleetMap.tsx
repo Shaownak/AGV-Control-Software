@@ -1,5 +1,6 @@
 // Live 2D map (PixiJS 8): map image, AGV footprints coloured by status, heading, paths, LiDAR scan of the
 // selected AGV. Drawing reads the stores directly on each frame, so telemetry never re-renders React.
+// With `replay` it draws a recorded moment instead (Replay screen, P4.2): AGVs and their trails from the getter.
 // Lets PixiJS run under the app's strict CSP (no 'unsafe-eval'); the name of the module is misleading.
 import "pixi.js/unsafe-eval";
 
@@ -8,7 +9,7 @@ import { Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js
 import { useEffect, useRef } from "react";
 
 import { useAuth } from "../api/auth";
-import type { RouteGraph } from "../generated/fleet_api";
+import type { AgvState, RouteGraph } from "../generated/fleet_api";
 import { isStale, useTelemetry } from "../api/telemetry";
 import { Button } from "../components/ui/button";
 import { apiBase } from "../lib/config";
@@ -16,6 +17,7 @@ import { laneAt, type Selection } from "./graphEdit";
 import { cn } from "../lib/utils";
 import { TONE_CLASS, statusLook } from "../status";
 import { useUi } from "../store";
+import type { ReplayAgv } from "../screens/replayLogic";
 import {
   AGV_LENGTH_M,
   dragHeading,
@@ -63,6 +65,21 @@ export interface FleetMapProps {
   toolbar?: boolean;
   /** Makes the route-graph overlay editable (Map Studio route editor). */
   editor?: GraphEditorHooks;
+  /** Replay: called every frame; the AGVs it returns are drawn (with trails) instead of the live fleet. */
+  replay?: () => ReplayAgv[];
+}
+
+interface DrawnAgv {
+  agv_id: number;
+  name: string;
+  x: number;
+  y: number;
+  theta: number;
+  state: AgvState | undefined;
+  online: boolean;
+  stale: boolean;
+  map_id: string;
+  trail?: [number, number][];
 }
 
 export interface GraphEditorHooks {
@@ -76,6 +93,7 @@ export interface GraphEditorHooks {
 }
 
 const SELECT_COLOR = 0xfacc15;
+const TRAIL_COLOR = 0x94a3b8;
 const LANE_PICK_PX = 8;
 
 interface MapMeta {
@@ -104,7 +122,7 @@ function mapBounds(m: MapMeta): Bounds {
   return [m.origin.x, m.origin.y, m.origin.x + m.width * m.resolution_m, m.origin.y + m.height * m.resolution_m];
 }
 
-export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, editor }: FleetMapProps) {
+export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, editor, replay }: FleetMapProps) {
   const host = useRef<HTMLDivElement>(null);
   // Latest props for the per-frame draw loop (updated after render, never during it).
   const propsRef = useRef<{
@@ -113,9 +131,10 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
     goal: FleetMapProps["goal"];
     onPick?: (p: MapPick) => void;
     editor?: GraphEditorHooks;
-  }>({ map, graph: graph ?? null, goal, onPick, editor });
+    replay?: () => ReplayAgv[];
+  }>({ map, graph: graph ?? null, goal, onPick, editor, replay });
   useEffect(() => {
-    propsRef.current = { map, graph: graph ?? null, goal, onPick, editor };
+    propsRef.current = { map, graph: graph ?? null, goal, onPick, editor, replay };
   });
   const pointerWorld = useRef<[number, number] | null>(null);
   const viewRef = useRef<View>({ cx: 15, cy: 10, scale: 20, width: 800, height: 600 });
@@ -157,6 +176,15 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
       }
       const view = viewRef.current;
       const [x0, y0] = worldToScreen(view, 0, 0);
+      const replayAgvs = propsRef.current.replay?.() ?? null;
+      const drawn: DrawnAgv[] = replayAgvs
+        ? replayAgvs.map((a) => ({ ...a, online: true, stale: false }))
+        : Object.values(tel.agvs).flatMap((agv) => {
+            const st = agv.status;
+            if (!st?.pose) return [];
+            const { x = 0, y = 0, theta = 0 } = st.pose;
+            return [{ agv_id: agv.agv_id, name: agv.name, x, y, theta, state: st.state, online: agv.online, stale: isStale(agv, tel.config, now), map_id: st.map_id ?? "" }];
+          });
       const gridColor = isDark() ? 0x2d3540 : 0xd4d7de;
 
       // Map image
@@ -187,7 +215,16 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
 
       // Paths
       paths.clear();
-      if (ui.showPaths) {
+      if (replayAgvs) {
+        for (const a of replayAgvs) {
+          a.trail.forEach(([tx, ty], i) => {
+            const [sx, sy] = worldToScreen(view, tx, ty);
+            if (i === 0) paths.moveTo(sx, sy);
+            else paths.lineTo(sx, sy);
+          });
+          if (a.trail.length > 1) paths.stroke({ width: 2, color: TRAIL_COLOR, alpha: 0.7 });
+        }
+      } else if (ui.showPaths) {
         for (const [id, p] of Object.entries(tel.paths)) {
           const pts = p.poses ?? [];
           if (pts.length < 2 || !tel.agvs[Number(id)]?.online) continue;
@@ -287,7 +324,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
       scan.clear();
       const sel = ui.selected;
       const sc = sel != null ? tel.scans[sel] : undefined;
-      if (ui.showScan && sc && sel != null && !isStale(tel.agvs[sel], tel.config, now)) {
+      if (!replayAgvs && ui.showScan && sc && sel != null && !isStale(tel.agvs[sel], tel.config, now)) {
         const pose = { x: sc.pose?.x ?? 0, y: sc.pose?.y ?? 0, theta: sc.pose?.theta ?? 0 };
         for (const [wx, wy] of scanPoints(pose, sc.angle_min, sc.angle_increment, sc.ranges_mm)) {
           const [sx, sy] = worldToScreen(view, wx, wy);
@@ -299,14 +336,11 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
       // AGVs
       agvLayer.clear();
       const seen = new Set<number>();
-      for (const agv of Object.values(tel.agvs)) {
-        const st = agv.status;
-        if (!st?.pose) continue;
+      for (const agv of drawn) {
         seen.add(agv.agv_id);
-        const stale = isStale(agv, tel.config, now);
-        const look = statusLook(st.state, agv.online, stale);
+        const { stale, x, y, theta } = agv;
+        const look = statusLook(agv.state, agv.online, stale);
         const color = TONE_CLASS[look.tone].hex;
-        const { x = 0, y = 0, theta = 0 } = st.pose;
         const alpha = stale ? STALE_ALPHA : 0.9;
         const [cx, cy] = worldToScreen(view, x, y);
         const isSel = agv.agv_id === sel;
@@ -350,9 +384,8 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
         wantedVersion = explicit?.version;
       } else {
         const counts = new Map<string, number>();
-        for (const a of Object.values(tel.agvs)) {
-          const m = a.status?.map_id;
-          if (m) counts.set(m, (counts.get(m) ?? 0) + 1);
+        for (const a of drawn) {
+          if (a.map_id) counts.set(a.map_id, (counts.get(a.map_id) ?? 0) + 1);
         }
         wantedId = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
       }

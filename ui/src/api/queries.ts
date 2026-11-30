@@ -16,10 +16,12 @@ import type {
   FaultInfo,
   GoalBody,
   GoalOut,
+  JournalSyncOut,
   LogsOut,
   MapImport,
   MapMeta,
   PublishOut,
+  ReplayOut,
 } from "./types";
 
 export const keys = {
@@ -175,6 +177,26 @@ export function useAgvEvents(agvId: number | null) {
     queryKey: ["events", agvId],
     queryFn: ({ signal }) => api<EventRecord[]>(`/events?agv_id=${agvId ?? 0}&limit=200`, { signal }),
     enabled: agvId != null,
+    refetchInterval: 5000,
+  });
+}
+
+/** Recorded tracks and events of a time window (Replay, P4.2). */
+export function useReplay(since: number | null, until: number | null) {
+  return useQuery({
+    queryKey: ["replay", since, until],
+    queryFn: ({ signal }) => api<ReplayOut>(`/replay?since=${since ?? 0}&until=${until ?? 0}`, { signal }),
+    enabled: since != null && until != null && until > since,
+    retry: false,
+    staleTime: Infinity,
+  });
+}
+
+/** How far the PC has read each AGV's journal (log upload after reconnect). */
+export function useJournalSync() {
+  return useQuery({
+    queryKey: ["journal-sync"],
+    queryFn: ({ signal }) => api<JournalSyncOut[]>("/journal/sync", { signal }),
     refetchInterval: 5000,
   });
 }

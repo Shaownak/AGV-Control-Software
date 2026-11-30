@@ -55,7 +55,9 @@ validation); publishing re-validates and refuses invalid documents. Publishing r
 | `GET /params/{agv_id}` · `PUT /params/{agv_id}` · `GET /params/{agv_id}/history` · `POST /params/{agv_id}/rollback/{version}` | versioned parameters |
 | `GET /faults` | fault-code library (`fleet_api.faults`): code, severity, category, title, cause, fix steps, Arduino bit |
 | `GET /agvs/{id}/diagnostics` | latest health report + age, decoded Arduino `fault_bits`, active faults with library entries, alarms |
-| `GET /logs/{agv_id}?since=&until=&min_level=&limit=` · `GET /logs/{agv_id}/export` | AGV logs fetched over the fleet API; export = plain-text file (UTC timestamps), audited |
+| `GET /logs/{agv_id}?since=&until=&min_level=&limit=` · `GET /logs/{agv_id}/export` | AGV logs uploaded from its journal (also covers time with the PC off; works with the AGV offline); before an AGV's first upload they are fetched live over the fleet API. Export = plain-text file (UTC timestamps), audited |
+| `GET /replay?since=&until=&agv_id=&max_points=` | recorded track points (pose, state, speed, battery, mission) and events of a window ≤ 24 h; tracks longer than `max_points` (5000) per AGV are thinned, state changes kept |
+| `GET /journal/sync` | per AGV: journal id, last uploaded seq, records still behind, last upload time, records lost before upload |
 | `POST /video/{agv_id}/{camera}` `{action}` | start / keepalive / stop → `{whep_url}` |
 | `GET/POST/PATCH/DELETE /users[/{id}]` | users (admin) |
 | `GET /audit?since=&user=&agv_id=` | audit log |

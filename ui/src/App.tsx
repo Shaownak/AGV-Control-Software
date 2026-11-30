@@ -11,6 +11,7 @@ import { ManualDrive } from "./screens/ManualDrive";
 import { Diagnostics } from "./screens/Diagnostics";
 import { MapStudio } from "./screens/MapStudio";
 import { Placeholder } from "./screens/Placeholder";
+import { Replay } from "./screens/Replay";
 import { Settings } from "./screens/Settings";
 import { Tuning } from "./screens/Tuning";
 import { useUi } from "./store";
@@ -31,7 +32,8 @@ function Shell() {
           {screen === "diagnostics" && <Diagnostics />}
           {screen === "settings" && <Settings />}
           {screen === "tuning" && <Tuning />}
-          {!["fleet", "drive", "map", "diagnostics", "settings", "tuning"].includes(screen) && (
+          {screen === "replay" && <Replay />}
+          {!["fleet", "drive", "map", "diagnostics", "settings", "tuning", "replay"].includes(screen) && (
             <Placeholder screen={screen} />
           )}
         </main>

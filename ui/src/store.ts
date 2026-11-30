@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type Screen = "fleet" | "drive" | "map" | "missions" | "tuning" | "diagnostics" | "settings";
+export type Screen = "fleet" | "drive" | "map" | "missions" | "tuning" | "diagnostics" | "replay" | "settings";
 export type Theme = "dark" | "light";
 
 interface UiState {

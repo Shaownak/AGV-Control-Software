@@ -377,3 +377,29 @@ def test_manual_control_without_pc_heartbeats_is_not_timed_out(rig: Rig) -> None
     assert rig.core.state is AgvState.MANUAL and rig.robot.teleop == (0.0, 0.0, 0.0)
     with pytest.raises(ValueError):
         AgentParams(control_pc_timeout_s=0.0)
+
+
+def test_journal_records_events_logs_and_track(tmp_path: Path) -> None:
+    """P4.2: events, logs >= info and track samples (1 s moving, 10 s idle, at every state change) are journaled."""
+    from fleet_api.journal import Journal
+    from fleet_api.models import JournalKind
+
+    robot = FakeRobot(view=healthy_view())
+    j = Journal(tmp_path / "journal")
+    core = AgentCore(7, robot, ConfigStore(tmp_path / "config"), 1000.0, journal=j)
+    t = 1000.0
+    for _ in range(20 * 30):  # 30 s idle
+        t += 0.05
+        core.tick(t, robot.view)
+    robot.view.velocity = (0.4, 0.0, 0.0)
+    for _ in range(20 * 10):  # 10 s moving
+        t += 0.05
+        core.tick(t, robot.view)
+    recs, _ = j.read(0, 1000)
+    tracks = [r for r in recs if r.kind is JournalKind.TRACK]
+    assert 3 <= len([r for r in tracks if r.stamp <= 1030.0]) <= 4  # at IDLE (boot done), then every 10 s
+    assert 9 <= len([r for r in tracks if r.stamp > 1030.0]) <= 11  # every second while moving
+    assert any(r.event is not None and r.event.message.startswith("BOOTING -> IDLE") for r in recs)
+    assert any(r.log is not None and "booting" in r.log.message for r in recs)
+    with pytest.raises(ValueError):
+        AgentParams(journal_min_level="chatty")

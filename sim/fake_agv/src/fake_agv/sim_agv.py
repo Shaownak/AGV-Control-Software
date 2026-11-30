@@ -16,6 +16,7 @@ from typing import Any
 
 from fleet_api.faults import encode_fault_codes, lookup
 from fleet_api.formats import MissionProgram, NodeType, RouteGraph, StepType, ValidationResult
+from fleet_api.journal import Journal, TrackRecorder
 from fleet_api.limits import SafetyLimits, clamp_velocity
 from fleet_api.maps import MapDoc
 from fleet_api.models import (
@@ -38,6 +39,7 @@ from fleet_api.models import (
     HealthCheck,
     HealthLevel,
     HealthReport,
+    JournalEvent,
     LinkInfo,
     LinkType,
     LogLevel,
@@ -51,6 +53,7 @@ from fleet_api.models import (
     Severity,
     SonarMsg,
     TeleopMsg,
+    TrackSample,
     Velocity2D,
 )
 from fleet_api.params import TUNING_DOC_ID, ParamSet
@@ -192,18 +195,27 @@ class SimAgv:
         self.boot_time = now
         self.outbox: deque[Envelope] = deque()
         self.logs: deque[LogRecord] = deque(maxlen=self.p.log_buffer)
+        self.journal: Journal | None = None  # durable events / logs / track like the real agent (P4.2)
+        self._track = TrackRecorder()
         self._now = now
         self._log(LogLevel.INFO, "agent", "booting")
 
     # ------------------------------------------------------------ helpers
 
     def _log(self, level: LogLevel, source: str, message: str) -> None:
-        self.logs.append(LogRecord(stamp=self._now, level=level, source=source, message=message))
+        rec = LogRecord(stamp=self._now, level=level, source=source, message=message)
+        self.logs.append(rec)
+        if self.journal is not None and level is not LogLevel.DEBUG:
+            self.journal.append(self._now, log=rec)
 
     def _event(self, kind: str, message: str, user: str = "", **data: Any) -> None:
         self.outbox.append(
             EventMsg(agv_id=self.agv_id, stamp=self._now, kind=kind, message=message, user=user, data=data)
         )
+        if self.journal is not None:
+            self.journal.append(
+                self._now, event=JournalEvent(kind=kind, message=message, user=user, data=data)
+            )
         self._log(LogLevel.INFO, "agent", f"{kind}: {message}" + (f" (by {user})" if user else ""))
 
     def _set_state(self, state: AgvState, reason: str, user: str = "") -> None:
@@ -696,6 +708,7 @@ class SimAgv:
     def step(self, dt: float, now: float, peers: list[tuple[float, float]] | None = None) -> None:
         self._now = now
         self._step_state_machine(now)
+        self._journal_track(now)
         target = self._target_velocity(now, peers or [])
         if not self.moving_allowed:
             target = (0.0, 0.0, 0.0)
@@ -939,6 +952,26 @@ class SimAgv:
             cameras=["front", "rear"],
             link=self.link(),
             simulated=True,
+        )
+
+    def _journal_track(self, now: float) -> None:
+        speed = math.hypot(self.v[0], self.v[1])
+        if self.journal is None or not self._track.due(now, self.state, speed):
+            return
+        run = self.run
+        self.journal.append(
+            now,
+            track=TrackSample(
+                x=self.x,
+                y=self.y,
+                theta=self.theta,
+                state=self.state,
+                speed_m_s=speed,
+                battery_pct=self.battery_pct,
+                map_id=self.active_map_id,
+                mission_id=run.program.mission_id if run is not None else "",
+                step=run.step if run is not None else 0,
+            ),
         )
 
     def status(self) -> AgvStatus:

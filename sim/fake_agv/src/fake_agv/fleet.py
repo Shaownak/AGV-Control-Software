@@ -7,10 +7,12 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from fleet_api import DecodeError, decode, encode, keys
 from fleet_api.formats import MissionProgram, RouteGraph
+from fleet_api.journal import Journal
 from fleet_api.keys import Topic
 from fleet_api.models import (
     CommandReply,
@@ -18,6 +20,8 @@ from fleet_api.models import (
     ConfigReply,
     ConfigRequest,
     Envelope,
+    JournalChunk,
+    JournalQuery,
     LogChunk,
     LogQuery,
     StopAllMsg,
@@ -128,6 +132,9 @@ class FakeFleet:
                 keys.agv_key(agv_id, Topic.CONFIG), lambda q, a=agv_id: self._on_config(a, q)
             ),
             s.declare_queryable(keys.agv_key(agv_id, Topic.LOGS), lambda q, a=agv_id: self._on_logs(a, q)),
+            s.declare_queryable(
+                keys.agv_key(agv_id, Topic.JOURNAL), lambda q, a=agv_id: self._on_journal(a, q)
+            ),
             s.declare_queryable(keys.agv_key(agv_id, Topic.VIDEO), lambda q, a=agv_id: self._on_video(a, q)),
             s.declare_subscriber(
                 keys.agv_key(agv_id, Topic.TELEOP), lambda smp, a=agv_id: self._on_teleop(a, smp)
@@ -202,6 +209,26 @@ class FakeFleet:
         for i, chunk in enumerate(chunks):
             msg = LogChunk(agv_id=agv_id, request_id=req.request_id, records=chunk, more=i < len(chunks) - 1)
             query.reply(query.key_expr, encode(msg))
+
+    def _on_journal(self, agv_id: int, query: Any) -> None:
+        try:
+            req = decode(query.payload.to_bytes(), JournalQuery)
+        except (DecodeError, AttributeError):
+            return
+        journal = self.io[agv_id].agv.journal
+        if journal is None:
+            return
+        records, more = journal.read(req.after_seq, req.max_records, req.kinds)
+        msg = JournalChunk(
+            agv_id=agv_id,
+            request_id=req.request_id,
+            journal_id=journal.journal_id,
+            first_seq=journal.first_seq,
+            last_seq=journal.last_seq,
+            records=records,
+            more=more,
+        )
+        query.reply(query.key_expr, encode(msg))
 
     def _on_video(self, agv_id: int, query: Any) -> None:
         try:
@@ -327,11 +354,15 @@ def build_fleet(
     now: float,
     room: Room,
     params: SimParams | None = None,
+    journal_dir: Path | None = None,
 ) -> list[SimAgv]:
+    """`journal_dir`: each AGV journals to <journal_dir>/agv_<id> (None = no journal)."""
     agvs = []
     for i in range(count):
         agv_id = i + 1
         agv = SimAgv(agv_id, f"AGV-{agv_id:02d}", poses[i % len(poses)], now, params=params, room=room)
+        if journal_dir is not None:
+            agv.journal = Journal(journal_dir / f"agv_{agv_id:02d}")
         agv.load_local(graph, missions)
         agvs.append(agv)
     return agvs

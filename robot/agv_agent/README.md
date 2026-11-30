@@ -9,7 +9,7 @@ when the PC is off.
 | `core.py` | State machine (BOOTING → HOMING → IDLE …), commands, alarms, status and health. Same command semantics as `sim/fake_agv`. Missions and goto_node run through `agv_route` (MissionRunner) along the route graph's lanes; traffic with the other AGVs through `agv_traffic` (PeerTraffic, site roster from the config store or the `roster` param). |
 | `calibration.py` | Calibration wizards (IMU bias, odometry, LiDAR mounting, steering zero, motor step, camera intrinsics) run inside manual control; propose parameter values (docs/tuning.md) |
 | `config_store.py` | Persistent store for maps, route graphs, missions and params: versions, checksums, rollback with `force`, atomic writes |
-| `bridge.py` | Zenoh side: publications (status 10 Hz, scan 5 Hz, sonar 4 Hz, info/path/health 1 Hz, alarms, events, logs), queryables `cmd` / `config` / `logs` / `video`, teleop and STOP ALL, liveliness token |
+| `bridge.py` | Zenoh side: publications (status 10 Hz, scan 5 Hz, sonar 4 Hz, info/path/health 1 Hz, alarms, events, logs), queryables `cmd` / `config` / `logs` / `journal` / `video`, teleop and STOP ALL, liveliness token |
 | `robot.py` | `RobotView` (inputs) and `RobotPort` (actions): the boundary to ROS. `FakeRobot` is used in tests. |
 | `node.py` | rclpy node: implements `RobotPort` with base driver services, the Nav2 `navigate_to_pose` and `follow_path` (route lanes) actions, the peer topics `/fleet/peers` and `/fleet/locks/*`, `cmd_vel_teleop`, `speed_limit` and TF; publishes `status` for the Mega heartbeat |
 | `nav_supervisor.py` | Runs `agv_navigation` as a child process and switches between slam, localization and odom_only |
@@ -38,6 +38,15 @@ when the PC is off.
   soon as the base driver and Nav2 are up, so `clear_faults` is accepted at once. A mission that ran before the
   reboot is not resumed: an operator clears, enables motion and starts it again (P4.1 `pi-reboot`).
 - **Audit** (rule 8): every command and state change is published as an event; the PC writes these to the audit log.
+
+## Journal (P4.2)
+
+The agent journals every event, every log record at or above `journal_min_level` (AgentParams, `info`) and a track
+sample (pose, state, speed, battery, mission) every `journal_track_moving_s` (1 s) while moving, every
+`journal_track_idle_s` (10 s) while standing and at every state change, to `<data_dir>/journal`
+(`fleet_api.journal`; 4 MB segments, 200 MB in total). It does this with or without a PC. The bridge serves it on
+`fcs/agv/<id>/journal` without taking the agent lock, so a large catch-up after a PC outage never delays the agent
+loop. A failing disk only loses journal records (one error log), never stops the agent.
 
 ## Navigation modes
 

@@ -9,7 +9,9 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 from fleet_api.faults import FAULTS, FaultInfo, decode_fault_bits, lookup
 from fleet_api.models import AlarmMsg, HealthReport, LogLevel, LogQuery, LogRecord
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
+from ..db import AgvLog
 from ..state import AppState
 from .deps import StateDep, UserDep
 
@@ -79,6 +81,21 @@ def _fetch_logs(
     if not st.registry.exists(agv_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"AGV {agv_id} unknown")
     start = since if since is not None else time.time() - DEFAULT_LOG_WINDOW_S
+    cursor = st.sync.status().get(agv_id)
+    if cursor is not None and cursor.journal_id:
+        # Uploaded from the AGV journal (P4.2): also covers the time the PC was off and works while the AGV is
+        # offline. The journal holds records >= the agent's journal_min_level (info by default).
+        levels = [lv.value for lv in LogLevel]
+        wanted = levels[levels.index(min_level.value) :]
+        with st.db.session() as s:
+            q = select(AgvLog).where(AgvLog.agv_id == agv_id, AgvLog.ts >= start, AgvLog.level.in_(wanted))
+            if until is not None:
+                q = q.where(AgvLog.ts <= until)
+            rows = s.scalars(q.order_by(AgvLog.ts).limit(limit))
+            return [
+                LogRecord(stamp=r.ts, level=LogLevel(r.level), source=r.source, message=r.message)
+                for r in rows
+            ]
     records = st.fleet.logs(
         agv_id, LogQuery(since=start, until=until, min_level=min_level, max_records=limit)
     )

@@ -14,6 +14,7 @@ from .fleet import FleetLink
 from .registry import Registry
 from .security import TokenService
 from .store import Store
+from .sync import JournalSync
 from .telemetry import TelemetryHub
 
 
@@ -30,3 +31,4 @@ class AppState:
     limits: SafetyLimits
     maps: MapStore
     docs: DocStore
+    sync: JournalSync

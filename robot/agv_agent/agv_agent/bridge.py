@@ -25,6 +25,8 @@ from fleet_api.models import (
     ConfigRequest,
     DetectionsMsg,
     Envelope,
+    JournalChunk,
+    JournalQuery,
     LogChunk,
     LogMsg,
     LogQuery,
@@ -91,6 +93,7 @@ class FleetBridge:
             s.declare_queryable(keys.agv_key(aid, Topic.CMD), self._on_cmd),
             s.declare_queryable(keys.agv_key(aid, Topic.CONFIG), self._on_config),
             s.declare_queryable(keys.agv_key(aid, Topic.LOGS), self._on_logs),
+            s.declare_queryable(keys.agv_key(aid, Topic.JOURNAL), self._on_journal),
             s.declare_queryable(keys.agv_key(aid, Topic.VIDEO), self._on_video),
             s.declare_subscriber(keys.agv_key(aid, Topic.TELEOP), self._on_teleop),
             s.declare_subscriber(keys.STOP_ALL, self._on_stop_all),
@@ -148,6 +151,21 @@ class FleetBridge:
             msg = LogChunk(agv_id=self.core.agv_id, request_id=req.request_id, records=chunk,
                            more=i < len(chunks) - 1)
             query.reply(query.key_expr, encode(msg))
+
+    def _on_journal(self, query: Any) -> None:
+        """Log upload and sync (P4.2): journal records after the PC's cursor. Reads the journal under its own lock,
+        not the agent lock, so a large catch-up never delays the 20 Hz agent loop."""
+        try:
+            req = decode(query.payload.to_bytes(), JournalQuery)
+        except (DecodeError, AttributeError):
+            return
+        journal = self.core.journal
+        if journal is None:
+            return  # nothing recorded: the PC times out and keeps its cursor
+        records, more = journal.read(req.after_seq, req.max_records, req.kinds)
+        msg = JournalChunk(agv_id=self.core.agv_id, request_id=req.request_id, journal_id=journal.journal_id,
+                           first_seq=journal.first_seq, last_seq=journal.last_seq, records=records, more=more)
+        query.reply(query.key_expr, encode(msg))
 
     def _on_video(self, query: Any) -> None:
         try:

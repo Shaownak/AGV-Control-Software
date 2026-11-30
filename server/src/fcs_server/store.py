@@ -9,11 +9,21 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from fleet_api.models import AgvInfo, AlarmMsg, EventMsg
-from sqlalchemy import select, update
+from fleet_api.models import AgvInfo, AlarmMsg, EventMsg, JournalChunk, JournalKind, JournalRecord
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from .db import AgvRecord, AlarmRecord, AuditEntry, Database, EventRecord, User
+from .db import (
+    AgvLog,
+    AgvRecord,
+    AlarmRecord,
+    AuditEntry,
+    Database,
+    EventRecord,
+    JournalCursor,
+    TrackPoint,
+    User,
+)
 from .security import generate_password, hash_password
 
 log = logging.getLogger(__name__)
@@ -161,29 +171,48 @@ class Store:
 
     def record_event(self, msg: EventMsg) -> None:
         def job(s: Session) -> None:
-            s.add(
-                EventRecord(
-                    ts=msg.stamp,
-                    agv_id=msg.agv_id,
-                    kind=msg.kind,
-                    message=msg.message,
-                    user=msg.user,
-                    data=msg.data,
-                )
-            )
-            if msg.kind == "state":  # AGV state changes go to the audit log too (rule 8)
-                s.add(
-                    AuditEntry(
-                        ts=msg.stamp,
-                        user=msg.user or AGV_USER,
-                        role="",
-                        agv_id=msg.agv_id,
-                        action="agv_state",
-                        params=msg.data,
-                        ok=True,
-                        message=msg.message,
-                    )
-                )
+            if not _event_known(s, msg.agv_id, msg.stamp, msg.kind, msg.message):  # may have come by journal
+                _add_event(s, msg.agv_id, msg.stamp, msg.kind, msg.message, msg.user, msg.data)
+
+        self.submit(job)
+
+    # ------------------------------------------------------------ journal upload (P4.2)
+
+    def ingest_journal(self, chunk: JournalChunk, cursor: JournalCursor, lost: int = 0) -> None:
+        """Store one uploaded journal chunk and advance the AGV's cursor in the same transaction. Events
+        that also came live (same AGV, stamp, kind and message) are not stored twice; state changes also go
+        to the audit log (rule 8), so changes made while the PC was off are audited once it is back."""
+        agv_id = chunk.agv_id
+        values = {
+            "journal_id": cursor.journal_id,
+            "last_seq": cursor.last_seq,
+            "newest_seq": cursor.newest_seq,
+            "synced_at": cursor.synced_at,
+        }
+        records = list(chunk.records)
+
+        def job(s: Session) -> None:
+            for rec in records:
+                _ingest_record(s, agv_id, rec)
+            row = s.get(JournalCursor, agv_id)
+            if row is None:
+                row = JournalCursor(agv_id=agv_id, lost_records=0)
+                s.add(row)
+            for k, v in values.items():
+                setattr(row, k, v)
+            row.lost_records = (row.lost_records or 0) + lost
+
+        self.submit(job)
+
+    def record_journal_note(self, agv_id: int, message: str, **data: Any) -> None:
+        """A sync event (journal restarted, records lost before upload)."""
+        now = time.time()
+        self.submit(lambda s: _add_event(s, agv_id, now, "journal", message, SYSTEM_USER, data))
+
+    def prune_journal_data(self, older_than: float) -> None:
+        def job(s: Session) -> None:
+            s.execute(delete(TrackPoint).where(TrackPoint.ts < older_than))
+            s.execute(delete(AgvLog).where(AgvLog.ts < older_than))
 
         self.submit(job)
 
@@ -226,3 +255,59 @@ class Store:
             f"; password written to {password_file}" if generated else "",
         )
         return generated
+
+
+def _event_known(s: Session, agv_id: int, ts: float, kind: str, message: str) -> bool:
+    q = select(EventRecord.id).where(
+        EventRecord.agv_id == agv_id,
+        EventRecord.ts == ts,
+        EventRecord.kind == kind,
+        EventRecord.message == message,
+    )
+    return s.scalars(q.limit(1)).first() is not None
+
+
+def _add_event(
+    s: Session, agv_id: int, ts: float, kind: str, message: str, user: str, data: dict[str, Any]
+) -> None:
+    s.add(EventRecord(ts=ts, agv_id=agv_id, kind=kind, message=message, user=user, data=data))
+    if kind == "state":  # AGV state changes go to the audit log too (rule 8)
+        s.add(
+            AuditEntry(
+                ts=ts,
+                user=user or AGV_USER,
+                role="",
+                agv_id=agv_id,
+                action="agv_state",
+                params=data,
+                ok=True,
+                message=message,
+            )
+        )
+
+
+def _ingest_record(s: Session, agv_id: int, rec: JournalRecord) -> None:
+    if rec.kind is JournalKind.EVENT and rec.event is not None:
+        e = rec.event
+        if not _event_known(s, agv_id, rec.stamp, e.kind, e.message):
+            _add_event(s, agv_id, rec.stamp, e.kind, e.message, e.user, e.data)
+    elif rec.kind is JournalKind.LOG and rec.log is not None:
+        lg = rec.log
+        s.add(AgvLog(agv_id=agv_id, ts=lg.stamp, level=lg.level.value, source=lg.source, message=lg.message))
+    elif rec.kind is JournalKind.TRACK and rec.track is not None:
+        t = rec.track
+        s.add(
+            TrackPoint(
+                agv_id=agv_id,
+                ts=rec.stamp,
+                x=t.x,
+                y=t.y,
+                theta=t.theta,
+                state=t.state.value,
+                speed_m_s=t.speed_m_s,
+                battery_pct=t.battery_pct,
+                map_id=t.map_id,
+                mission_id=t.mission_id,
+                step=t.step,
+            )
+        )
