@@ -3,12 +3,12 @@
 import { CloudDownload, History, Pause, Play, RotateCcw, SkipBack } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { ApiError } from "../api/client";
 import { useJournalSync, useReplay } from "../api/queries";
 import type { ReplayEventOut } from "../api/types";
 import { StatusBadge } from "../components/StatusBadge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { EmptyState, ErrorState, LoadingState } from "../components/ui/state";
 import { Slider } from "../components/ui/slider";
 import { useNow } from "../hooks";
 import { FleetMap } from "../map/FleetMap";
@@ -101,7 +101,7 @@ export function Replay() {
     <div className="flex h-full min-h-0 flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <History className="h-5 w-5 text-muted" aria-hidden />
-        <h1 className="mr-2 text-lg font-semibold">Replay</h1>
+        <h2 className="mr-2 text-lg font-semibold">Replay</h2>
         {REPLAY_WINDOWS.map((w) => (
           <Button key={w.id} size="sm" onClick={() => loadPreset(w.id)}>
             Last {w.label}
@@ -154,8 +154,14 @@ export function Replay() {
           </div>
           <div className="text-xs text-muted">
             {!win && "Pick a time window. Tracks are recorded on the AGVs (also while the PC is off) and uploaded when they are online."}
-            {data.isLoading && "Loading…"}
-            {data.error && `Could not load the replay: ${data.error instanceof ApiError ? data.error.detail : String(data.error)}`}
+            {data.isLoading && <LoadingState label="Loading the recorded window…" className="justify-start p-0" />}
+            {data.error ? <ErrorState error={data.error} what="the replay" onRetry={() => void data.refetch()} /> : null}
+            {data.data && tracks.length === 0 && events.length === 0 && (
+              <EmptyState
+                title="Nothing recorded in this window."
+                hint="AGVs record while switched on; their records reach the PC once they are online (see Upload below)."
+              />
+            )}
             {data.data && `${tracks.length} AGVs, ${pointCount} track points, ${events.length} events${data.data.events_truncated ? " (events truncated)" : ""}${thinned ? "; long window thinned" : ""}.`}
           </div>
         </div>

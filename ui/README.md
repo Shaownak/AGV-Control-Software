@@ -40,6 +40,26 @@ packaging with the backend service comes in P4.3). `fcs-ui.exe --kiosk` starts f
 | Tuning (P3.6) | Per-AGV parameters (live / after-restart marks, range checks), save as a version with a note, version history with rollback; calibration wizards with control lock, prompts, live plots and proposals copied into the draft. Roles from one table (`api/permissions.ts`) |
 | Later | Missions, Tuning, Settings, launch at login |
 
+## Performance, states, accessibility (P4.4)
+
+- **Telemetry batching.** The backend sends one WebSocket frame per AGV per tick (10 AGVs at 10 Hz = 100 frames/s).
+  `TelemetrySocket` queues the frames and applies them in one store update every `FLUSH_MS` (50 ms). It uses a timer,
+  not requestAnimationFrame, so the queue also drains in a hidden window.
+- **Render budget.** `AgvCard` is memoized, so a status of one AGV re-renders only its card. The top bar subscribes to
+  counts, and pickers use `useAgvRoster()` (ids, names, online), which changes only with the roster. `src/perf.test.tsx`
+  pins the budget: 100 status frames give 10 commits and 100 card renders (before: 101 commits and 1010 card renders).
+- **States.** `components/ui/state.tsx` provides `LoadingState` (polite live region), `EmptyState` (what to do next)
+  and `ErrorState` (alert + Retry); `queryState()` picks one for a query. `ConnectionBanner` shows while the
+  backend link is down; values stay on screen marked stale.
+- **Accessibility.**
+  - `src/a11y.test.tsx` runs axe-core on every screen and the shell.
+  - Every screen has an h1 (visually hidden) and card titles are h2.
+  - There is a "Skip to content" link, a visible `:focus-visible` outline everywhere, and `prefers-reduced-motion` is
+    honoured.
+  - Status colours are per theme, so text in them is at least 4.3:1 (light theme 4.3 to 7.6:1, dark 4.6 to 8:1),
+    and status is always shown as icon + text, never colour alone.
+  - Colour contrast is not checked by axe in jsdom: the values are documented in `src/index.css`.
+
 ## Layout
 
 ```

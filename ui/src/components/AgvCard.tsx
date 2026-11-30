@@ -1,4 +1,5 @@
 import { Battery, BatteryCharging, BatteryLow, Cable, Wifi, WifiOff } from "lucide-react";
+import { memo } from "react";
 
 import type { AgvLive } from "../api/telemetry";
 import { cn, formatAge } from "../lib/utils";
@@ -12,10 +13,11 @@ interface AgvCardProps {
   stale: boolean;
   now: number;
   selected: boolean;
-  onSelect: () => void;
+  onSelect: (agvId: number) => void;
 }
 
-export function AgvCard({ agv, stale, now, selected, onSelect }: AgvCardProps) {
+/** Memoized: a status of one AGV re-renders only its card (the store keeps other AGVs' objects unchanged). */
+export const AgvCard = memo(function AgvCard({ agv, stale, now, selected, onSelect }: AgvCardProps) {
   const st = agv.status;
   const look = statusLook(st?.state, agv.online, stale);
   const battery = st?.battery?.pct;
@@ -28,7 +30,7 @@ export function AgvCard({ agv, stale, now, selected, onSelect }: AgvCardProps) {
   return (
     <button
       type="button"
-      onClick={onSelect}
+      onClick={() => onSelect(agv.agv_id)}
       aria-pressed={selected}
       className={cn(
         "w-full rounded-lg border bg-panel p-3 text-left transition-colors",
@@ -55,4 +57,4 @@ export function AgvCard({ agv, stale, now, selected, onSelect }: AgvCardProps) {
       </div>
     </button>
   );
-}
+});

@@ -13,8 +13,8 @@ const buttonVariants = cva(
         default: "bg-panel-2 text-fg border border-border hover:bg-border",
         primary: "bg-st-idle text-white hover:bg-st-idle/85",
         danger: "bg-st-fault text-white hover:bg-st-fault/85",
-        warning: "bg-st-warning text-black hover:bg-st-warning/85",
-        success: "bg-st-running text-black hover:bg-st-running/85",
+        warning: "bg-st-warning text-white hover:bg-st-warning/85 dark:text-black",
+        success: "bg-st-running text-white hover:bg-st-running/85 dark:text-black",
         ghost: "text-fg hover:bg-panel-2",
       },
       size: {

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { useAuth } from "./api/auth";
-import { NavRail } from "./components/NavRail";
+import { ITEMS, NavRail } from "./components/NavRail";
 import { Toasts } from "./components/Toasts";
 import { TopBar } from "./components/TopBar";
 import { useLiveTelemetry, useShortcuts } from "./Live";
@@ -12,6 +12,7 @@ import { Diagnostics } from "./screens/Diagnostics";
 import { MapStudio } from "./screens/MapStudio";
 import { Placeholder } from "./screens/Placeholder";
 import { Replay } from "./screens/Replay";
+import { ConnectionBanner } from "./components/ConnectionBanner";
 import { Settings } from "./screens/Settings";
 import { Tuning } from "./screens/Tuning";
 import { useUi } from "./store";
@@ -22,10 +23,15 @@ function Shell() {
   const screen = useUi((s) => s.screen);
   return (
     <div className="flex h-full flex-col">
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-panel focus:p-2">
+        Skip to content
+      </a>
       <TopBar />
+      <ConnectionBanner />
       <div className="flex min-h-0 grow">
         <NavRail />
-        <main className="min-w-0 grow">
+        <main id="main" className="min-w-0 grow" tabIndex={-1}>
+          <h1 className="sr-only">{ITEMS.find((i) => i.screen === screen)?.label ?? "Fleet Control Station"}</h1>
           {screen === "fleet" && <FleetOverview />}
           {screen === "drive" && <ManualDrive />}
           {screen === "map" && <MapStudio />}

@@ -12,6 +12,7 @@ import type { FaultInfo, HealthReportOut, LogRecordOut } from "../api/types";
 import { StatusBadge } from "../components/StatusBadge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { EmptyState, ErrorState, LoadingState, queryState } from "../components/ui/state";
 import { useNow } from "../hooks";
 import { apiBase } from "../lib/config";
 import { cn } from "../lib/utils";
@@ -199,7 +200,8 @@ function FaultCard({ info, code, source, message }: { info: FaultInfo | null | u
 function FaultsTab({ agvId }: { agvId: number }) {
   const diag = useDiagnostics(agvId);
   const faults = diag.data?.faults ?? [];
-  if (diag.isLoading) return <p className="text-sm text-muted">Loading…</p>;
+  const state = queryState(diag, { what: "the diagnostics" });
+  if (state) return state;
   if (faults.length === 0) {
     return (
       <p className="flex items-center gap-2 text-sm text-st-running">
@@ -279,7 +281,7 @@ function LogsTab({ agvId }: { agvId: number }) {
           <Download className="h-4 w-4" aria-hidden /> Export
         </Button>
       </div>
-      {logs.error && <p className="text-sm text-st-fault">{logs.error instanceof ApiError ? logs.error.detail : String(logs.error)}</p>}
+      {logs.error ? <ErrorState error={logs.error} what="the logs" onRetry={() => void logs.refetch()} /> : null}
       <div className="min-h-0 grow overflow-y-auto rounded-md border border-border">
         <table className="w-full text-sm">
           <thead className="sticky top-0 bg-panel-2 text-left text-xs text-muted">
@@ -301,7 +303,10 @@ function LogsTab({ agvId }: { agvId: number }) {
             ))}
           </tbody>
         </table>
-        {!logs.isLoading && rows.length === 0 && <p className="p-4 text-center text-sm text-muted">No log records in this window.</p>}
+        {logs.isLoading && <LoadingState label="Loading logs…" />}
+        {!logs.isLoading && !logs.error && rows.length === 0 && (
+          <EmptyState title="No log records in this window." hint="Pick a longer window or a lower level." />
+        )}
       </div>
       <p className="text-xs text-muted">
         {rows.length} record{rows.length === 1 ? "" : "s"}
@@ -338,7 +343,7 @@ function EventsTab({ agvId }: { agvId: number }) {
           ))}
         </tbody>
       </table>
-      {!events.isLoading && list.length === 0 && <p className="p-4 text-center text-sm text-muted">No events recorded.</p>}
+      {queryState(events, { what: "the events", isEmpty: (d) => d.length === 0, empty: <EmptyState title="No events recorded for this AGV." /> })}
     </div>
   );
 }
@@ -389,6 +394,7 @@ export function AgvPicker() {
         <CardTitle>AGVs</CardTitle>
       </CardHeader>
       <CardContent className="space-y-1 overflow-y-auto">
+        {list.length === 0 && <EmptyState title="No AGVs seen yet." />}
         {list.map((a) => {
           const stale = isStale(a, config, now);
           const faults = (a.status?.active_alarms ?? 0) > 0;

@@ -1,10 +1,11 @@
-import { ChevronDown, ChevronUp, CircleAlert, Info, OctagonX, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, Info, OctagonX, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
 import { useAckAlarm, useAlarms } from "../api/queries";
-import { useTelemetry } from "../api/telemetry";
+import { useAgvRoster, useTelemetry } from "../api/telemetry";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
+import { EmptyState, queryState } from "./ui/state";
 
 const SEVERITY = {
   critical: { icon: OctagonX, cls: "text-st-fault" },
@@ -23,10 +24,10 @@ export function AlarmDrawer() {
   const alarms = useAlarms(true);
   const ack = useAckAlarm();
   const events = useTelemetry((s) => s.events);
-  const agvs = useTelemetry((s) => s.agvs);
+  const roster = useAgvRoster();
   const list = alarms.data ?? [];
   const unacked = list.filter((a) => !a.acked_by).length;
-  const name = (id: number) => agvs[id]?.name ?? `AGV ${id}`;
+  const name = (id: number) => roster.find((a) => a.agv_id === id)?.name ?? `AGV ${id}`;
 
   return (
     <section className={cn("flex shrink-0 flex-col border-t border-border bg-panel", open ? "h-56" : "h-10")} aria-label="Alarms and events">
@@ -49,9 +50,12 @@ export function AlarmDrawer() {
       {open && (
         <div className="grow overflow-y-auto px-3 pb-2">
           {tab === "alarms" ? (
-            list.length === 0 ? (
-              <p className="py-4 text-center text-sm text-muted">No active alarms.</p>
-            ) : (
+            (queryState(alarms, {
+              what: "the alarms",
+              isEmpty: (d) => d.length === 0,
+              empty: <EmptyState icon={CircleCheck} title="No active alarms." className="py-2" />,
+            }) ?? (
+
               <table className="w-full text-sm">
                 <tbody>
                   {list.map((a) => {
@@ -78,10 +82,14 @@ export function AlarmDrawer() {
                   })}
                 </tbody>
               </table>
-            )
+            ))
           ) : (
             <ul className="space-y-0.5 text-sm">
-              {events.length === 0 && <li className="py-4 text-center text-muted">No events yet.</li>}
+              {events.length === 0 && (
+                <li>
+                  <EmptyState title="No events yet." hint="State changes, commands and link changes appear here as they happen." className="py-2" />
+                </li>
+              )}
               {events.map((e, i) => (
                 <li key={`${e.stamp ?? 0}-${i}`} className="flex gap-3">
                   <span className="font-mono text-xs text-muted">{time(e.stamp ?? 0)}</span>

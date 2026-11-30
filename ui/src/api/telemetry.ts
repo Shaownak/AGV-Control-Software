@@ -1,5 +1,6 @@
 // Live fleet state fed by /ws/telemetry. The reducer is pure (tested in telemetry.test.ts); staleness is
 // computed from local receive times so the UI shows stale data even when no message arrives at all.
+import { useMemo } from "react";
 import { create } from "zustand";
 
 import { wsBase } from "../lib/config";
@@ -17,6 +18,9 @@ import type {
 } from "./types";
 
 export const MAX_EVENTS = 200;
+/** Frames are applied to the store in batches at most this often (ms). The backend sends one frame per AGV per tick
+ * (10 AGVs at 10 Hz = 100 frames/s); one store update per batch keeps React at ~10 renders/s instead of 100. */
+export const FLUSH_MS = 50;
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 5000;
 const DEFAULT_CONFIG: TelemetryConfig = {
@@ -134,6 +138,7 @@ export function isStale(agv: AgvLive | undefined, cfg: TelemetryConfig, now: num
 interface TelemetryStore extends TelemetryData {
   connection: ConnectionState;
   apply: (msg: TelemetryMessage) => void;
+  applyMany: (msgs: readonly TelemetryMessage[]) => void;
   setConnection: (c: ConnectionState) => void;
   reset: () => void;
 }
@@ -142,9 +147,44 @@ export const useTelemetry = create<TelemetryStore>()((set) => ({
   ...emptyTelemetry(),
   connection: "idle",
   apply: (msg) => set((s) => applyMessage(s, msg, Date.now())),
+  applyMany: (msgs) =>
+    set((s) => {
+      const now = Date.now();
+      let d: TelemetryData = s;
+      for (const m of msgs) d = applyMessage(d, m, now);
+      return d;
+    }),
   setConnection: (connection) => set({ connection }),
   reset: () => set({ ...emptyTelemetry(), connection: "idle" }),
 }));
+
+export interface RosterEntry {
+  agv_id: number;
+  name: string;
+  online: boolean;
+}
+
+/** Key of the roster (ids, names, online flags): changes only when one of those changes, not with every status. */
+export function rosterKey(agvs: Record<number, AgvLive>): string {
+  return Object.values(agvs)
+    .map((a) => `${a.agv_id}:${a.online ? 1 : 0}:${a.name}`)
+    .join("|");
+}
+
+export function rosterOf(agvs: Record<number, AgvLive>): RosterEntry[] {
+  return Object.values(agvs)
+    .map((a) => ({ agv_id: a.agv_id, name: a.name, online: a.online }))
+    .sort((a, b) => a.agv_id - b.agv_id);
+}
+
+/** AGVs sorted by id with name and online flag, for pickers and name lookups. Unlike subscribing to `agvs`, the
+ * component re-renders only when the roster changes (10 AGVs at 10 Hz would otherwise re-render it 10 times/s). */
+export function useAgvRoster(): RosterEntry[] {
+  const key = useTelemetry((s) => rosterKey(s.agvs));
+  // Recomputed when the key changes; reads the store directly so the selector itself stays a cheap string.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => rosterOf(useTelemetry.getState().agvs), [key]);
+}
 
 type Listener = (msg: TelemetryMessage) => void;
 
@@ -156,6 +196,8 @@ export class TelemetrySocket {
   private streams = new Set<string>();
   private stopped = false;
   private readonly listeners = new Set<Listener>();
+  private queue: TelemetryMessage[] = [];
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly token: string) {}
 
@@ -167,6 +209,9 @@ export class TelemetrySocket {
   stop(): void {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    this.queue = [];
     this.ws?.close();
     this.ws = null;
     useTelemetry.getState().setConnection("closed");
@@ -188,6 +233,15 @@ export class TelemetrySocket {
     }
   }
 
+  /** Apply every queued frame in one store update. */
+  flush(): void {
+    this.flushTimer = null;
+    if (!this.queue.length) return;
+    const batch = this.queue;
+    this.queue = [];
+    useTelemetry.getState().applyMany(batch);
+  }
+
   private open(): void {
     const store = useTelemetry.getState();
     store.setConnection("connecting");
@@ -205,7 +259,9 @@ export class TelemetrySocket {
       } catch {
         return;
       }
-      useTelemetry.getState().apply(msg);
+      this.queue.push(msg);
+      // A timer, not requestAnimationFrame: rAF stops in a hidden window and the queue would grow without end.
+      this.flushTimer ??= setTimeout(() => this.flush(), FLUSH_MS);
       for (const l of this.listeners) l(msg);
     };
     ws.onclose = () => {

@@ -3,7 +3,7 @@ import { CircleDot, FilePlus2, History as HistoryIcon, MousePointer2, Redo2, Sav
 import { useState } from "react";
 
 import { useCan } from "../api/permissions";
-import { useTelemetry } from "../api/telemetry";
+import { useAgvRoster } from "../api/telemetry";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import type { RouteLane, RouteNode } from "../generated/fleet_api";
@@ -174,7 +174,7 @@ function LaneProps({ ed, lane }: { ed: RouteEditor; lane: RouteLane }) {
 
 export function RouteEditorPanel({ ed, graphIds }: { ed: RouteEditor; graphIds: string[] }) {
   const canEdit = useCan("edit_maps");
-  const agvs = useTelemetry((s) => s.agvs);
+  const agvList = useAgvRoster();
   const [newId, setNewId] = useState("");
   const [chosen, setChosen] = useState<Set<number>>(new Set());
   const [publishing, setPublishing] = useState(false);
@@ -184,14 +184,13 @@ export function RouteEditorPanel({ ed, graphIds }: { ed: RouteEditor; graphIds: 
   const lane = sel?.kind === "lane" ? ed.graph.lanes?.find((l) => l.id === sel.id) : undefined;
   const serverErrors = ed.server?.errors ?? [];
   const valid = ed.local.length === 0 && serverErrors.length === 0;
-  const agvList = Object.values(agvs).sort((a, b) => a.agv_id - b.agv_id);
 
   const doPublish = async () => {
     setPublishing(true);
     const out = await ed.publish([...chosen]);
     setPublishing(false);
     if (out) {
-      const rows = summarizePublish(out, (id) => agvs[id]?.name ?? `AGV ${id}`);
+      const rows = summarizePublish(out, (id) => agvList.find((a) => a.agv_id === id)?.name ?? `AGV ${id}`);
       setResults(rows);
       if (rows.every((r) => r.ok)) toast.ok(`${ed.graph.graph_id} v${out.version} published to ${rows.length} AGV(s)`);
     }

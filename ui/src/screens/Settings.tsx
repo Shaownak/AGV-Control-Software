@@ -11,6 +11,7 @@ import { ApiError, api } from "../api/client";
 import type { components } from "../generated/api";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { queryState } from "../components/ui/state";
 import { apiBase } from "../lib/config";
 import { toast } from "../store";
 import { filenameFromDisposition } from "./diagnosticsLogic";
@@ -111,6 +112,7 @@ function RosterCard({ canEdit }: { canEdit: boolean }) {
           The active AGVs of the site. Lock zones need a majority of them to agree, so keep this list current; mark a broken AGV
           out of service so it no longer blocks zones.
         </p>
+        {queryState(q, { what: "the roster" })}
         <label className="flex flex-col gap-1">
           AGV ids
           <input className={INPUT} value={idsText} onChange={(e) => setIds(e.target.value)} disabled={!canEdit} aria-label="roster AGV ids" />
@@ -214,13 +216,14 @@ function RulesCard({ canEdit }: { canEdit: boolean }) {
           distance, the AGV slows down, stops (and continues once the object is gone) or raises an alarm. Rules only add
           restrictions; the other safety layers always apply.
         </p>
+        {queryState(q, { what: "the detection rules" })}
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead className="text-xs text-muted">
               <tr>
                 <th className="p-1">Name</th><th className="p-1">Class</th><th className="p-1">Zone</th><th className="p-1">Within m</th>
                 <th className="p-1">Action</th><th className="p-1">Speed m/s</th><th className="p-1">Min score</th><th className="p-1">Hold s</th>
-                <th className="p-1" /><th className="p-1" />
+                <th className="p-1"><span className="sr-only">Move</span></th><th className="p-1"><span className="sr-only">Remove</span></th>
               </tr>
             </thead>
             <tbody>
@@ -288,8 +291,9 @@ function UsersCard() {
           <p className="text-muted">Only admins manage users.</p>
         ) : (
           <>
+            {queryState(q, { what: "the users" })}
             <table className="w-full text-left">
-              <thead className="text-xs text-muted"><tr><th className="p-1">User</th><th className="p-1">Role</th><th className="p-1">Active</th><th className="p-1" /></tr></thead>
+              <thead className="text-xs text-muted"><tr><th className="p-1">User</th><th className="p-1">Role</th><th className="p-1">Active</th><th className="p-1"><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {(q.data ?? []).map((u) => {
                   const self = u.id === me?.id;

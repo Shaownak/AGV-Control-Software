@@ -3,7 +3,7 @@ import { Activity, Gamepad2, History, LayoutGrid, ListChecks, Map, Settings, Sli
 import { cn } from "../lib/utils";
 import { useUi, type Screen } from "../store";
 
-const ITEMS: { screen: Screen; label: string; icon: typeof Map }[] = [
+export const ITEMS: { screen: Screen; label: string; icon: typeof Map }[] = [
   { screen: "fleet", label: "Fleet", icon: LayoutGrid },
   { screen: "drive", label: "Manual", icon: Gamepad2 },
   { screen: "map", label: "Map Studio", icon: Map },

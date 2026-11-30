@@ -12,12 +12,11 @@ export function TopBar() {
   const user = useAuth((s) => s.user);
   const logout = useAuth((s) => s.logout);
   const { theme, toggleTheme, setScreen } = useUi();
-  const agvs = useTelemetry((s) => s.agvs);
-  const alarms = useTelemetry((s) => s.alarms);
+  // Primitive selectors: the bar re-renders when a count changes, not on every status message.
+  const total = useTelemetry((s) => Object.keys(s.agvs).length);
+  const online = useTelemetry((s) => Object.values(s.agvs).filter((a) => a.online).length);
+  const alarmCount = useTelemetry((s) => Object.keys(s.alarms).length);
   const connection = useTelemetry((s) => s.connection);
-  const all = Object.values(agvs);
-  const online = all.filter((a) => a.online).length;
-  const alarmCount = Object.keys(alarms).length;
   const linkOk = connection === "open";
 
   return (
@@ -32,7 +31,7 @@ export function TopBar() {
 
       <div className="ml-4 flex items-center gap-2 text-sm" title="AGVs online">
         <span className="font-semibold">{online}</span>
-        <span className="text-muted">/ {all.length} online</span>
+        <span className="text-muted">/ {total} online</span>
       </div>
 
       <button

@@ -16,10 +16,11 @@ import {
   useRouteGraphs,
   useStopMapping,
 } from "../api/queries";
-import { useTelemetry } from "../api/telemetry";
+import { useAgvRoster } from "../api/telemetry";
 import type { MapMeta } from "../api/types";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { EmptyState, queryState } from "../components/ui/state";
 import { ConfirmDialog } from "../components/ui/dialog";
 import { cn } from "../lib/utils";
 import { FleetMap, type MapPick } from "../map/FleetMap";
@@ -34,10 +35,7 @@ function errText(err: unknown): string {
   return err instanceof ApiError ? err.detail : String(err);
 }
 
-function useAgvOptions() {
-  const agvs = useTelemetry((s) => s.agvs);
-  return Object.values(agvs).sort((a, b) => a.agv_id - b.agv_id);
-}
+const useAgvOptions = useAgvRoster;
 
 // ------------------------------------------------------------------ map list + import
 
@@ -54,8 +52,11 @@ function MapList({ selected, onSelect }: { selected: string | null; onSelect: (i
         <CardTitle>Maps on this PC</CardTitle>
       </CardHeader>
       <CardContent className="min-h-0 space-y-1 overflow-y-auto">
-        {maps.isLoading && <p className="text-sm text-muted">Loading…</p>}
-        {!maps.isLoading && list.length === 0 && <p className="text-sm text-muted">No maps yet. Map the floor with an AGV or import a map.</p>}
+        {queryState(maps, {
+          what: "the maps",
+          isEmpty: (d) => d.length === 0,
+          empty: <EmptyState icon={MapIcon} title="No maps yet." hint="Map the floor with an AGV (SLAM below) or import a map image." />,
+        })}
         {list.map((m) => (
           <div
             key={m.map_id}
@@ -442,10 +443,10 @@ export function MapStudio() {
           )}
           <span className="flex-1" />
           <div className="flex gap-1" role="tablist" aria-label="Map Studio mode">
-            <Button size="sm" variant={mode === "maps" ? "primary" : "default"} onClick={() => setMode("maps")} aria-pressed={mode === "maps"}>
+            <Button size="sm" role="tab" variant={mode === "maps" ? "primary" : "default"} onClick={() => setMode("maps")} aria-selected={mode === "maps"}>
               Maps &amp; goals
             </Button>
-            <Button size="sm" variant={mode === "routes" ? "primary" : "default"} onClick={() => setMode("routes")} aria-pressed={mode === "routes"} disabled={!effective}>
+            <Button size="sm" role="tab" variant={mode === "routes" ? "primary" : "default"} onClick={() => setMode("routes")} aria-selected={mode === "routes"} disabled={!effective}>
               Route editor
             </Button>
           </div>

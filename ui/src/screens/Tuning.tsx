@@ -12,6 +12,7 @@ import { useTelemetry } from "../api/telemetry";
 import type { CommandReply } from "../api/types";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { queryState } from "../components/ui/state";
 import type { components } from "../generated/api";
 import { cn } from "../lib/utils";
 import { toast, useUi } from "../store";
@@ -124,10 +125,15 @@ function ParamsCard({ agvId, canEdit, draft, setDraft }: {
         <CardTitle>Parameters</CardTitle>
         <span className="text-xs text-muted">
           {version ? `PC v${version}` : "catalog defaults"}
-          {current.data?.agv_version != null ? ` · on the AGV v${current.data.agv_version}` : " · AGV not answering"}
+          {current.isLoading
+            ? " · asking the AGV…"
+            : current.data?.agv_version != null
+              ? ` · on the AGV v${current.data.agv_version}`
+              : " · AGV not answering"}
         </span>
       </CardHeader>
       <CardContent className="min-h-0 space-y-3 overflow-y-auto text-sm">
+        {queryState(catalog, { what: "the parameter catalog" }) ?? queryState(current, { what: "the parameters of this AGV" })}
         {groups(specs).map(([group, list]) => (
           <section key={group}>
             <h3 className="mb-1 text-xs font-semibold uppercase text-muted">{group.replace("_", " ")}</h3>

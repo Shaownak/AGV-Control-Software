@@ -11,7 +11,8 @@ export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElemen
 }
 
 export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn("text-sm font-semibold uppercase tracking-wide text-muted", className)} {...props} />;
+  // h2: every screen has an h1 (App, visually hidden), so card titles are the next level (P4.4 heading order).
+  return <h2 className={cn("text-sm font-semibold uppercase tracking-wide text-muted", className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
