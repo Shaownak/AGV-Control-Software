@@ -35,3 +35,26 @@ export async function toggleFullscreen(): Promise<void> {
   if (document.fullscreenElement) await document.exitFullscreen();
   else await document.documentElement.requestFullscreen();
 }
+
+/** Window controls of the frameless desktop window (custom title bar). No-ops in a browser. */
+export async function windowAction(action: "minimize" | "maximize" | "close"): Promise<void> {
+  if (!isTauri()) return;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const w = getCurrentWindow();
+  if (action === "minimize") await w.minimize();
+  else if (action === "maximize") await w.toggleMaximize();
+  else await w.close();
+}
+
+export type WindowEffect = "mica" | "acrylic" | "none";
+
+/** Which native backdrop the shell applied (Windows 11 Mica, Windows 10 acrylic, or none). */
+export async function windowEffect(): Promise<WindowEffect> {
+  if (!isTauri()) return "none";
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return await invoke<WindowEffect>("window_effect");
+  } catch {
+    return "none";
+  }
+}

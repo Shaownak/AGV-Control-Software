@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type Screen = "fleet" | "drive" | "map" | "missions" | "tuning" | "diagnostics" | "replay" | "settings";
+export type Screen = "fleet" | "agv" | "drive" | "map" | "missions" | "tuning" | "diagnostics" | "replay" | "settings" | "showcase";
 export type Theme = "dark" | "light";
 
 interface UiState {
@@ -13,6 +13,12 @@ interface UiState {
   /** Camera panel: which AGV camera is open (video + detections), null = closed. */
   camera: { agvId: number; name: string } | null;
   showDetections: boolean;
+  /** Command palette (Ctrl+K). */
+  paletteOpen: boolean;
+  /** Alarm drawer on the Fleet screen (bell in the command bar opens it). */
+  drawerOpen: boolean;
+  setPalette: (open: boolean) => void;
+  setDrawer: (open: boolean) => void;
   setScreen: (s: Screen) => void;
   select: (id: number | null) => void;
   toggleTheme: () => void;
@@ -34,6 +40,10 @@ export const useUi = create<UiState>()(
       showPaths: true,
       camera: null,
       showDetections: true,
+      paletteOpen: false,
+      drawerOpen: true,
+      setPalette: (paletteOpen) => set({ paletteOpen }),
+      setDrawer: (drawerOpen) => set({ drawerOpen }),
       setScreen: (screen) => set({ screen }),
       select: (selected) => set({ selected }),
       toggleTheme: () => set((s) => ({ theme: s.theme === "dark" ? "light" : "dark" })),
@@ -49,6 +59,7 @@ export const useUi = create<UiState>()(
         showPaths: s.showPaths,
         showDetections: s.showDetections,
         screen: s.screen,
+        drawerOpen: s.drawerOpen,
       }) },
   ),
 );

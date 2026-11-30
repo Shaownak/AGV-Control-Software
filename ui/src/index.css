@@ -337,3 +337,108 @@ html.reduce-motion ::after {
   animation: var(--animate-sweep);
   pointer-events: none;
 }
+
+/* STOP ALL feedback: a white flash ring that expands after the command is already on its way. */
+.fcs-stop-ripple {
+  animation: fcs-stop-ripple 650ms ease-out forwards;
+  box-shadow: 0 0 0 0 rgb(255 255 255 / 0.7) inset;
+  background: radial-gradient(circle, rgb(255 255 255 / 0.45), transparent 70%);
+}
+@keyframes fcs-stop-ripple {
+  from { opacity: 1; transform: scale(0.6); }
+  to { opacity: 0; transform: scale(1.6); }
+}
+
+@keyframes wiggle {
+  0%, 60%, 100% { transform: rotate(0); }
+  10%, 30%, 50% { transform: rotate(-12deg); }
+  20%, 40% { transform: rotate(12deg); }
+}
+
+/* --- Boot splash ---------------------------------------------------------------------------------------------- */
+.fcs-splash-floor {
+  background-image:
+    linear-gradient(rgb(34 211 238 / 0.22) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(34 211 238 / 0.22) 1px, transparent 1px);
+  background-size: 64px 64px;
+  transform: perspective(520px) rotateX(64deg);
+  transform-origin: 50% 0%;
+  mask-image: linear-gradient(to bottom, transparent, black 35%, black 70%, transparent);
+  animation: fcs-floor 3.2s linear infinite;
+}
+@keyframes fcs-floor {
+  to { background-position: 0 64px, 0 64px; }
+}
+.fcs-particles span {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  border-radius: 9999px;
+  background: rgb(34 211 238 / 0.7);
+  box-shadow: 0 0 6px rgb(34 211 238 / 0.9);
+  animation: fcs-float 6s ease-in-out infinite;
+}
+@keyframes fcs-float {
+  0%, 100% { transform: translateY(0); opacity: 0.15; }
+  50% { transform: translateY(-24px); opacity: 0.8; }
+}
+.fcs-sp-wire polygon {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: fcs-wire 900ms var(--ease-out-soft) forwards, fcs-wire-fade 600ms ease-out 1300ms forwards;
+}
+@keyframes fcs-wire { to { stroke-dashoffset: 0; } }
+@keyframes fcs-wire-fade { to { opacity: 0.15; } }
+.fcs-sp-fill {
+  opacity: 0;
+  animation: fcs-fade-in-to 700ms ease-out 900ms forwards;
+}
+@keyframes fcs-fade-in-to { to { opacity: 1; } }
+.fcs-sp-lidar { animation: fcs-pulse 1.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.fcs-splash-agv { animation: fcs-agv-in 1.1s var(--ease-out-soft) both; }
+@keyframes fcs-agv-in { from { transform: translateX(-60px); opacity: 0; } }
+.fcs-splash-word {
+  background: linear-gradient(100deg, #e8edf5 30%, #22d3ee 55%, #7c8cff 80%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: fcs-word 1.4s var(--ease-out-soft) 0.3s both;
+}
+@keyframes fcs-word {
+  from { opacity: 0; letter-spacing: 0.02em; background-position: 100% 0; }
+  to { opacity: 1; background-position: 0 0; }
+}
+.fcs-splash-logo { animation: fcs-logo 900ms var(--ease-out-soft) both; filter: drop-shadow(0 0 14px rgb(34 211 238 / 0.55)); }
+@keyframes fcs-logo { from { opacity: 0; transform: scale(0.7) rotate(-20deg); } }
+
+/* --- Login ambient backdrop ------------------------------------------------------------------------------------ */
+.fcs-ambient-blob {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(10px);
+  animation: fcs-drift 22s ease-in-out infinite alternate;
+}
+.fcs-ambient-blob-2 { animation-duration: 28s; animation-direction: alternate-reverse; }
+@keyframes fcs-drift {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(8vw, 6vh, 0) scale(1.15); }
+}
+.fcs-login-grid {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--fcs-accent) 18%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--fcs-accent) 18%, transparent) 1px, transparent 1px);
+  background-size: 72px 72px;
+  transform: perspective(600px) rotateX(66deg);
+  transform-origin: 50% 0%;
+  mask-image: linear-gradient(to bottom, transparent, black 40%, transparent);
+  animation: fcs-floor-slow 9s linear infinite;
+}
+@keyframes fcs-floor-slow { to { background-position: 0 72px, 0 72px; } }
+
+/* Native backdrop (Mica / acrylic) applied by the desktop shell: let it show through the page background. */
+html.vibrant body {
+  background:
+    radial-gradient(1200px 700px at 78% -10%, var(--fcs-bg-glow), transparent 60%),
+    color-mix(in srgb, var(--fcs-bg) 78%, transparent);
+}

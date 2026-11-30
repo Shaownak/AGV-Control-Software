@@ -358,9 +358,9 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
 
 - [x] UI.0 Baseline + tooling: live-test harness (isolated backend, seed), dependencies (motion, three/R3F/drei/postprocessing, uPlot, fonts, Playwright), task list
 - [x] UI.1 Design system: tokens (CSS variables + Tailwind theme, dark hero + light), local OFL fonts (Inter, JetBrains Mono), branding.ts, restyled primitives in src/design-system (button, panel, chip, input, select, tabs, switch, slider, dialog, skeleton, rings, gauges, sparkline, ticker, KPI tile, illustrations), app-wide prefs store (theme, accent, motion, quality, sound)
-- [ ] UI.2 App shell: frameless window + custom title bar (Mica via window-vibrancy, fallback), collapsible icon rail with animated indicator, command bar (Ctrl+K palette, alarm bell, user menu, STOP ALL always on top), route transitions, safety banners (E-stop latched, critical alarm until acknowledged), stacked toasts
-- [ ] UI.3 Sound: original Web Audio synth palette, categories + volumes, alarm repeat until ack, E-stop tone, admin-only lock for alarm volume, debounce/caps
-- [ ] UI.4 Boot + login: splash with real startup checklist (services, fleet network, AGV discovery, maps), skip, cold start only; glass login over ambient background
+- [x] UI.2 App shell: frameless window + custom title bar (Mica via window-vibrancy, fallback), collapsible icon rail with animated indicator, command bar (Ctrl+K palette, alarm bell, user menu, STOP ALL always on top), route transitions, safety banners (E-stop latched, critical alarm until acknowledged), stacked toasts
+- [x] UI.3 Sound: original Web Audio synth palette, categories + volumes, alarm repeat until ack, E-stop tone, admin-only lock for alarm volume, debounce/caps
+- [x] UI.4 Boot + login: splash with real startup checklist (services, fleet network, AGV discovery, maps), skip, cold start only; glass login over ambient background
 - [ ] UI.5 Fleet Overview: KPI strip, AGV cards (battery ring, signal bars, mission progress, filter/search, reorder animation), context panel (speed gauge, quick actions, mini camera), alarms/events drawer
 - [ ] UI.6 3D digital twin: procedural AGV model (live steering/wheels), fleet scene (occupancy floor, lanes with chevrons, pads, lock zones, interpolated AGVs, path ribbons, labels, LiDAR), 2D/3D toggle, fly-to/follow/reset, quality presets with GPU auto-detect, WebGL fallback
 - [ ] UI.7 AGV Detail screen: hero 3D, tabs Overview / Cameras / Telemetry (uPlot live charts) / Parameters / Diagnostics / Logs

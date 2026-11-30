@@ -1,12 +1,41 @@
-//! Native shell of the Fleet Control Station UI: window, tray icon, notifications, kiosk mode.
+//! Native shell of the Fleet Control Station UI: frameless window with a native backdrop (Mica on Windows 11,
+//! acrylic on Windows 10, none elsewhere), tray icon, notifications, kiosk mode.
 //! All fleet logic lives in the web UI and the backend; this file only integrates with the desktop.
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager};
+use std::sync::Mutex;
+
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 const MAIN_WINDOW: &str = "main";
 const KIOSK_FLAG: &str = "--kiosk";
+
+/// Which native backdrop was applied: "mica", "acrylic" or "none" (the UI makes its background translucent only when
+/// one was applied, so the window never ends up see-through).
+struct WindowEffect(Mutex<&'static str>);
+
+#[tauri::command]
+fn window_effect(state: tauri::State<'_, WindowEffect>) -> &'static str {
+    *state.0.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(target_os = "windows")]
+fn apply_backdrop(w: &WebviewWindow) -> &'static str {
+    // Mica needs Windows 11; acrylic works on Windows 10 1809+. Dark tint matches the app's ink background.
+    if window_vibrancy::apply_mica(w, Some(true)).is_ok() {
+        "mica"
+    } else if window_vibrancy::apply_acrylic(w, Some((7, 10, 15, 200))).is_ok() {
+        "acrylic"
+    } else {
+        "none"
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn apply_backdrop(_w: &WebviewWindow) -> &'static str {
+    "none"
+}
 
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(MAIN_WINDOW) {
@@ -19,7 +48,15 @@ fn show_main(app: &AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .manage(WindowEffect(Mutex::new("none")))
+        .invoke_handler(tauri::generate_handler![window_effect])
         .setup(|app| {
+            if let Some(w) = app.get_webview_window(MAIN_WINDOW) {
+                let fx = apply_backdrop(&w);
+                if let Ok(mut g) = app.state::<WindowEffect>().0.lock() {
+                    *g = fx;
+                }
+            }
             // Kiosk mode: `fcs-ui --kiosk` starts full screen (toggle in the UI with the full-screen button).
             if std::env::args().any(|a| a == KIOSK_FLAG) {
                 if let Some(w) = app.get_webview_window(MAIN_WINDOW) {
