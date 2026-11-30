@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- P4.3: the backend as a Windows service inside the Tauri MSI. deploy/windows/build.ps1 builds
+     build/backend/dist/fcs-backend/ (PyInstaller, one folder) and runs `tauri build` with tauri.installer.conf.json,
+     which adds this fragment and installs the folder's _internal/ next to the exe as a resource. The service runs as LocalSystem, starts
+     automatically, is started after install, stopped before upgrade / uninstall and removed on uninstall. Its data
+     (%ProgramData%\FCS) is kept on uninstall. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Directory Id="FcsBackendDir" Name="backend">
+        <Component Id="FcsBackendServiceExe" Guid="6F1C2A3E-4B5D-4E8F-9A1B-2C3D4E5F6A7B">
+          <File Id="FcsBackendExe" Name="fcs-backend.exe" KeyPath="yes"
+                Source="$(sys.SOURCEFILEDIR)..\..\..\build\backend\dist\fcs-backend\fcs-backend.exe" />
+          <ServiceInstall Id="FcsBackendSvc" Name="FCSBackend" DisplayName="Fleet Control Station backend"
+                          Description="FCS PC backend: fleet registry, REST API, telemetry, audit log. AGVs never depend on it."
+                          Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem"
+                          Arguments="service" Vital="yes" />
+          <ServiceControl Id="FcsBackendSvcControl" Name="FCSBackend" Start="install" Stop="both"
+                          Remove="uninstall" Wait="yes" />
+        </Component>
+      </Directory>
+    </DirectoryRef>
+    <ComponentGroup Id="FcsBackendService">
+      <ComponentRef Id="FcsBackendServiceExe" />
+    </ComponentGroup>
+  </Fragment>
+</Wix>

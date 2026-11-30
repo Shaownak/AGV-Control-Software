@@ -58,6 +58,7 @@ validation); publishing re-validates and refuses invalid documents. Publishing r
 | `GET /logs/{agv_id}?since=&until=&min_level=&limit=` · `GET /logs/{agv_id}/export` | AGV logs uploaded from its journal (also covers time with the PC off; works with the AGV offline); before an AGV's first upload they are fetched live over the fleet API. Export = plain-text file (UTC timestamps), audited |
 | `GET /replay?since=&until=&agv_id=&max_points=` | recorded track points (pose, state, speed, battery, mission) and events of a window ≤ 24 h; tracks longer than `max_points` (5000) per AGV are thinned, state changes kept |
 | `GET /journal/sync` | per AGV: journal id, last uploaded seq, records still behind, last upload time, records lost before upload |
+| `GET /admin/backup` (admin) | backup zip: database, sign-in secret, config, manifest with SHA-256 per file; audited. Restore: `fcs-backend restore FILE` with the backend stopped (deploy/README.md) |
 | `POST /video/{agv_id}/{camera}` `{action}` | start / keepalive / stop → `{whep_url}` |
 | `GET/POST/PATCH/DELETE /users[/{id}]` | users (admin) |
 | `GET /audit?since=&user=&agv_id=` | audit log |

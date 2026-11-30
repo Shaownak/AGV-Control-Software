@@ -1,0 +1,18 @@
+#!/bin/sh
+# fcs-backend: system user, data folder, enable and (re)start the service.
+set -e
+if [ "$1" = "configure" ]; then
+  if ! getent passwd fcs >/dev/null; then
+    adduser --system --group --home /var/lib/fcs-server --no-create-home fcs
+  fi
+  mkdir -p /var/lib/fcs-server
+  chown fcs:fcs /var/lib/fcs-server
+  chmod 750 /var/lib/fcs-server
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl enable fcs-backend.service >/dev/null
+    systemctl restart fcs-backend.service
+    echo "fcs-backend started: http://127.0.0.1:8470 (first admin password: /var/lib/fcs-server/initial_admin_password.txt)"
+  fi
+fi
+exit 0

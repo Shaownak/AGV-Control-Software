@@ -1,0 +1,8 @@
+# FCS backend configuration (fcs-backend .deb). Edit, then: sudo systemctl restart fcs-backend
+# All keys, units and defaults: /usr/share/doc/fcs-backend/fcs_server.example.toml
+data_dir = "/var/lib/fcs-server"
+bind_host = "127.0.0.1"   # "0.0.0.0" for browser access from the LAN
+bind_port = 8470
+zenoh_mode = "peer"
+zenoh_multicast_scouting = true   # find AGVs on the LAN; or list them in zenoh_connect
+zenoh_connect = []

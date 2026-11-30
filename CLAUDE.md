@@ -57,6 +57,10 @@ In each Python package: `python -m pytest`, `python -m ruff check .`, `python -m
 - scenarios: `cd sim/scenarios; ..\..\.venv\Scripts\python.exe -m pytest -q tests` (P3.7 traffic scenarios + P4.1 failure injection, real agent cores, no ROS);
   `python -m fcs_scenarios all|faults|soak --hours 8` with PYTHONPATH = robot/agv_agent;robot/agv_route;robot/agv_traffic;sim/scenarios
 - all Windows-native checks (same as CI): `.\scripts\setup.ps1` once, then `.\scripts\test.ps1`
+- packaging (P4.3, deploy/README.md): `.\deploy\windows\build.ps1` (PyInstaller backend + Tauri -> .msi with the
+  `FCSBackend` service; needs `pip install -e server[package]`), `deploy/linux/build_deb.sh` (on Linux), Pi:
+  `deploy/pi/setup.sh --agv-id N --image-tar agv-pi.tar [--dry-run]`. Backup: `fcs-server backup|restore`,
+  `deploy/pi/backup.sh|restore.sh`
 Keep this section current as parts land.
 
 ## Coding rules

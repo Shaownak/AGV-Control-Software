@@ -1,0 +1,9 @@
+#!/bin/sh
+# fcs-backend: stop the service before removal or upgrade.
+set -e
+if [ -d /run/systemd/system ] && [ "$1" = "remove" ]; then
+  systemctl disable --now fcs-backend.service >/dev/null 2>&1 || true
+elif [ -d /run/systemd/system ] && [ "$1" = "upgrade" ]; then
+  systemctl stop fcs-backend.service || true
+fi
+exit 0

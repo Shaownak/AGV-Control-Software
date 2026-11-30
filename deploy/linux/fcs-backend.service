@@ -1,0 +1,22 @@
+# systemd unit of the FCS backend (installed by the fcs-backend .deb, deploy/linux/build_deb.sh).
+[Unit]
+Description=Fleet Control Station backend
+Documentation=file:///usr/share/doc/fcs-backend/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fcs
+Group=fcs
+ExecStart=/opt/fcs/backend/fcs-backend run --config /etc/fcs/fcs_server.toml
+Restart=on-failure
+RestartSec=3
+# The frozen executable unpacks itself into a private /tmp.
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/fcs-server
+
+[Install]
+WantedBy=multi-user.target

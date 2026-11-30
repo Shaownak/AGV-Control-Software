@@ -104,8 +104,13 @@ def _env_overrides(fields: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def config_path(path: Path | None = None) -> Path:
+    """The config file used: the given path, else $FCS_CONFIG, else fcs_server.toml in the working dir."""
+    return path or Path(os.environ.get(ENV_PREFIX + "CONFIG", DEFAULT_CONFIG))
+
+
 def load_settings(path: Path | None = None, **overrides: Any) -> Settings:
-    cfg_path = path or Path(os.environ.get(ENV_PREFIX + "CONFIG", DEFAULT_CONFIG))
+    cfg_path = config_path(path)
     data: dict[str, Any] = {}
     if cfg_path.exists():
         with cfg_path.open("rb") as f:

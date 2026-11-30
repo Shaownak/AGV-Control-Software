@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/v1/admin/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Backup
+         * @description Backup zip (database, JWT secret, config file, manifest with checksums). Audited.
+         */
+        get: operations["download_backup_api_v1_admin_backup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agvs": {
         parameters: {
             query?: never;
@@ -1751,6 +1771,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    download_backup_api_v1_admin_backup_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+        };
+    };
     list_agvs_api_v1_agvs_get: {
         parameters: {
             query?: never;

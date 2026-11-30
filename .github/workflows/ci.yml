@@ -160,4 +160,49 @@ jobs:
         working-directory: ui
       - name: Build (debug, no installer)
         run: npx tauri build --debug --no-bundle
-        working-directory: ui: npm ci, eslint, vitest, `npm run tauri build -- --debug` on windows-latest + ubuntu-latest
+        working-directory: ui
+
+  package:
+    name: Packages (${{ matrix.os }})
+    needs: [python, ui]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ui/src-tauri
+      - run: npm ci
+        working-directory: ui
+      - name: Windows .msi (app + backend service)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install -e "fleet_api[zenoh]" -e "server[package]"
+          .\deploy\windows\build.ps1
+      - name: Linux .deb (backend, app)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+          bash deploy/linux/build_deb.sh
+          (cd ui && npx tauri build --bundles deb)
+          cp ui/src-tauri/target/release/bundle/deb/*.deb build/linux/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.os }}
+          path: |
+            build/windows/*.msi
+            build/linux/*.deb

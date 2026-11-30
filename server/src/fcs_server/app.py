@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fleet_api.limits import SafetyLimits
 from sqlalchemy import select
 
-from .api import agvs, diagnostics, plans, records, replay, tuning, users, ws
+from .api import admin, agvs, diagnostics, plans, records, replay, tuning, users, ws
 from .config import Settings
 from .control import ControlLocks
 from .db import AgvRecord, Database
@@ -114,7 +114,7 @@ def create_app(settings: Settings, connect_fleet: bool = True) -> FastAPI:
             "ws_clients": state.hub.client_count,
         }
 
-    for module in (users, agvs, records, plans, diagnostics, tuning, replay):
+    for module in (users, agvs, records, plans, diagnostics, tuning, replay, admin):
         app.include_router(module.router, prefix=API_PREFIX)
     app.include_router(ws.router)
     return app

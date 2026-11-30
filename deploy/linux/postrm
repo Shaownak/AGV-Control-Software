@@ -1,0 +1,9 @@
+#!/bin/sh
+# fcs-backend: data in /var/lib/fcs-server is kept on remove; purge deletes it and the user.
+set -e
+if [ "$1" = "purge" ]; then
+  rm -rf /var/lib/fcs-server
+  if getent passwd fcs >/dev/null; then deluser --system fcs >/dev/null 2>&1 || true; fi
+fi
+if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+exit 0

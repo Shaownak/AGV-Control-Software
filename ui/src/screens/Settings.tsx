@@ -2,7 +2,7 @@
 // and roles (P3.6). Viewing needs any role; roster and rules need engineer, users need admin (the backend checks
 // again).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Plus, Send, Trash2, UserPlus, XCircle } from "lucide-react";
+import { CheckCircle2, Download, Plus, Send, Trash2, UserPlus, XCircle } from "lucide-react";
 import { useState } from "react";
 
 import { useAuth } from "../api/auth";
@@ -11,7 +11,9 @@ import { ApiError, api } from "../api/client";
 import type { components } from "../generated/api";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { apiBase } from "../lib/config";
 import { toast } from "../store";
+import { filenameFromDisposition } from "./diagnosticsLogic";
 import {
   ACTIONS,
   allErrors,
@@ -340,6 +342,53 @@ function UsersCard() {
   );
 }
 
+async function downloadBackup(): Promise<void> {
+  const token = useAuth.getState().token ?? "";
+  const res = await fetch(`${apiBase()}/api/v1/admin/backup`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  const name = filenameFromDisposition(res.headers.get("Content-Disposition"), "fcs_backup.zip");
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function BackupCard() {
+  const canBackup = useCan("backups");
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      await downloadBackup();
+      toast.ok("Backup downloaded");
+    } catch (err) {
+      toast.error(`Backup failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card data-testid="backup-card">
+      <CardHeader>
+        <CardTitle>Backup</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <p className="text-muted">
+          One zip with the database (users, audit log, maps, routes, missions, parameters, uploaded AGV logs), the sign-in secret and the
+          config file. Restore on the PC with the backend stopped: <code className="font-mono">fcs-backend restore FILE</code>.
+        </p>
+        <Button disabled={!canBackup || busy} onClick={() => void run()} title={canBackup ? "" : "Backups need an admin"}>
+          <Download className="h-4 w-4" aria-hidden /> {busy ? "Preparing…" : "Download backup"}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function Settings() {
   const canEdit = useCan("edit_maps");
   return (
@@ -347,6 +396,7 @@ export function Settings() {
       <div className="space-y-3">
         <RosterCard canEdit={canEdit} />
         <UsersCard />
+        <BackupCard />
       </div>
       <RulesCard canEdit={canEdit} />
     </div>

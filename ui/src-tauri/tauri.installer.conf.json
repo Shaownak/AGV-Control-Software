@@ -1,0 +1,18 @@
+{
+  "bundle": {
+    "resources": {
+      "../../build/backend/dist/fcs-backend/_internal/": "backend/_internal/"
+    },
+    "windows": {
+      "wix": {
+        "language": "en-US",
+        "fragmentPaths": [
+          "wix/backend-service.wxs"
+        ],
+        "componentGroupRefs": [
+          "FcsBackendService"
+        ]
+      }
+    }
+  }
+}

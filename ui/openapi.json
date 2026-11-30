@@ -2096,6 +2096,26 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/backup": {
+      "get": {
+        "description": "Backup zip (database, JWT secret, config file, manifest with checksums). Audited.",
+        "operationId": "download_backup_api_v1_admin_backup_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download Backup"
+      }
+    },
     "/api/v1/agvs": {
       "get": {
         "operationId": "list_agvs_api_v1_agvs_get",

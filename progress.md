@@ -3,11 +3,11 @@
 _Last updated: 2026-11-30 by Claude Code session 15_
 
 ## Current phase
-Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptance only waits for a GitHub remote (CI never ran). Phase 4 in progress: P4.1 and P4.2 done (sim).
+Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptance only waits for a GitHub remote (CI never ran). Phase 4 in progress: P4.1-P4.3 done (P4.3: built and checked here, installs on a real PC / Pi pending).
 
 ## In progress
-- Task: none open. P4.2 log upload / sync / replay done (sim). Next: P4.3 packaging (Windows .msi with the backend as
-  a service, Linux .deb, Pi setup script, backup and restore).
+- Task: none open. P4.3 packaging done (built and checked here; see its entry for what is not verified). Next: P4.4 UI
+  polish (empty/loading states, accessibility, performance with 10 AGVs at 10 Hz).
 - Notes: Python packages use src/ layout (see decisions). The UI consumes the backend's OpenAPI at /api/v1/openapi.json.
 - Notes: in a fresh shell refresh PATH: `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' +
   [Environment]::GetEnvironmentVariable('Path','User')` (scripts/test.ps1 does this itself).
@@ -26,6 +26,45 @@ Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptan
 - [x] P1.2 agv_base_driver — **DONE (sim) – needs hardware test**. robot/agv_base_driver (ament_python): protocol.py (Python mirror of lib/fcs_protocol; 3 golden frames asserted on both sides, firmware test added), mega_config.py (27 keys + config CRC; test compares with fcs_config.cpp), arduino_link.py (HELLO -> CONFIG -> READY, 20 Hz heartbeat, steering targets re-sent at 10 Hz, protocol-mismatch / rejected-config FAULT, status-timeout and Mega-reset re-handshake, enable request dropped when the Mega opens the contactor = no auto-resume), mock_arduino.py, hub_motor_bus.py (interface + mock + M0601 stub TODO(hardware)), swerve.py (IK with wheel flip in the steering range, FK, alignment scale), core.py (teleop 300 ms / cmd_vel 500 ms timeouts -> zero wheels, fleet_api.limits clamp, per-wheel speed cap, accel + yaw-accel ramps, alignment scaling), odometry.py, driver.py (ROS-free cycle), node.py (topics/services/params per docs/ros_interfaces.md, /diagnostics), config + launch. 59 pytest tests on Windows (ruff + mypy strict via robot/ruff.toml + robot/mypy.ini, added to test.ps1 + CI); colcon build + test in the container 63 tests, 0 failures; launch smoke test with mock hardware: 50 Hz odom, enable -> 0.3 m/s for 4 s -> 1.03 m, stops on cmd timeout. Real M0601 bus and serial port untested.
 - [x] P1.3 agv_bringup + agv_navigation + Pi image — **DONE (sim) – needs hardware test**. agv_navigation: EKF (wheel vx/vy/wz + gyro z, 2D), slam_toolbox online async (0.05 m), AMCL OmniMotionModel + map_server, Nav2 Jazzy with MPPI Omni (0.5 m/s, 0.44 m/s^2, 1 rad/s), NavFn, velocity smoother, collision monitor (stop + slow zones from LiDAR and 8 sonars), RangeSensorLayer with all 8 sonars; launch nests params under /agv_<id>/ (params.py, `<robot_namespace>` placeholder) with namespaced TF; slam_toolbox under its own lifecycle manager. agv_bringup: URDF/xacro (chassis, modules, casters, laser, imu, 8 sonars, 2 cameras; mounting TODO(hardware) as launch args), rplidar_ros A2M12, agv.launch.py (sim:=true -> mock hardware + sim_scan), sim_scan (2D raycast world, worlds/hall.yaml), sim_nav_check (goal-driving acceptance). Pi: robot/docker/pi.Dockerfile (arm64, multi-stage), pi_entrypoint.sh, pi.compose.yaml, deploy/pi/99-fcs-agv.rules, `robot.ps1 pi-image`. Tests: Windows 78 (59 + 13 + 6; limits in nav2.yaml checked against fleet_api.limits, sonar yaws vs Mega defaults), container colcon 82 tests 0 failures; `robot.ps1 sim-nav` (rmw_zenoh, SLAM): 3/3 goals reached (errors 0.07/0.09/0.08 m, incl. one behind a rack), max speed 0.47 m/s, 20 x 20 m map built. Found while testing: slam_toolbox (Jazzy) stays unconfigured without a lifecycle manager and publishes on absolute /map by default; Nav2 collision monitor treats a +inf sonar Range as an invalid source and stops the robot (base driver now sends max_range for no echo on the Range topics). MPPI ran at 7–10 Hz instead of 20 Hz in the Windows container: measure on the Pi 5.
 - [x] P1.4 agv_agent — **DONE (sim) – needs hardware test**. robot/agv_agent: core.py (state machine BOOTING/HOMING/IDLE/RUNNING_MISSION/MANUAL/PAUSED/ESTOP/FAULT; fake_agv command semantics; soft E-stop latches and is accepted while booting; Mega stop conditions, lost base driver, silent LiDAR, motor faults -> ESTOP/FAULT, navigation cancelled, never re-enabled; control lock + 300 ms dead-man + manual clamp; alarms from Mega fault bits + agent codes via fleet_api.faults; events for every command/state change), config_store.py (persistent, atomic, versions/rollback, checksums), bridge.py (Zenoh: status 10 Hz, scan 5, sonar 4, info/path/health 1 Hz, alarms re-sent 10 s, live logs, cmd/config/logs/video queryables, teleop, STOP ALL, liveliness), node.py (base driver services, Nav2 NavigateToPose with bt_navigator lifecycle gate, cmd_vel_teleop, SpeedLimit, TF pose, AMCL score, initial pose from the last saved pose, ROS AgvStatus for the Mega heartbeat), nav_supervisor.py (navigation launch as child process: slam/localization/odom_only), maps.py (SLAM OccupancyGrid -> MapDoc -> map_server files), system_health.py. New agv_interfaces/BaseStatus (base driver 10 Hz). Namespace now /agv_<2-digit id> as docs/fleet_api.md defines (agv_navigation.params uses fleet_api.keys). Backend: start/stop_mapping and self_test use the config timeout (SLOW_COMMANDS). Tests: agent 27 on Windows (incl. real Zenoh loopback), container colcon 109 tests 0 failures; `robot.ps1 sim-agent` (fleet API only): boot without map -> SLAM -> goal 0.09 m -> teleop + dead-man -> map saved/downloaded -> AMCL goal 0.06 m -> STOP ALL latch/release; `robot.ps1 sim-serve` + Windows backend + scripts/agent_backend_e2e.py: same flow over REST (31 audit entries); UI in the browser: map from SLAM shown, goal clicked in Map Studio, AGV reached it (0.04 m). Found while testing: Nav2's action server exists before bt_navigator is active (goals rejected) -> readiness from lifecycle state; localization score must reset per navigation run; MPPI overshot a goal by ~1.3 m and came back (loop at 7–10 Hz in the Windows container) -> measure/tune on the Pi 5.
+- [x] P4.3 Packaging, Pi setup, backup and restore — **DONE (built + checked here) – needs install on a real PC and Pi**. deploy/README.md is the runbook. Contents:
+  - **Frozen backend** (`deploy/common/fcs-backend.spec`, PyInstaller, one folder): the `fcs-backend[.exe]` executable has the commands `run|backup|restore|service` (same as `fcs-server`). One folder, not one file: a one-file build runs as a launcher plus a child process, which the Windows service manager cannot control (found in the smoke test: killing the launcher left the child running).
+  - **Windows .msi** (`deploy/windows/build.ps1`):
+    - PyInstaller, then `tauri build` with `ui/src-tauri/tauri.installer.conf.json`. That file adds the WiX fragment `wix/backend-service.wxs` (the exe plus native ServiceInstall/ServiceControl) and installs `_internal/` as resources. The plain `tauri dev` / `tauri build` do not need a backend build.
+    - Service `FCSBackend`: auto start, LocalSystem; started on install, stopped on upgrade and uninstall, removed on uninstall.
+    - `service.py`: pywin32 host; files in `%ProgramData%\FCS` (config written with defaults on the first start, data, rotating log).
+    - Built here: `Fleet Control Station_0.1.0_x64_en-US.msi`, 53 MB, 237 files. Its ServiceInstall/ServiceControl tables were checked with msilib.
+  - **Linux .deb** (`deploy/linux/build_deb.sh`): `/opt/fcs/backend`, `/etc/fcs/fcs_server.toml` (conffile), a systemd unit (user `fcs`, hardened), postinst/prerm/postrm. Built and checked in the Ubuntu 24.04 container:
+    - apt install creates the user and `/var/lib/fcs-server`;
+    - the backend runs as `fcs` and `/health` answers; a backup is written;
+    - remove keeps the data; purge deletes it.
+    - The desktop app .deb comes from Tauri (`--bundles deb`, CI).
+  - **Pi** (`deploy/pi/setup.sh`, idempotent, `--dry-run`):
+    - packages: Docker CE from Docker's apt repository, chrony; user groups docker and dialout;
+    - udev rules; boot config `dtparam=pciex1_gen=3` and `dtparam=watchdog=on`, plus the systemd RuntimeWatchdog;
+    - HailoRT from the given .debs; NTP from the PC (`--pc-ntp`); NetworkManager profiles;
+    - `/var/lib/fcs` and `/opt/fcs` (compose + .env); devices not connected yet are left out of compose;
+    - `docker load` or pull, then `compose up -d` (restarts at boot).
+  - **Backup/restore:**
+    - PC: `backup.py`. The zip holds the database (SQLite online backup, safe while running), the JWT secret, the config and a manifest with SHA-256 per file. CLI `fcs-server backup|restore`, `GET /api/v1/admin/backup` (admin, audited) and a Settings > Backup card.
+    - Restore refuses damaged backups, a newer schema and a running backend (port check, `--port`). If a file is still open it rolls back with "Nothing changed". Replaced files are kept in `data/pre-restore-<time>/`.
+    - AGV: `deploy/pi/backup.sh` (config, maps, .env; journal only with `--with-journal`) and `restore.sh` (checksum check; stops and starts the stack; keeps the previous data).
+  - **CI:**
+    - fixed an invalid last line in ci.yml (`working-directory: ui: ...`); the workflow could not have parsed (CI has never run);
+    - new `package` job (Windows .msi, Linux backend + app .debs, artifacts).
+
+  Found while testing:
+  - the deb's version had a `\r` from a CRLF checkout of pyproject.toml (broken file name and control Version);
+  - PowerShell 5.1 turned PyInstaller's stderr into a terminating error;
+  - restore checked the configured port while the backend ran on another, and crashed on the open database (now refused cleanly);
+  - `bash` in PowerShell is the WSL launcher (the scripts tests now use Git's bash).
+
+  Tests: server backup 4 (download admin-only and audited, CLI round trip onto a second PC with migration, refusals, rollback on an open database), scripts 5 (setup dry run and argument checks, AGV backup/restore round trip with a checksum failure). Smoke test of the frozen exe: run + health, backup, restore refusals, restore when stopped, service entry reaches the pywin32 dispatcher. All Windows checks pass.
+
+  Not verified here (needs admin / hardware):
+  - installing the .msi and the service actually starting under the service manager;
+  - setup.sh on a real Pi 5 (Docker repository, Hailo .debs, watchdog, devices);
+  - the Tauri .deb (CI only);
+  - code signing of the .msi (none yet: SmartScreen will warn).
 - [x] P4.2 Log upload, sync after reconnect, replay — **DONE (sim) – needs hardware test**. Contents:
   - **AGV journal** (`fleet_api.journal`, shared by agv_agent and fake_agv). Every event, every log record >= `journal_min_level` (info) and a track sample (pose, state, speed, battery, map, mission step) are journaled: every 1 s while moving, every 10 s standing, and at every state change.
     - Stored on the AGV's own disk (`/data/journal`) as 4 MB JSON-lines segments, 200 MB in total.
@@ -273,6 +312,7 @@ Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptan
 - [ ] Phase 4 acceptance: fresh PC and Pi set up from the docs alone (P4.3/P4.5); all failure-injection tests pass in simulation (done, P4.1); pilot checklist ready (P4.5)
 
 ## Decisions log
+- 2026-11-30 (P4.3): The backend ships as one PyInstaller folder (`fcs-backend` with run/backup/restore/service), the same on Windows and Linux. The MSI registers the service natively with WiX ServiceInstall (no NSSM/WinSW download). Installer-only Tauri settings live in tauri.installer.conf.json, so development builds need no backend build. Service data lives in %ProgramData%\FCS (Linux: /etc/fcs + /var/lib/fcs-server) and is kept on uninstall. The Pi gets Docker CE from Docker's apt repository (bookworm has no compose v2) and a hardware watchdog.
 - 2026-11-30 (P4.2): One mechanism for logs, events and replay: an append-only journal on each AGV, read by the PC with a per-AGV cursor (`seq > cursor`) whenever the AGV is online. A PC outage is a cursor that is behind; there is no special reconnect path. Track points are recorded on the AGV (not from PC telemetry), so a replay window can include time when the PC was off. Live and uploaded events are de-duplicated by (AGV, stamp, kind, message).
 - 2026-11-30 (P4.1): A lock zone is also occupied by any fresh AGV whose footprint touches it, held or not, and an AGV inside a lock zone has top lock priority. A Pi reboot does not resume a mission: the Mega latches HEARTBEAT-LOST, the agent boots into FAULT, and an operator clears, enables and restarts (rule 4 spirit). Manual control is bound to the PC backend instance that granted it (PcHeartbeat.instance_id) and ends 10 s after that instance goes silent; the 300 ms dead-man stays the stopping mechanism.
 - 2026-11-30: Passing needs the lane wide enough for two footprints side by side (3.6 m with the 0.45 m radius); a leader is not shifted aside. Narrow two-way lanes need a lock zone (validation warns). Scenario tests run the real agent cores in one process (sim/scenarios) instead of Gazebo, so 8 simulated hours take ~4 minutes.
@@ -304,6 +344,7 @@ Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptan
 - 2026-11-30: Tunable parameters are versioned on the PC per AGV; the AGV stores only the active set and the launch file reads it at start, so restart-only values apply without the PC. Rollback publishes old values as a new version (AGV versions only increase). Wizards never write parameters themselves: they propose, the engineer saves a version. Wizard motion reuses manual control (control lock, teleop path, dead-man-like keepalive) instead of a new AGV state.
 
 ## Blockers / needs human
+- Code-signing certificate for the Windows .msi (without it SmartScreen warns on every install). Who provides it, and the timestamp server.
 - Vision models: choose the detection model and licence (spec says YOLOv8s/YOLO11s; Ultralytics weights are AGPL-3.0, which conflicts with a proprietary product), provide the Hailo-8 HEF (Hailo model zoo / Dataflow Compiler) and an ONNX for the CPU fallback in /data/models. HailoRT .deb + Python wheel must come from the Hailo developer zone (login). Camera udev names for the two C260.
 - (resolved session 10) Docker Desktop runs; robot dev container verified.
 - No git remote — CI (.github/workflows/ci.yml) has never run. User: create a GitHub repository and push (`git remote add origin <url>; git push -u origin main`) when ready.
@@ -314,6 +355,8 @@ Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptan
 - Dock design: the marker (currently assumed: a free-standing flat plate 0.40 m wide at LiDAR height, 0.7 m ahead of the docked base so the front sonar stays beyond the Mega's 250 mm stop distance and the collision-monitor stop zone), the charging contact geometry (floor spring contacts under the AGV?), the charger current and the charging-current threshold (0.5 A). (Mechanical / electrical team.)
 
 ## Hardware tests pending
+- P4.3 — install the .msi on a clean Windows PC (service FCSBackend running, UI connects, upgrade with a newer .msi keeps data, uninstall keeps %ProgramData%\FCS); restore a backup there; `setup.sh` on a fresh Pi 5 with the real image, HailoRT .debs and network profiles (reboot, stack comes up, watchdog active, time from the PC); AGV backup/restore on the Pi.
+
 - P4.2 on the fleet — run missions with the PC off for an hour, start it: Replay shows the hour, the audit log holds the state changes, the upload does not disturb the missions; journal write rate and SD card usage on the Pi over a day; pull power during writing and check the journal resumes; Pi clock (NTP) offset vs the PC.
 
 - P4.1 on the fleet — switch off the Wi-Fi AP (one AGV, then all) during mission loops: AGVs wait at zone entrances and recover; kill the backend during manual drive: AGV stops, control ends after 10 s, restarted backend takes control; reboot a Pi while its AGV stands in a lock zone: nobody enters, FAULT after boot, clear + enable + restart; pull the Mega USB while driving: stop, FAULT, no auto-resume; freeze one agent (`docker pause`): others wait 30 s, then continue away from it.
