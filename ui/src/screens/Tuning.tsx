@@ -51,7 +51,7 @@ function errorText(err: unknown): string {
 
 // ------------------------------------------------------------------ parameters
 
-function ParamsCard({ agvId, canEdit, draft, setDraft }: {
+export function ParamsCard({ agvId, canEdit, draft, setDraft }: {
   agvId: number;
   canEdit: boolean;
   draft: Record<string, number>;

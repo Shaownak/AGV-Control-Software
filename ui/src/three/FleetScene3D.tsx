@@ -412,7 +412,7 @@ export function FleetScene3D({ className }: { className?: string }) {
           </li>
         ))}
       </ul>
-      <p className="pointer-events-none absolute bottom-3 right-3 text-xs text-subtle">Drag to orbit · right-drag to pan · wheel to zoom · double-click an AGV to follow</p>
+      <p className="pointer-events-none absolute left-3 top-14 text-xs text-subtle">Drag to orbit · right-drag to pan · wheel to zoom · double-click an AGV to follow</p>
     </div>
   );
 }

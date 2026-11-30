@@ -112,7 +112,7 @@ function HealthChecks({ report }: { report: HealthReportOut }) {
   );
 }
 
-function HealthTab({ agvId }: { agvId: number }) {
+export function HealthTab({ agvId }: { agvId: number }) {
   const diag = useDiagnostics(agvId);
   const canTest = useCan("self_test");
   const [selfTest, setSelfTest] = useState<{ at: number; report: HealthReportOut } | null>(null);
@@ -197,7 +197,7 @@ function FaultCard({ info, code, source, message }: { info: FaultInfo | null | u
   );
 }
 
-function FaultsTab({ agvId }: { agvId: number }) {
+export function FaultsTab({ agvId }: { agvId: number }) {
   const diag = useDiagnostics(agvId);
   const faults = diag.data?.faults ?? [];
   const state = queryState(diag, { what: "the diagnostics" });
@@ -237,7 +237,7 @@ async function exportLogs(agvId: number, since: number): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function LogsTab({ agvId }: { agvId: number }) {
+export function LogsTab({ agvId }: { agvId: number }) {
   const [window, setWindow] = useState<LogWindow>("1h");
   const [minLevel, setMinLevel] = useState("info");
   const [text, setText] = useState("");
@@ -318,7 +318,7 @@ function LogsTab({ agvId }: { agvId: number }) {
 
 // ------------------------------------------------------------------ events and library
 
-function EventsTab({ agvId }: { agvId: number }) {
+export function EventsTab({ agvId }: { agvId: number }) {
   const events = useAgvEvents(agvId);
   const list = events.data ?? [];
   return (

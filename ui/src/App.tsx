@@ -13,6 +13,7 @@ import { usePrefs } from "./prefs";
 import { FleetOverview } from "./screens/FleetOverview";
 import { Login } from "./screens/Login";
 import { CommandPalette } from "./shell/CommandPalette";
+import { ErrorBoundary } from "./shell/ErrorBoundary";
 import { SafetyBanners } from "./shell/SafetyBanners";
 import { Splash } from "./shell/Splash";
 import { TitleBar } from "./shell/TitleBar";
@@ -96,9 +97,11 @@ function Shell() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: MOTION.slow, ease: MOTION.ease }}
           >
-            <Suspense fallback={<ScreenFallback />}>
-              <ScreenView screen={screen} />
-            </Suspense>
+            <ErrorBoundary resetKey={screen} onHome={() => useUi.getState().setScreen("fleet")}>
+              <Suspense fallback={<ScreenFallback />}>
+                <ScreenView screen={screen} />
+              </Suspense>
+            </ErrorBoundary>
           </motion.div>
         </main>
       </div>

@@ -10,7 +10,7 @@ const META: MapInfo = { map_id: "m", version: 1, resolution_m: 0.5, origin: { x:
 function gray(rows: string[]): Uint8ClampedArray {
   // '#' = occupied (0), '.' = free (254)
   const out = new Uint8ClampedArray(rows.length * (rows[0]?.length ?? 0) * 4);
-  rows.forEach((r, y) => [...r].forEach((ch, x) => out.fill(ch === "#" ? 0 : 254, (y * r.length + x) * 4, (y * r.length + x) * 4 + 4)));
+  rows.forEach((r, y) => Array.from(r).forEach((ch, x) => out.fill(ch === "#" ? 0 : 254, (y * r.length + x) * 4, (y * r.length + x) * 4 + 4)));
   return out;
 }
 

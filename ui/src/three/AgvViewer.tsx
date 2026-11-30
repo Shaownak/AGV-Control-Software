@@ -43,7 +43,7 @@ export function AgvViewer({ agvId = null, hotspot = null, demo = false, classNam
   const motion = useMemo(() => (demo && agvId == null ? demoMotion : undefined), [demo, agvId]);
   return (
     <div className={cn("relative overflow-hidden", className)}>
-      <Canvas dpr={[1, settings.dpr]} camera={{ fov: 30, position: [1.5, 1.05, 1.6], near: 0.05, far: 50 }} gl={{ antialias: !settings.postprocessing || settings.antialias, alpha: true }} aria-label={label} role="img">
+      <Canvas dpr={[1, settings.dpr]} camera={{ fov: 30, position: [1.75, 1.2, 1.85], near: 0.05, far: 50 }} gl={{ antialias: !settings.postprocessing || settings.antialias, alpha: true }} aria-label={label} role="img">
         <hemisphereLight args={[dark ? "#a5b8d6" : "#ffffff", dark ? "#0b1018" : "#cbd5e1", dark ? 0.6 : 1]} />
         <directionalLight position={[2, 3, 1.5]} intensity={dark ? 2 : 2.6} />
         <directionalLight position={[-2, 1.5, -2]} intensity={0.6} color="#7c8cff" />

@@ -101,10 +101,13 @@ describe("Missions screen", () => {
     await settle();
     expect(calls.some((c) => c.path === "/missions/loop_a/publish" && JSON.stringify(c.body) === JSON.stringify({ agv_ids: [1] }))).toBe(true);
 
+    // Fresh telemetry: under a busy parallel run the seeded status can be older than stale_after_s (1 s) by now,
+    // and Start is (correctly) disabled for stale AGVs.
+    act(() => seed());
     // Wait until the publish refetch has enabled Start (slower when the whole suite runs in parallel).
-    await waitFor(() => expect(within(run1).getByRole("button", { name: /Start loop_a/ })).toBeEnabled());
+    await waitFor(() => expect(within(run1).getByRole("button", { name: /Start loop_a/ })).toBeEnabled(), { timeout: 4000 });
     await user.click(within(run1).getByRole("button", { name: /Start loop_a/ }));
-    await waitFor(() => expect(calls.find((c) => c.path === "/agvs/1/commands")?.body).toEqual({ command: "start_mission", params: { mission_id: "loop_a" } }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/agvs/1/commands")?.body).toEqual({ command: "start_mission", params: { mission_id: "loop_a" } }), { timeout: 4000 });
   });
 
   it("lets an operator run missions but not edit them", async () => {

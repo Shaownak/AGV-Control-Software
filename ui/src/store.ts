@@ -13,6 +13,9 @@ interface UiState {
   /** Camera panel: which AGV camera is open (video + detections), null = closed. */
   camera: { agvId: number; name: string } | null;
   showDetections: boolean;
+  /** Extra telemetry streams a screen needs while it is open (e.g. detections of both cameras on AGV Detail). */
+  extraStreams: string[];
+  setExtraStreams: (s: string[]) => void;
   /** Command palette (Ctrl+K). */
   paletteOpen: boolean;
   /** Alarm drawer on the Fleet screen (bell in the command bar opens it). */
@@ -40,6 +43,8 @@ export const useUi = create<UiState>()(
       showPaths: true,
       camera: null,
       showDetections: true,
+      extraStreams: [],
+      setExtraStreams: (extraStreams) => set({ extraStreams }),
       paletteOpen: false,
       drawerOpen: true,
       setPalette: (paletteOpen) => set({ paletteOpen }),
