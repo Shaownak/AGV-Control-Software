@@ -239,10 +239,14 @@ export function KpiTile({ label, value, icon, spark, tone, suffix, decimals = 0,
         </span>
       )}
       <div className="min-w-0 grow">
-        <div className="truncate text-xs font-medium uppercase tracking-[0.06em] text-muted">{label}</div>
+        <div className="truncate text-xs font-medium text-muted" title={label}>{label}</div>
         <NumberTicker value={value} decimals={decimals} suffix={suffix} className="text-title font-semibold text-fg" />
       </div>
-      {spark && spark.length > 1 && <Sparkline values={spark} width={72} height={26} color={tone ?? "var(--fcs-accent)"} />}
+      {spark && spark.length > 1 && (
+        <span className="pointer-events-none absolute bottom-2 right-3 opacity-80">
+          <Sparkline values={spark} width={64} height={22} color={tone ?? "var(--fcs-accent)"} />
+        </span>
+      )}
     </div>
   );
 }

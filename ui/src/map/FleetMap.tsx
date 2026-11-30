@@ -92,7 +92,7 @@ export interface GraphEditorHooks {
   onClick: (pick: { x: number; y: number; nodeId: string | null; laneId: string | null }) => void;
 }
 
-const SELECT_COLOR = 0xfacc15;
+const SELECT_COLOR = 0x22d3ee;
 const TRAIL_COLOR = 0x94a3b8;
 const LANE_PICK_PX = 8;
 
@@ -106,7 +106,26 @@ interface MapMeta {
   checksum: string;
 }
 
-async function loadMapTexture(mapId: string, version: number | undefined, token: string): Promise<{ meta: MapMeta; texture: Texture } | null> {
+/** Map image styled for the theme: free floor transparent (the glass panel and grid show through), unknown space a
+ * faint veil, walls and obstacles in a crisp light (dark theme) or ink (light theme) colour. */
+export function styleMapPixels(gray: Uint8ClampedArray, dark: boolean, occupiedThresh = 0.65, freeThresh = 0.196): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(gray.length);
+  const wall = dark ? [196, 213, 232, 235] : [30, 41, 59, 235];
+  const unknown = dark ? [2, 6, 12, 120] : [148, 163, 184, 70];
+  for (let i = 0; i < gray.length; i += 4) {
+    const p = (255 - (gray[i] ?? 0)) / 255; // ROS map_server occupancy probability
+    const c = p >= occupiedThresh ? wall : p <= freeThresh ? null : unknown;
+    if (c) {
+      out[i] = c[0] ?? 0;
+      out[i + 1] = c[1] ?? 0;
+      out[i + 2] = c[2] ?? 0;
+      out[i + 3] = c[3] ?? 0;
+    }
+  }
+  return out;
+}
+
+async function loadMapTexture(mapId: string, version: number | undefined, token: string, dark: boolean): Promise<{ meta: MapMeta; texture: Texture } | null> {
   const headers = { Authorization: `Bearer ${token}` };
   const q = version ? `?version=${version}` : "";
   const metaRes = await fetch(`${apiBase()}/api/v1/maps/${encodeURIComponent(mapId)}${q}`, { headers });
@@ -115,7 +134,16 @@ async function loadMapTexture(mapId: string, version: number | undefined, token:
   const imgRes = await fetch(`${apiBase()}/api/v1/maps/${encodeURIComponent(mapId)}/image${q}`, { headers });
   if (!imgRes.ok) return null;
   const bitmap = await createImageBitmap(await imgRes.blob());
-  return { meta, texture: Texture.from(bitmap) };
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return { meta, texture: Texture.from(bitmap) };
+  ctx.drawImage(bitmap, 0, 0);
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  img.data.set(styleMapPixels(img.data, dark));
+  ctx.putImageData(img, 0, 0);
+  return { meta, texture: Texture.from(canvas) };
 }
 
 function mapBounds(m: MapMeta): Bounds {
@@ -185,7 +213,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
             const { x = 0, y = 0, theta = 0 } = st.pose;
             return [{ agv_id: agv.agv_id, name: agv.name, x, y, theta, state: st.state, online: agv.online, stale: isStale(agv, tel.config, now), map_id: st.map_id ?? "" }];
           });
-      const gridColor = isDark() ? 0x2d3540 : 0xd4d7de;
+      const gridColor = isDark() ? 0x1e2a3a : 0xcbd5e1;
 
       // Map image
       if (mapSprite && mapMeta) {
@@ -193,7 +221,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
         mapSprite.position.set(left, top);
         mapSprite.width = mapMeta.width * mapMeta.resolution_m * view.scale;
         mapSprite.height = mapMeta.height * mapMeta.resolution_m * view.scale;
-        mapSprite.alpha = isDark() ? 0.55 : 0.9;
+        mapSprite.alpha = 1;
       }
 
       // Grid (1 m) when zoomed in enough
@@ -233,7 +261,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
             if (i === 0) paths.moveTo(sx, sy);
             else paths.lineTo(sx, sy);
           });
-          paths.stroke({ width: 2, color: 0x3b82f6, alpha: 0.7 });
+          paths.stroke({ width: 2.5, color: 0x22d3ee, alpha: 0.75 });
         }
       }
 
@@ -250,7 +278,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
           const [ax, ay] = worldToScreen(view, a.x, a.y);
           const [bx, by] = worldToScreen(view, b.x, b.y);
           const widthPx = Math.max(2, Math.min(lane.width_m * view.scale * 0.25, 10));
-          graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: widthPx, color: lane.passing_allowed ? 0x22c55e : 0x8b95a5, alpha: 0.45 });
+          graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: widthPx, color: lane.passing_allowed ? 0x22c55e : 0x7c8cff, alpha: 0.35 });
           if (lane.direction === "one_way") {
             const mx = (ax + bx) / 2;
             const my = (ay + by) / 2;
@@ -344,6 +372,16 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
         const alpha = stale ? STALE_ALPHA : 0.9;
         const [cx, cy] = worldToScreen(view, x, y);
         const isSel = agv.agv_id === sel;
+        // State glow ring (pulsing red for E-stop / fault, accent for the selection).
+        const pulse = 0.5 + 0.5 * Math.sin(now / 260);
+        const ringR = Math.max(AGV_LENGTH_M * view.scale * 0.85, MIN_MARKER_PX);
+        if (look.tone === "fault") {
+          agvLayer.circle(cx, cy, ringR + 4 + pulse * 4).fill({ color: 0xef4444, alpha: 0.12 + 0.12 * pulse });
+          agvLayer.circle(cx, cy, ringR + 2).stroke({ width: 2, color: 0xef4444, alpha: 0.5 + 0.4 * pulse });
+        } else if (!stale) {
+          agvLayer.circle(cx, cy, ringR).fill({ color, alpha: 0.10 });
+        }
+        if (isSel) agvLayer.circle(cx, cy, ringR + 6).stroke({ width: 2, color: SELECT_COLOR, alpha: 0.9 });
         // Real footprint when zoomed in; a fixed-size marker when the AGV would be too small to see.
         const footprintPx = AGV_LENGTH_M * view.scale;
         if (footprintPx >= MIN_MARKER_PX) {
@@ -359,7 +397,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
         agvLayer.moveTo(cx, cy).lineTo(hx, hy).stroke({ width: 2.5, color: 0xffffff, alpha });
         let label = labels.get(agv.agv_id);
         if (!label) {
-          label = new Text({ text: agv.name, style: { fontSize: 12, fill: 0xffffff, fontFamily: "Segoe UI", fontWeight: "600", stroke: { color: 0x000000, width: 3 } } });
+          label = new Text({ text: agv.name, style: { fontSize: 12, fill: 0xffffff, fontFamily: "Inter Variable, Segoe UI", fontWeight: "600", stroke: { color: 0x000000, width: 3 } } });
           label.anchor.set(0.5, 1.6);
           labels.set(agv.agv_id, label);
           labelLayer.addChild(label);
@@ -389,7 +427,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
         }
         wantedId = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
       }
-      const wantedKey = wantedId ? `${wantedId}@${wantedVersion ?? "latest"}` : "";
+      const wantedKey = wantedId ? `${wantedId}@${wantedVersion ?? "latest"}@${isDark() ? "d" : "l"}` : "";
       const token = useAuth.getState().token;
       if (wantedKey !== loadingMap && token) {
         loadingMap = wantedKey;
@@ -399,7 +437,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
           mapMeta = null;
           return;
         }
-        void loadMapTexture(wantedId, wantedVersion, token).then((res) => {
+        void loadMapTexture(wantedId, wantedVersion, token, isDark()).then((res) => {
           if (destroyed || loadingMap !== wantedKey) return;
           mapSprite?.destroy();
           mapSprite = null;
@@ -531,7 +569,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
   }, []);
 
   return (
-    <div className={cn("relative overflow-hidden rounded-lg border border-border bg-panel", className)}>
+    <div className={cn("glass-1 relative overflow-hidden rounded-xl", className)}>
       <div ref={host} className="absolute inset-0" aria-label="Live fleet map" role="img" />
       {toolbar && (
       <div className="absolute right-2 top-2 flex gap-1">

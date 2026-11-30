@@ -11,6 +11,8 @@ import { useUi } from "../store";
 const sent = vi.hoisted(() => [] as unknown[]);
 vi.mock("../api/queries", async (orig) => ({
   ...(await orig<typeof import("../api/queries")>()),
+  // The panel looks up the nearest charger in the route graph ("Go to charger"); no graph here.
+  useRouteGraphForMap: () => ({ data: undefined }),
   sendCommand: vi.fn((args: unknown) => {
     sent.push(args);
     return Promise.resolve({ ok: true, message: "ok" });

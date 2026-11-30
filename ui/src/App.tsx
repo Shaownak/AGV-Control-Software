@@ -6,6 +6,7 @@ import { NavRail, screenLabel } from "./components/NavRail";
 import { Toasts } from "./components/Toasts";
 import { TopBar } from "./components/TopBar";
 import { SkeletonCard } from "./design-system/Skeleton";
+import { useFleetSamplers } from "./fleet/kpis";
 import { MOTION } from "./design-system/tokens";
 import { useLiveTelemetry, useShortcuts } from "./Live";
 import { usePrefs } from "./prefs";
@@ -69,6 +70,7 @@ function Shell() {
   useLiveTelemetry();
   useShortcuts();
   useSoundEvents();
+  useFleetSamplers();
   const screen = useUi((s) => s.screen);
   return (
     <div className="flex h-full flex-col">
