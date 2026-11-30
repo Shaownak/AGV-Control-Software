@@ -12,6 +12,9 @@ Command semantics follow sim/fake_agv (the backend and UI are developed against 
 - Missions and goto_node run in agv_route (MissionRunner, behaviour trees) along the route graph's lanes, with zone
   locks through the traffic port (rule 7: no zone is entered before it is held). Pause, an E-stop or a fault halt
   the run; only an operator's resume continues it (rule 4: never auto-resume).
+- Detection rules (detection_rules.py, configured from the PC): camera detections + LiDAR ranges -> slow (lower
+  speed limit), stop (hold: route waits, free goals are cancelled and re-sent once clear, teleop zeroed) or alarm.
+  They only add restrictions.
 - Traffic between AGVs (agv_traffic, traffic_mode peer): peer broadcast, decentralised zone locks with quorum over
   the site roster, following and overtaking. The node carries its messages on /fleet/peers and /fleet/locks/*.
 """
@@ -34,7 +37,16 @@ from agv_traffic.messages import Outgoing
 from agv_traffic.motion import SelfState
 from agv_traffic.traffic import PeerTraffic
 from fleet_api.faults import decode_fault_bits, lookup
-from fleet_api.formats import ROSTER_DOC_ID, MissionProgram, MissionStep, Roster, RouteGraph, StepType
+from fleet_api.formats import (
+    DETECTION_RULES_DOC_ID,
+    ROSTER_DOC_ID,
+    DetectionRules,
+    MissionProgram,
+    MissionStep,
+    Roster,
+    RouteGraph,
+    StepType,
+)
 from fleet_api.limits import SafetyLimits, clamp_velocity
 from fleet_api.maps import MapDoc
 from fleet_api.models import (
@@ -74,6 +86,7 @@ from fleet_api.models import (
 )
 
 from .config_store import ConfigStore, identity, parse_document
+from .detection_rules import CameraGeometry, Effect, RulesEngine
 from .robot import NavResult, RobotPort, RobotView
 from .system_health import SystemSample
 
@@ -113,6 +126,8 @@ class AgentParams:
     roster: tuple[int, ...] = ()  # site roster used until the PC has published one (simulation); () = none
     route: RouteParams = field(default_factory=RouteParams)
     battery: BatteryParams = field(default_factory=BatteryParams)
+    camera_hfov_rad: float = math.radians(60.0)  # TODO(hardware): C260 horizontal field of view
+    camera_x_m: float = 0.30  # cameras sit at the chassis ends (front faces +x, rear -x)
 
     def __post_init__(self) -> None:
         if self.traffic_mode not in ("peer", "solo"):
@@ -171,6 +186,12 @@ class AgentCore:
                                       if self.params.roster else None)
         self._traffic_alarms: set[str] = set()
         self.docked = ""  # charger / dock node the AGV stands docked at (its claim is kept while docked)
+        hfov, cam_x = self.params.camera_hfov_rad, self.params.camera_x_m
+        self.rules = RulesEngine(cameras={c: CameraGeometry(math.pi if c == "rear" else 0.0, hfov, cam_x)
+                                          for c in self.params.cameras})
+        self.rule_effect = Effect()
+        self._goal_held = False  # a free goal cancelled by a stop rule (re-sent once clear)
+        self._rule_cap_sent: float | None = None
         self._activity_t = self.now  # last state change / operator command (auto-charge waits for quiet)
         self.runner: MissionRunner | None = None
         self.pending_graph: RouteGraph | None = None  # activated while a mission ran: applied when it is not
@@ -223,6 +244,9 @@ class AgentCore:
             if isinstance(d.body, dict):
                 p = MissionProgram.model_validate(d.body)
                 self.missions[p.mission_id] = p
+        ddoc = self.store.get(ConfigKind.DETECTION_RULES, DETECTION_RULES_DOC_ID)
+        if ddoc is not None and isinstance(ddoc.body, dict) and hasattr(self, "rules"):
+            self.rules.set_rules(DetectionRules.model_validate(ddoc.body).rules)
         rdoc = self.store.get(ConfigKind.ROSTER, ROSTER_DOC_ID)
         if rdoc is not None and isinstance(rdoc.body, dict):
             self.roster = Roster.model_validate(rdoc.body)  # the PC's roster wins over the parameter
@@ -278,7 +302,7 @@ class AgentCore:
             if view.nav_expected and view.nav_ready and not view.pose_ok and not self.mapping:
                 agent.add("LOCALIZATION-LOST")
         agent |= self._agent_alarms & STICKY_ALARMS  # stay until the next goal or clear_faults
-        agent |= self._route_alarms | self._traffic_alarms
+        agent |= self._route_alarms | self._traffic_alarms | set(self.rule_effect.alarms)
         if sample is not None:
             if sample.cpu_temp_c >= self.params.cpu_hot_c:
                 agent.add("CPU-HOT")
@@ -358,11 +382,12 @@ class AgentCore:
         elif self.state is AgvState.IDLE and not view.homed and hw is None:
             self._set_state(AgvState.HOMING, "steering not homed")
 
+        self._tick_rules()
         self._tick_route()
         self._tick_battery()
         self._traffic_tick()
 
-        if self.state is AgvState.RUNNING_MISSION and self.goal is not None:
+        if self.state is AgvState.RUNNING_MISSION and self.goal is not None and not self._goal_held:
             if view.nav_result is NavResult.SUCCEEDED:
                 self._event("mission", f"goal {self.goal.label if self.goal else ''} reached")
                 self.goal = None
@@ -379,7 +404,7 @@ class AgentCore:
         if self.state is AgvState.MANUAL:
             if now - self.last_teleop > self.limits.deadman_timeout_s:
                 self.teleop_target = (0.0, 0.0, 0.0)  # dead-man (rule 5)
-            self.robot.send_teleop(*self.teleop_target)
+            self.robot.send_teleop(*self._rule_limited(self.teleop_target))
 
     def set_link(self, info: LinkInfo) -> None:
         """Active network link from the link monitor; a change of link type is a failover event."""
@@ -588,12 +613,62 @@ class AgentCore:
         v = self.view
         return Context(
             now=self.now, robot=self.robot, traffic=self.traffic, planner=planner, params=self.params.route,
-            board=board, max_speed_m_s=self.speed_limit, signals=self.signals,
+            board=board, max_speed_m_s=self._effective_limit(), signals=self.signals, hold=self.rule_effect.hold,
             state=RobotSnapshot(pose=v.pose, battery_pct=v.battery_pct, charging=v.charging,
                                 nav=NavStatus(v.nav_result.value), nav_message=v.nav_message,
                                 dock=NavStatus(v.dock_result.value), dock_message=v.dock_message),
             emit=lambda msg: self._event("mission", msg), set_loaded=self._set_loaded,
             docked=self.docked, set_docked=self._set_docked)
+
+    # ------------------------------------------------------------------ detection rules (P3.5)
+    def set_perception(self, detections: dict[str, Any], scan_base: list[tuple[float, float]] | None,
+                       now: float) -> None:
+        """Latest camera detections (DetectionsMsg per camera) and LiDAR returns (bearing, range) in the base frame."""
+        self.rules.update(detections, scan_base, now)
+
+    def _effective_limit(self) -> float:
+        cap = self.rule_effect.speed_cap_m_s
+        return self.speed_limit if cap is None else min(self.speed_limit, cap)
+
+    def _rule_limited(self, v: tuple[float, float, float]) -> tuple[float, float, float]:
+        if self.rule_effect.hold:
+            return 0.0, 0.0, 0.0
+        cap = self.rule_effect.speed_cap_m_s
+        speed = math.hypot(v[0], v[1])
+        if cap is None or speed <= cap or speed == 0.0:
+            return v
+        k = cap / speed
+        return v[0] * k, v[1] * k, v[2]
+
+    def _tick_rules(self) -> None:
+        old = self.rule_effect
+        eff = self.rules.evaluate(self.now)
+        self.rule_effect = eff
+        for name in sorted(set(eff.active) - set(old.active)):
+            rule = next(r for r in self.rules.rules if r.name == name)
+            what = f"slow to {rule.speed_m_s:.2f} m/s" if rule.speed_m_s is not None else rule.action.value
+            self._event("detection", f"rule {name} active: {rule.class_name} within {rule.within_m:.1f} m "
+                                     f"{rule.zone.value} -> {what}", rule=name, action=rule.action.value)
+        for name in sorted(set(old.active) - set(eff.active)):
+            self._event("detection", f"rule {name} cleared", rule=name)
+        # Free goals (goto_pose) have no route: apply the limit and the hold here.
+        free = self.goal is not None and self.state is AgvState.RUNNING_MISSION and self.runner is None
+        if free:
+            limit = self._effective_limit()
+            if limit != self._rule_cap_sent:
+                self.robot.set_speed_limit(limit)
+                self._rule_cap_sent = limit
+            if eff.hold and not self._goal_held:
+                self.robot.cancel_navigation()
+                self._goal_held = True
+            elif not eff.hold and self._goal_held and self.goal is not None:
+                self._goal_held = False
+                self.robot.navigate_to(self.goal.x, self.goal.y, self.goal.theta)
+        else:
+            self._goal_held = False
+            if self._rule_cap_sent is not None and self.runner is None:
+                self.robot.set_speed_limit(self.speed_limit)
+                self._rule_cap_sent = None
 
     def _set_docked(self, node_id: str) -> None:
         if node_id != self.docked:
@@ -882,6 +957,8 @@ class AgentCore:
             self.missions[parsed.mission_id] = parsed
         elif isinstance(parsed, Roster):
             self.roster = parsed
+        elif isinstance(parsed, DetectionRules):
+            self.rules.set_rules(parsed.rules)
         self._event("config", f"{kind.value} {doc_id} v{version} stored", req.user)
         return reply(True, "stored", doc_id=doc_id, version=version, checksum=checksum)
 

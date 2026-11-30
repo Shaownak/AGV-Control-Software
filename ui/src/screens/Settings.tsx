@@ -1,0 +1,256 @@
+// Settings (P3.5): site roster (the AGVs' zone-lock quorum base) and the detection rules the AGVs enforce.
+// Viewing needs any role; publishing needs engineer (the backend checks again).
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, Plus, Send, Trash2, XCircle } from "lucide-react";
+import { useState } from "react";
+
+import { useAuth } from "../api/auth";
+import { ApiError, api } from "../api/client";
+import type { components } from "../generated/api";
+import { Button } from "../components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { toast } from "../store";
+import {
+  ACTIONS,
+  allErrors,
+  describeRule,
+  newRule,
+  normalizeRule,
+  parseIds,
+  publishLines,
+  ruleErrors,
+  ZONES,
+  type Action,
+  type PublishLine,
+  type RuleDraft,
+  type Zone,
+} from "./settingsLogic";
+
+type RosterOut = components["schemas"]["RosterOut"];
+type RulesOut = components["schemas"]["RulesOut"];
+
+const INPUT = "h-9 rounded-md border border-border bg-panel-2 px-2 text-sm text-fg";
+
+function errorText(err: unknown): string {
+  if (err instanceof ApiError) return err.detail;
+  return err instanceof Error ? err.message : String(err);
+}
+
+function Results({ lines }: { lines: PublishLine[] }) {
+  if (!lines.length) return null;
+  return (
+    <ul className="mt-2 space-y-1 text-sm" aria-label="publish results">
+      {lines.map((l) => (
+        <li key={l.agv} className="flex items-center gap-2">
+          {l.ok ? <CheckCircle2 className="h-4 w-4 text-st-running" aria-hidden /> : <XCircle className="h-4 w-4 text-st-fault" aria-hidden />}
+          <span className="font-medium">{l.agv}</span>
+          <span className="text-muted">{l.message}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function RosterCard({ canEdit }: { canEdit: boolean }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["roster"], queryFn: () => api<RosterOut>("/fleet/roster") });
+  const roster = q.data?.roster as { agv_ids?: number[]; out_of_service?: number[]; roster_version?: number } | null | undefined;
+  const [ids, setIds] = useState<string | null>(null);
+  const [oos, setOos] = useState<string | null>(null);
+  const [lines, setLines] = useState<PublishLine[]>([]);
+  const [busy, setBusy] = useState(false);
+  const idsText = ids ?? (roster?.agv_ids ?? []).join(", ");
+  const oosText = oos ?? (roster?.out_of_service ?? []).join(", ");
+
+  async function publish() {
+    const a = parseIds(idsText);
+    const b = oosText.trim() ? parseIds(oosText) : [];
+    if (typeof a === "string") {
+      toast.error(`AGVs: ${a}`);
+      return;
+    }
+    if (typeof b === "string") {
+      toast.error(`out of service: ${b}`);
+      return;
+    }
+    if (b.some((i) => !a.includes(i))) {
+      toast.error("out-of-service AGVs must be in the roster");
+      return;
+    }
+    setBusy(true);
+    try {
+      const out = await api<RosterOut>("/fleet/roster", { method: "PUT", body: { agv_ids: a, out_of_service: b } });
+      setLines(publishLines(out.results));
+      setIds(null);
+      setOos(null);
+      void qc.invalidateQueries({ queryKey: ["roster"] });
+      toast.ok("site roster published");
+    } catch (err) {
+      toast.error(`roster: ${errorText(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Site roster</CardTitle>
+        {roster?.roster_version ? <span className="text-xs text-muted">version {roster.roster_version}</span> : null}
+      </CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <p className="text-muted">
+          The active AGVs of the site. Lock zones need a majority of them to agree, so keep this list current; mark a broken AGV
+          out of service so it no longer blocks zones.
+        </p>
+        <label className="flex flex-col gap-1">
+          AGV ids
+          <input className={INPUT} value={idsText} onChange={(e) => setIds(e.target.value)} disabled={!canEdit} aria-label="roster AGV ids" />
+        </label>
+        <label className="flex flex-col gap-1">
+          Out of service
+          <input className={INPUT} value={oosText} onChange={(e) => setOos(e.target.value)} disabled={!canEdit} aria-label="out of service AGV ids" />
+        </label>
+        <Button variant="primary" onClick={() => void publish()} disabled={!canEdit || busy}>
+          <Send className="h-4 w-4" aria-hidden /> Publish roster
+        </Button>
+        <Results lines={lines} />
+      </CardContent>
+    </Card>
+  );
+}
+
+function RuleRow({ rule, all, canEdit, onChange, onDelete }: {
+  rule: RuleDraft;
+  all: RuleDraft[];
+  canEdit: boolean;
+  onChange: (r: RuleDraft) => void;
+  onDelete: () => void;
+}) {
+  const errs = ruleErrors(rule, all);
+  const num = (v: string) => (v === "" ? NaN : Number(v));
+  return (
+    <tr className="border-t border-border align-top" data-testid="rule-row">
+      <td className="p-1"><input className={`${INPUT} w-28`} value={rule.name} disabled={!canEdit} aria-label="rule name" onChange={(e) => onChange({ ...rule, name: e.target.value })} /></td>
+      <td className="p-1"><input className={`${INPUT} w-24`} value={rule.class_name} disabled={!canEdit} aria-label="class" onChange={(e) => onChange({ ...rule, class_name: e.target.value })} /></td>
+      <td className="p-1">
+        <select className={INPUT} value={rule.zone} disabled={!canEdit} aria-label="zone" onChange={(e) => onChange({ ...rule, zone: e.target.value as Zone })}>
+          {ZONES.map((z) => <option key={z} value={z}>{z}</option>)}
+        </select>
+      </td>
+      <td className="p-1"><input className={`${INPUT} w-20`} type="number" step="0.5" value={Number.isNaN(rule.within_m) ? "" : rule.within_m} disabled={!canEdit} aria-label="within m" onChange={(e) => onChange({ ...rule, within_m: num(e.target.value) })} /></td>
+      <td className="p-1">
+        <select className={INPUT} value={rule.action} disabled={!canEdit} aria-label="action" onChange={(e) => onChange(normalizeRule({ ...rule, action: e.target.value as Action }))}>
+          {ACTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
+        </select>
+      </td>
+      <td className="p-1">
+        {rule.action === "slow" ? (
+          <input className={`${INPUT} w-20`} type="number" step="0.05" value={rule.speed_m_s ?? ""} disabled={!canEdit} aria-label="speed m/s" onChange={(e) => onChange({ ...rule, speed_m_s: num(e.target.value) })} />
+        ) : <span className="text-muted">—</span>}
+      </td>
+      <td className="p-1"><input className={`${INPUT} w-16`} type="number" step="0.05" value={rule.min_score} disabled={!canEdit} aria-label="min score" onChange={(e) => onChange({ ...rule, min_score: num(e.target.value) })} /></td>
+      <td className="p-1"><input className={`${INPUT} w-16`} type="number" step="0.5" value={rule.hold_s} disabled={!canEdit} aria-label="hold s" onChange={(e) => onChange({ ...rule, hold_s: num(e.target.value) })} /></td>
+      <td className="p-1">
+        <Button size="icon" variant="ghost" onClick={onDelete} disabled={!canEdit} aria-label={`delete rule ${rule.name}`}><Trash2 className="h-4 w-4" aria-hidden /></Button>
+      </td>
+      <td className="p-1 text-xs">
+        {errs.length ? <span className="text-st-fault">{errs.join("; ")}</span> : <span className="text-muted">{describeRule(rule)}</span>}
+      </td>
+    </tr>
+  );
+}
+
+function RulesCard({ canEdit }: { canEdit: boolean }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["detection-rules"], queryFn: () => api<RulesOut>("/fleet/detection-rules") });
+  const stored = q.data?.detection_rules as { version?: number; rules?: RuleDraft[] } | null | undefined;
+  const [draft, setDraft] = useState<RuleDraft[] | null>(null);
+  const [lines, setLines] = useState<PublishLine[]>([]);
+  const [busy, setBusy] = useState(false);
+  const rules = draft ?? (stored?.rules ?? []).map((r) => ({ ...r, speed_m_s: r.speed_m_s ?? null }));
+  const errors = allErrors(rules);
+
+  function set(next: RuleDraft[]) {
+    setDraft(next);
+  }
+
+  async function publish() {
+    if (errors.length) {
+      toast.error("fix the rules first");
+      return;
+    }
+    setBusy(true);
+    try {
+      const out = await api<RulesOut>("/fleet/detection-rules", { method: "PUT", body: { rules: rules.map(normalizeRule) } });
+      setLines(publishLines(out.results));
+      setDraft(null);
+      void qc.invalidateQueries({ queryKey: ["detection-rules"] });
+      toast.ok(`${rules.length} detection rule(s) published`);
+    } catch (err) {
+      toast.error(`detection rules: ${errorText(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card data-testid="detection-rules">
+      <CardHeader>
+        <CardTitle>Detection rules</CardTitle>
+        {stored?.version ? <span className="text-xs text-muted">version {stored.version}{draft ? " · unsaved changes" : ""}</span> : null}
+      </CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <p className="text-muted">
+          Run on every AGV, with or without the PC. When a camera sees an object of the class in the zone closer than the
+          distance, the AGV slows down, stops (and continues once the object is gone) or raises an alarm. Rules only add
+          restrictions; the other safety layers always apply.
+        </p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead className="text-xs text-muted">
+              <tr>
+                <th className="p-1">Name</th><th className="p-1">Class</th><th className="p-1">Zone</th><th className="p-1">Within m</th>
+                <th className="p-1">Action</th><th className="p-1">Speed m/s</th><th className="p-1">Min score</th><th className="p-1">Hold s</th>
+                <th className="p-1" /><th className="p-1" />
+              </tr>
+            </thead>
+            <tbody>
+              {rules.map((r, i) => (
+                <RuleRow
+                  key={i}
+                  rule={r}
+                  all={rules}
+                  canEdit={canEdit}
+                  onChange={(n) => set(rules.map((o, j) => (j === i ? n : o)))}
+                  onDelete={() => set(rules.filter((_, j) => j !== i))}
+                />
+              ))}
+            </tbody>
+          </table>
+          {!rules.length && <p className="py-2 text-muted">No rules: only the built-in safety layers apply.</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => set([...rules, newRule(rules)])} disabled={!canEdit}>
+            <Plus className="h-4 w-4" aria-hidden /> Add rule
+          </Button>
+          <Button variant="primary" onClick={() => void publish()} disabled={!canEdit || busy || errors.length > 0}>
+            <Send className="h-4 w-4" aria-hidden /> Publish to all AGVs
+          </Button>
+          {draft && <Button variant="ghost" onClick={() => setDraft(null)}>Discard changes</Button>}
+        </div>
+        <Results lines={lines} />
+      </CardContent>
+    </Card>
+  );
+}
+
+export function Settings() {
+  const canEdit = useAuth((s) => s.can("engineer"));
+  return (
+    <div className="grid h-full grid-cols-1 gap-3 overflow-y-auto p-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,2.2fr)]">
+      <RosterCard canEdit={canEdit} />
+      <RulesCard canEdit={canEdit} />
+    </div>
+  );
+}

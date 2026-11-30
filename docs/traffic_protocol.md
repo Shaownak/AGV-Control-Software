@@ -140,4 +140,17 @@ detection_rules:
   - {class: forklift, zone: ahead, within_m: 5.0, action: stop}
 ```
 `zone`: `ahead` | `behind` | `left` | `right` | `any`; `action`: `slow` (with `speed_m_s`) | `stop` |
-`alarm`. Distances come from the detection's estimated range (camera geometry + LiDAR fusion, P3.5).
+`alarm`. Optional: `min_score` (0.5), `hold_s` (1.0). Format: `fleet_api.formats.DetectionRules` (config kind
+`detection_rules`, doc `site`), set in the UI's Settings screen (`PUT /api/v1/fleet/detection-rules`).
+
+On the AGV (`agv_agent/detection_rules.py`):
+
+- **Bearing** of a detection comes from its camera's mounting and horizontal field of view. Zones are ±45° sectors
+  around the base axes.
+- **Range** is the 20th percentile of the LiDAR returns inside the box's bearing window (fusion). Without LiDAR
+  returns there, it falls back to the pinhole model with an assumed object height per class.
+- **Effects** last `hold_s` after the last match. Camera data older than 1 s is ignored.
+  - `slow` lowers the speed limit of routes, free goals and teleop.
+  - `stop` holds the AGV: route following and docking wait, a free goal is cancelled and sent again once clear,
+    teleop is zeroed. It continues by itself once the object is gone, and raises `DETECTION-STOP` while active.
+  - `alarm` raises `DETECTION-ALARM`.

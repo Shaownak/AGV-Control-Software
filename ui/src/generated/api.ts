@@ -324,6 +324,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fleet/detection-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Detection Rules */
+        get: operations["get_detection_rules_api_v1_fleet_detection_rules_get"];
+        /**
+         * Put Detection Rules
+         * @description Store the site's detection rules and publish them to every known AGV (they run on the AGV).
+         */
+        put: operations["put_detection_rules_api_v1_fleet_detection_rules_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/fleet/roster": {
         parameters: {
             query?: never;
@@ -891,6 +912,44 @@ export interface components {
             /** Username */
             username: string;
         };
+        /**
+         * DetectionAction
+         * @enum {string}
+         */
+        DetectionAction: "slow" | "stop" | "alarm";
+        /**
+         * DetectionRule
+         * @description One rule: when a `class_name` object is seen in `zone` closer than `within_m`, apply `action`.
+         *     Rules only add restrictions (lower speed, hold, alarm), never relax another safety layer.
+         */
+        DetectionRule: {
+            action: components["schemas"]["DetectionAction"];
+            /** Class Name */
+            class_name: string;
+            /**
+             * Hold S
+             * @default 1
+             */
+            hold_s?: number;
+            /**
+             * Min Score
+             * @default 0.5
+             */
+            min_score?: number;
+            /** Name */
+            name: string;
+            /** Speed M S */
+            speed_m_s?: number | null;
+            /** Within M */
+            within_m: number;
+            /** @default ahead */
+            zone?: components["schemas"]["DetectionZone"];
+        };
+        /**
+         * DetectionZone
+         * @enum {string}
+         */
+        DetectionZone: "ahead" | "behind" | "left" | "right" | "any";
         /** DiagnosticsOut */
         DiagnosticsOut: {
             /** Agv Id */
@@ -1226,6 +1285,22 @@ export interface components {
             roster: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** RulesBody */
+        RulesBody: {
+            /** Rules */
+            rules?: components["schemas"]["DetectionRule"][];
+        };
+        /** RulesOut */
+        RulesOut: {
+            /** Detection Rules */
+            detection_rules: {
+                [key: string]: unknown;
+            } | null;
+            /** Results */
+            results?: {
+                [key: string]: components["schemas"]["PublishResult"];
+            };
         };
         /**
          * Severity
@@ -2012,6 +2087,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FaultInfo"][];
+                };
+            };
+        };
+    };
+    get_detection_rules_api_v1_fleet_detection_rules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesOut"];
+                };
+            };
+        };
+    };
+    put_detection_rules_api_v1_fleet_detection_rules_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RulesBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

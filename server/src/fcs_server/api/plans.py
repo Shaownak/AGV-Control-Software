@@ -14,7 +14,16 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
-from fleet_api.formats import ROSTER_DOC_ID, Identifier, MissionProgram, Roster, RouteGraph
+from fleet_api.formats import (
+    DETECTION_RULES_DOC_ID,
+    ROSTER_DOC_ID,
+    DetectionRule,
+    DetectionRules,
+    Identifier,
+    MissionProgram,
+    Roster,
+    RouteGraph,
+)
 from fleet_api.maps import DEFAULT_FREE_THRESH, DEFAULT_OCCUPIED_THRESH, MapDoc
 from fleet_api.models import (
     CommandName,
@@ -467,3 +476,65 @@ def put_roster(body: RosterBody, p: EngineerDep, st: StateDep) -> RosterOut:
     )
     _audit_publish(st, p, "roster", ROSTER_DOC_ID, version, results)
     return RosterOut(roster=roster.to_doc(), results=results)
+
+
+# ------------------------------------------------------------------ detection rules (traffic_protocol.md §7)
+
+
+RULES_FILE = "detection_rules.json"
+
+
+class RulesBody(BaseModel):
+    rules: list[DetectionRule] = Field(default_factory=list)
+
+
+class RulesOut(BaseModel):
+    detection_rules: dict[str, Any] | None
+    results: dict[int, PublishResult] = Field(default_factory=dict)
+
+
+def _load_rules(st: AppState) -> DetectionRules | None:
+    path = st.settings.data_dir / RULES_FILE
+    if not path.exists():
+        return None
+    return DetectionRules.model_validate(json.loads(path.read_text(encoding="utf-8")))
+
+
+@router.get("/fleet/detection-rules", response_model=RulesOut)
+def get_detection_rules(_: UserDep, st: StateDep) -> RulesOut:
+    r = _load_rules(st)
+    return RulesOut(detection_rules=r.to_doc() if r else None)
+
+
+@router.put("/fleet/detection-rules", response_model=RulesOut)
+def put_detection_rules(body: RulesBody, p: EngineerDep, st: StateDep) -> RulesOut:
+    """Store the site's detection rules and publish them to every known AGV (they run on the AGV)."""
+    prev = _load_rules(st)
+    version = max(int(time.time()), (prev.version + 1) if prev else 1)
+    try:
+        rules = DetectionRules(version=version, rules=body.rules)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    path = st.settings.data_dir / RULES_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(rules.to_doc()), encoding="utf-8")
+    targets = st.registry.ids()
+    results = publish(
+        st.fleet,
+        st.db,
+        p,
+        ConfigKind.DETECTION_RULES,
+        DETECTION_RULES_DOC_ID,
+        version,
+        rules.to_doc(),
+        targets,
+    )
+    st.store.audit(
+        p.username,
+        p.role.value,
+        "set_detection_rules",
+        None,
+        {"version": version, "rules": [r.name for r in rules.rules]},
+    )
+    _audit_publish(st, p, "detection_rules", DETECTION_RULES_DOC_ID, version, results)
+    return RulesOut(detection_rules=rules.to_doc(), results=results)

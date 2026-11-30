@@ -323,6 +323,14 @@ class FollowRoute(Node):
         b.leg_index, b.s_m, b.lane_id = self.leg, self.s, leg.lane_id
         b.next_lane_id = legs[self.leg + 1].lane_id if self.leg + 1 < len(legs) else ""
         b.waiting = ""
+        if ctx.hold:  # detection rule: stand still until the object is gone, then continue from here
+            if self.goal_active:
+                ctx.robot.cancel_navigation()
+                self.goal_active = False
+            self.sent_key = None
+            b.path = []
+            self._log_wait(ctx, ctx.hold)
+            return Status.RUNNING
         self.follow.tick(ctx)
         self.overtake.tick(ctx)
 
@@ -557,6 +565,12 @@ class DockRobot(Node):
         if node is None or node.heading is None:
             b.failure = f"dock {self.target} unknown or without heading"
             return Status.FAILURE
+        if ctx.hold:  # detection rule: stop the docking manoeuvre, start it over once clear
+            if self.started:
+                ctx.robot.cancel_docking()
+                self.started = False
+            b.waiting = ctx.hold
+            return Status.RUNNING
         if not self.started:
             ok, msg = ctx.robot.dock(node.x, node.y, node.heading)
             if not ok:

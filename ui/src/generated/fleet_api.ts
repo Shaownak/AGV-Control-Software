@@ -133,6 +133,27 @@ export interface Detection {
   range_m?: number | null;
 }
 
+export type DetectionAction = "slow" | "stop" | "alarm";
+
+export interface DetectionRule {
+  name: string;
+  class_name: string;
+  zone?: DetectionZone;
+  within_m: number;
+  action: DetectionAction;
+  speed_m_s?: number | null;
+  min_score?: number;
+  hold_s?: number;
+}
+
+export interface DetectionRules {
+  format?: "fcs.detection_rules";
+  version: number;
+  rules?: DetectionRule[];
+}
+
+export type DetectionZone = "ahead" | "behind" | "left" | "right" | "any";
+
 export interface DetectionsMsg {
   v?: number;
   stamp?: number;

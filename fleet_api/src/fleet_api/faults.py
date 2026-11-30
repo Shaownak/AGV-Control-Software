@@ -358,6 +358,26 @@ FAULTS: tuple[FaultInfo, ...] = (
         "The AGV is at the charger but the battery current shows no charging.",
         ["Check the charger power and its contacts.", "Clean the spring contacts on the dock and the AGV."],
     ),
+    _f(
+        "DETECTION-STOP",
+        S.WARNING,
+        C.MISSION,
+        "Stopped for a detected object",
+        "A detection rule holds the AGV: its camera sees an object of a stop class close in the rule's zone. It "
+        "continues by itself once the object is gone.",
+        [
+            "Clear the way in front of the AGV.",
+            "Check the detection rules in Settings if this happens too often.",
+        ],
+    ),
+    _f(
+        "DETECTION-ALARM",
+        S.INFO,
+        C.MISSION,
+        "Detection rule alarm",
+        "A detection rule with action alarm matches (an object of its class is close in its zone).",
+        ["Check the area around the AGV."],
+    ),
     # ---- Traffic
     _f(
         "TRAFFIC-BLOCKED",

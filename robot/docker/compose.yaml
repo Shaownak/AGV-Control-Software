@@ -13,6 +13,8 @@ services:
     volumes:
       - ..:/ws/src/robot
       - ../../sim/gazebo:/ws/src/sim_gazebo
+      # live fleet_api source over the copy installed in the image: model changes need no image rebuild
+      - ../../fleet_api/src/fleet_api:/usr/local/lib/python3.12/dist-packages/fleet_api:ro
       - ws_build:/ws/build
       - ws_install:/ws/install
       - ws_log:/ws/log

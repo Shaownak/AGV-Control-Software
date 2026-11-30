@@ -88,6 +88,7 @@ class Context:
     alarms: set[str] = field(default_factory=set)  # alarm codes wanted this tick (filled by nodes)
     set_loaded: Callable[[bool], None] = lambda _v: None
     docked: str = ""  # charger / dock node the AGV stands docked at ("" = none); kept by the agent across runs
+    hold: str = ""  # a detection rule holds the AGV (reason); motion waits until it is "" again
     set_docked: Callable[[str], None] = lambda _v: None
 
     def node_at(self, node_id: str) -> bool:

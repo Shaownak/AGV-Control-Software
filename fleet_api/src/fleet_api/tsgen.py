@@ -39,6 +39,7 @@ ROOT_MODELS: list[type[BaseModel]] = [
     formats.RouteGraph,
     formats.MissionProgram,
     formats.Roster,
+    formats.DetectionRules,
     maps.MapDoc,
 ]
 

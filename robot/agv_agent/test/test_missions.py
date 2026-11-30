@@ -173,3 +173,53 @@ def test_no_auto_charge_right_after_estop_and_low_battery_refusals(tmp_path: Pat
     assert not reply.ok and "charge first" in reply.message
     assert not r.cmd(CommandName.GOTO_NODE, role=Role.OPERATOR, node_id="C").ok
     assert r.cmd(CommandName.GOTO_NODE, role=Role.OPERATOR, node_id="Q").ok  # to a charger: allowed
+
+
+def _rules_doc() -> dict[str, object]:
+    from fleet_api.formats import DetectionRules
+    return DetectionRules.model_validate({"version": 1, "rules": [
+        {"name": "person-slow", "class_name": "person", "within_m": 8.0, "action": "slow", "speed_m_s": 0.2},
+        {"name": "person-stop", "class_name": "person", "within_m": 2.0, "action": "stop", "hold_s": 0.5}]}).to_doc()
+
+
+def _person(r: MissionRig, range_m: float) -> None:
+    from fleet_api.models import Detection, DetectionsMsg
+    det = Detection(class_name="person", score=0.9, x=590, y=200, w=100, h=300)
+    r.core.set_perception({"front": DetectionsMsg(agv_id=7, camera="front", image_width=1280, image_height=720,
+                                                  detections=[det])}, [(0.0, range_m)], r.t)
+
+
+def test_detection_rules_slow_and_hold_a_route(tmp_path: Path) -> None:
+    r = make(tmp_path, traffic_mode="solo")
+    r.put(ConfigKind.DETECTION_RULES, _rules_doc())
+    assert r.cmd(CommandName.GOTO_NODE, role=Role.OPERATOR, node_id="B").ok
+    _person(r, 5.0)
+    r.tick()
+    assert r.robot.speed_limit == pytest.approx(0.2)  # lane speed 0.5 capped by the slow rule
+    assert any("rule person-slow active" in e for e in r.events())
+    _person(r, 1.5)
+    r.tick(0.1)  # the alarm follows one cycle after the rule became active
+    assert "DETECTION-STOP" in r.core.alarms and r.robot.called("cancel_navigation") >= 1
+    assert r.core.status().mission.state is MissionRunState.WAITING
+    r.drive(2.0)  # still the old detection, but it is stale after 1 s and the hold ends 0.5 s after the last match
+    assert "DETECTION-STOP" not in r.core.alarms
+    assert r.core.state is AgvState.IDLE and r.robot.view.pose[:2] == pytest.approx((4.0, 0.0))  # continued
+
+
+def test_detection_rules_hold_free_goal_and_teleop(tmp_path: Path) -> None:
+    r = make(tmp_path)
+    r.put(ConfigKind.DETECTION_RULES, _rules_doc())
+    assert r.cmd(CommandName.GOTO_POSE, x=2.0, y=0.0).ok
+    navs = r.robot.called("navigate_to")
+    _person(r, 1.0)
+    r.tick()
+    assert r.core.state is AgvState.RUNNING_MISSION and r.robot.called("cancel_navigation") == 1
+    r.tick(2.0)  # clear: the goal is sent again, the AGV did not give up on it
+    assert r.robot.called("navigate_to") == navs + 1 and r.core.state is AgvState.RUNNING_MISSION
+    assert r.cmd(CommandName.CANCEL_MISSION, role=Role.OPERATOR).ok
+    from fleet_api.models import TeleopMsg
+    assert r.cmd(CommandName.ACQUIRE_CONTROL, role=Role.OPERATOR, session_id="s").ok
+    _person(r, 5.0)
+    r.core.handle_teleop(TeleopMsg(session_id="s", seq=1, vx=0.3, deadman=True), r.t)
+    r.tick()
+    assert r.robot.teleop[0] == pytest.approx(0.2)  # teleop capped by the slow rule too

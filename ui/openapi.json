@@ -386,6 +386,90 @@
         "title": "ControlOut",
         "type": "object"
       },
+      "DetectionAction": {
+        "enum": [
+          "slow",
+          "stop",
+          "alarm"
+        ],
+        "title": "DetectionAction",
+        "type": "string"
+      },
+      "DetectionRule": {
+        "description": "One rule: when a `class_name` object is seen in `zone` closer than `within_m`, apply `action`.\nRules only add restrictions (lower speed, hold, alarm), never relax another safety layer.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/DetectionAction"
+          },
+          "class_name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Class Name",
+            "type": "string"
+          },
+          "hold_s": {
+            "default": 1.0,
+            "maximum": 60.0,
+            "minimum": 0.0,
+            "title": "Hold S",
+            "type": "number"
+          },
+          "min_score": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.05,
+            "title": "Min Score",
+            "type": "number"
+          },
+          "name": {
+            "pattern": "^[A-Za-z0-9_\\-]{1,32}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "speed_m_s": {
+            "anyOf": [
+              {
+                "maximum": 0.5,
+                "minimum": 0.05,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed M S"
+          },
+          "within_m": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 20.0,
+            "title": "Within M",
+            "type": "number"
+          },
+          "zone": {
+            "$ref": "#/components/schemas/DetectionZone",
+            "default": "ahead"
+          }
+        },
+        "required": [
+          "name",
+          "class_name",
+          "within_m",
+          "action"
+        ],
+        "title": "DetectionRule",
+        "type": "object"
+      },
+      "DetectionZone": {
+        "enum": [
+          "ahead",
+          "behind",
+          "left",
+          "right",
+          "any"
+        ],
+        "title": "DetectionZone",
+        "type": "string"
+      },
       "DiagnosticsOut": {
         "properties": {
           "agv_id": {
@@ -1190,6 +1274,47 @@
           "roster"
         ],
         "title": "RosterOut",
+        "type": "object"
+      },
+      "RulesBody": {
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/DetectionRule"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "title": "RulesBody",
+        "type": "object"
+      },
+      "RulesOut": {
+        "properties": {
+          "detection_rules": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detection Rules"
+          },
+          "results": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PublishResult"
+            },
+            "title": "Results",
+            "type": "object"
+          }
+        },
+        "required": [
+          "detection_rules"
+        ],
+        "title": "RulesOut",
         "type": "object"
       },
       "Severity": {
@@ -2611,6 +2736,71 @@
           }
         ],
         "summary": "Fault Library"
+      }
+    },
+    "/api/v1/fleet/detection-rules": {
+      "get": {
+        "operationId": "get_detection_rules_api_v1_fleet_detection_rules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Detection Rules"
+      },
+      "put": {
+        "description": "Store the site's detection rules and publish them to every known AGV (they run on the AGV).",
+        "operationId": "put_detection_rules_api_v1_fleet_detection_rules_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RulesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Detection Rules"
       }
     },
     "/api/v1/fleet/roster": {

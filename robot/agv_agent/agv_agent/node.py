@@ -368,6 +368,7 @@ class AgentNode(Node):
                                           video_port=int(p["video_port"]),
                                           traffic_mode=p["traffic_mode"],
                                           roster=tuple(int(i) for i in p["roster"] if int(i) > 0),
+                                          camera_hfov_rad=float(p["camera_hfov_rad"]),
                                           battery=BatteryParams(
                                               auto_charge=bool(p["auto_charge"]),
                                               auto_charge_below_pct=float(p["auto_charge_below_pct"]),
@@ -447,6 +448,7 @@ class AgentNode(Node):
             "follow_controller_id": "FollowPath", "follow_goal_checker_id": "general_goal_checker",  # nav2.yaml
             "follow_position_checker_id": "position_goal_checker",
             "dock_type": "simple_charging_dock",  # docking server plugin (nav2.yaml)
+            "camera_hfov_rad": 1.047,  # TODO(hardware): C260 horizontal field of view (detection-rule bearings)
             # battery policy (agv_route.battery.BatteryParams)
             "auto_charge": True, "auto_charge_below_pct": 25.0, "auto_charge_resume_pct": 80.0,
             "auto_charge_quiet_s": 60.0, "min_start_pct": 10.0,
@@ -622,6 +624,15 @@ class AgentNode(Node):
                                             int(self.p["camera_height"]), msg)
         return out
 
+    def _scan_base(self) -> list[tuple[float, float]] | None:
+        """Latest LiDAR returns as (bearing, range) in the base frame, for detection-rule ranges (every 2nd beam)."""
+        scan = self._msgs.get("scan")
+        if scan is None:
+            return None
+        yaw = self._laser_mount_yaw()
+        return [(scan.angle_min + i * scan.angle_increment + yaw, float(r))
+                for i, r in enumerate(scan.ranges) if i % 2 == 0 and math.isfinite(r) and scan.range_min <= r]
+
     def _laser_mount_yaw(self) -> float:
         if self._laser_yaw is None:
             try:
@@ -708,6 +719,8 @@ class AgentNode(Node):
             if any(d.class_name == "person" for dm in dets.values() for d in dm.detections):
                 self._person_t = now_mono
             self.view.person_age_s = now_mono - self._person_t
+            self.core.set_perception(dets, self._scan_base(), now)
+            dets = {c: self.core.rules.annotate(m) for c, m in dets.items()}  # ranges for the PC overlay
             self.core.tick(now, self.view, self._sample)
             self.bridge.publish(scan_msg, sonar_msg, self._sample, dets)
             state = self.core.state

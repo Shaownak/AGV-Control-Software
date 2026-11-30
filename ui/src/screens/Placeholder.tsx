@@ -3,7 +3,6 @@ import { Construction } from "lucide-react";
 const PLANNED: Record<string, string> = {
   missions: "Missions: build mission programs, assign them to AGVs and follow progress (P3).",
   tuning: "Tuning and calibration wizards with live plots, save and roll back (P3.6).",
-  settings: "Settings: users and roles, AGV registration, network, LAN access, backups.",
 };
 
 export function Placeholder({ screen }: { screen: string }) {

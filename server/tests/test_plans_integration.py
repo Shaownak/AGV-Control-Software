@@ -222,3 +222,23 @@ def test_8_site_roster_published_to_agvs(env: dict[str, Any]) -> None:
     env["app"].state.fcs.store.flush()
     actions = {a["action"] for a in c.get("/api/v1/audit", headers=admin, params={"limit": 500}).json()}
     assert {"set_roster", "publish_roster"} <= actions
+
+
+def test_9_detection_rules_published_to_agvs(env: dict[str, Any]) -> None:
+    c, admin, eng, op = env["client"], env["admin"], env["eng"], env["op"]
+    assert c.get("/api/v1/fleet/detection-rules", headers=op).json()["detection_rules"] is None
+    rules = [
+        {"name": "person-slow", "class_name": "person", "within_m": 4, "action": "slow", "speed_m_s": 0.2},
+        {"name": "forklift-stop", "class_name": "forklift", "within_m": 5, "action": "stop"},
+    ]
+    assert c.put("/api/v1/fleet/detection-rules", headers=op, json={"rules": rules}).status_code == 403
+    bad = [{"name": "x", "class_name": "person", "within_m": 4, "action": "slow"}]  # slow without speed
+    assert c.put("/api/v1/fleet/detection-rules", headers=eng, json={"rules": bad}).status_code == 422
+    r = c.put("/api/v1/fleet/detection-rules", headers=eng, json={"rules": rules}).json()
+    assert [x["name"] for x in r["detection_rules"]["rules"]] == ["person-slow", "forklift-stop"]
+    assert r["results"] and all(res["ok"] for res in r["results"].values())
+    stored = c.get("/api/v1/agvs/1/config/detection_rules", headers=admin).json()
+    assert stored and stored[0]["doc_id"] == "site"
+    env["app"].state.fcs.store.flush()
+    actions = {a["action"] for a in c.get("/api/v1/audit", headers=admin, params={"limit": 500}).json()}
+    assert {"set_detection_rules", "publish_detection_rules"} <= actions

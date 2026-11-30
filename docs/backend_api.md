@@ -36,6 +36,7 @@ Every command and state change is written to the **audit log** with user, role, 
 | `GET /route-graphs` · `GET /route-graphs/{id}[?version]` · `GET /route-graphs/{id}/versions` · `POST /route-graphs/validate` `{doc}` · `PUT /route-graphs/{id}` `{doc, base_version?}` · `DELETE /route-graphs/{id}` · `POST /route-graphs/{id}/publish` | route graphs (validated incl. free-space check against the referenced map) |
 | same under `/missions` | mission programs (validated against their route graph) |
 | `GET /agvs/{id}/config/{kind}` | what is stored on the AGV (`map`, `route_graph`, `mission`, …) |
+| `GET /fleet/detection-rules` · `PUT /fleet/detection-rules` `{rules}` | detection rules (engineer): validated, stored on the PC, published to every known AGV (config kind `detection_rules`, doc `site`) |
 | `GET /fleet/roster` · `PUT /fleet/roster` `{agv_ids, out_of_service}` | site roster (engineer): stored on the PC, version = increasing timestamp, published to every listed AGV as config kind `roster` / doc `site`; the AGVs' zone-lock quorum base (traffic_protocol.md §1) |
 | `POST /agvs/{id}/goal` `{node_id}` or `{x, y, theta}` | navigation goal; poses must be free in the AGV's active map if the PC has it (else a warning) |
 

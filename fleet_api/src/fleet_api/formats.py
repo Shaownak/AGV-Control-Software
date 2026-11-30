@@ -350,3 +350,63 @@ class Roster(FleetModel):
 
     def to_doc(self) -> dict[str, Any]:
         return self.model_dump(mode="json")
+
+
+# ---------------------------------------------------------------- detection rules (traffic_protocol.md §7)
+
+DETECTION_RULES_FORMAT: Literal["fcs.detection_rules"] = "fcs.detection_rules"
+DETECTION_RULES_DOC_ID = "site"
+DETECTION_MAX_RANGE_M = 20.0
+
+
+class DetectionZone(StrEnum):
+    AHEAD = "ahead"
+    BEHIND = "behind"
+    LEFT = "left"
+    RIGHT = "right"
+    ANY = "any"
+
+
+class DetectionAction(StrEnum):
+    SLOW = "slow"
+    STOP = "stop"
+    ALARM = "alarm"
+
+
+class DetectionRule(FleetModel):
+    """One rule: when a `class_name` object is seen in `zone` closer than `within_m`, apply `action`.
+    Rules only add restrictions (lower speed, hold, alarm), never relax another safety layer."""
+
+    name: Identifier
+    class_name: str = Field(min_length=1, max_length=64)  # detector class, e.g. person, forklift, truck
+    zone: DetectionZone = DetectionZone.AHEAD
+    within_m: float = Field(gt=0.0, le=DETECTION_MAX_RANGE_M)
+    action: DetectionAction
+    speed_m_s: float | None = Field(default=None, ge=LANE_SPEED_MIN_M_S, le=DEFAULT_MAX_SPEED_M_S)  # for slow
+    min_score: float = Field(default=0.5, ge=0.05, le=1.0)
+    hold_s: float = Field(default=1.0, ge=0.0, le=60.0)  # effect lasts this long after the last match
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.action is DetectionAction.SLOW and self.speed_m_s is None:
+            raise ValueError(f"rule {self.name}: slow needs speed_m_s")
+        if self.action is not DetectionAction.SLOW and self.speed_m_s is not None:
+            raise ValueError(f"rule {self.name}: speed_m_s only applies to slow")
+        return self
+
+
+class DetectionRules(FleetModel):
+    format: Literal["fcs.detection_rules"] = DETECTION_RULES_FORMAT
+    version: int = Field(ge=1)
+    rules: list[DetectionRule] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def _unique(self) -> Self:
+        names = [r.name for r in self.rules]
+        dupes = sorted({n for n in names if names.count(n) > 1})
+        if dupes:
+            raise ValueError(f"duplicate rule names: {', '.join(dupes)}")
+        return self
+
+    def to_doc(self) -> dict[str, Any]:
+        return self.model_dump(mode="json", exclude_none=True)

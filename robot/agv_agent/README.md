@@ -14,6 +14,7 @@ when the PC is off.
 | `nav_supervisor.py` | Runs `agv_navigation` as a child process and switches between slam, localization and odom_only |
 | `maps.py` | SLAM `OccupancyGrid` → `MapDoc` (on `stop_mapping`), `MapDoc` → map_server PNG + YAML |
 | `convert.py` | LaserScan / SonarArray → `ScanMsg` / `SonarMsg`, AMCL covariance → localization score |
+| `detection_rules.py` | Detection rules engine: camera detections + LiDAR ranges → slow / stop (hold) / alarm, only ever adding restrictions (docs/traffic_protocol.md §7) |
 | `link.py` | Active network link (wired / Wi-Fi by route metric), IP and Wi-Fi signal; failover events and NETWORK-WEAK (failover itself: deploy/pi/network) |
 | `system_health.py` | CPU, temperature, memory, disk and uptime from /proc and /sys |
 
