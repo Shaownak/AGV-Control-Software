@@ -30,6 +30,13 @@ when the PC is off.
 - **Manual control** (rule 5).
   - One session holds the control lock. Teleop is accepted only from that session, and only in MANUAL.
   - Speed is clamped to `manual_max_speed_m_s`, and teleop is replaced by zero after 300 ms without input.
+  - Control is granted through one PC backend instance (`PcHeartbeat.instance_id`). Once that instance is silent for
+    `control_pc_timeout_s` (AgentParams, 10 s), the agent drops the lock and goes to IDLE. The dead-man has already
+    stopped the AGV; this only lets a restarted PC take control again. Without any PC heartbeat (tests), only the
+    dead-man applies.
+- **Boot with a latched Mega fault** (after a Pi reboot the Mega holds HEARTBEAT-LOST): boot completes in FAULT as
+  soon as the base driver and Nav2 are up, so `clear_faults` is accepted at once. A mission that ran before the
+  reboot is not resumed: an operator clears, enables motion and starts it again (P4.1 `pi-reboot`).
 - **Audit** (rule 8): every command and state change is published as an event; the PC writes these to the audit log.
 
 ## Navigation modes

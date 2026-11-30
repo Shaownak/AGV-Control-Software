@@ -33,7 +33,8 @@ A peer P **acks** requester A for zone Z (adds `LockAck{A, Z, seq}` to its `Peer
 - P has no own pending request for Z with higher priority than A, and
 - A is the highest-priority fresh requester for Z that P knows of.
 
-**Priority:** loaded before empty, then lower `agv_id`. P acks at most one requester per zone at a time.
+**Priority:** an AGV standing inside a lock zone first (it has to get out, e.g. after a Pi reboot inside one), then
+loaded before empty, then lower `agv_id`. P acks at most one requester per zone at a time.
 
 ### Grant (decided by the requester itself)
 A holds Z (publishes `ZoneLockGrant`, moves Z to `holding_locks`) only when **all** of these hold:
@@ -56,6 +57,9 @@ Implementation rules on top (agv_traffic):
   it collected earlier.
 - **Only live chains:** a chain is granted only if the route asked for it within 0.2 s (`lock_grant_fresh_s`).
 - **No roster:** without a site roster nothing is granted.
+- **Occupied by pose:** no grant while a fresh peer's footprint touches the zone, held or not, and an AGV standing in a
+  zone it does not hold acks nobody for that zone. An AGV that rebooted inside a zone comes back fresh without its
+  lock, but it still occupies the zone (P4.1 `pi-reboot`).
 - **No OFFLINE inside a zone:** an AGV standing inside a zone it holds sends no final `OFFLINE` message, so its last
   pose keeps the zone blocked.
 

@@ -334,3 +334,46 @@ def test_camera_and_hailo_alarms(tmp_path: Path) -> None:
     r.tick()
     assert "CAMERA-FAIL" in r.core.alarms and r.core.state is AgvState.IDLE  # cameras never stop the robot
     assert r.core.info().cameras == ["front", "rear"]
+
+
+def test_boot_with_a_latched_mega_fault_completes_into_fault(tmp_path: Path) -> None:
+    """After a Pi reboot the Mega still latches HEARTBEAT-LOST: boot ends at once in FAULT, which can be cleared (no
+    90 s wait in BOOTING, which refuses CLEAR_FAULTS); motion stays disabled until enabled."""
+    view = healthy_view()
+    view.fault_bits = encode_fault_codes(["HEARTBEAT-LOST"])
+    r = Rig(tmp_path, view)
+    r.tick()
+    assert r.core.state is AgvState.FAULT
+    assert any("boot complete: Mega fault HEARTBEAT-LOST" in e for e in r.events())
+    assert r.cmd(CommandName.CLEAR_FAULTS).ok
+    r.tick()
+    assert r.core.state is AgvState.IDLE and not r.robot.view.contactor_closed
+    assert r.cmd(CommandName.ENABLE_MOTION).ok and r.robot.view.contactor_closed
+
+
+def test_manual_control_ends_when_the_granting_pc_goes_silent(rig: Rig) -> None:
+    rig.core.on_pc_heartbeat("pc-A", rig.t)
+    assert rig.cmd(CommandName.ACQUIRE_CONTROL, role=Role.OPERATOR, session_id="s1").ok
+    for _ in range(5):  # PC alive: control stays
+        rig.tick(1.0)
+        rig.core.on_pc_heartbeat("pc-A", rig.t)
+    assert rig.core.state is AgvState.MANUAL
+    rig.core.on_pc_heartbeat("pc-B", rig.t)  # a second backend instance starts (old one restarted / killed)
+    rig.tick(9.0)
+    assert rig.core.state is AgvState.MANUAL and rig.core.control_session == "s1"
+    rig.core.on_pc_heartbeat("pc-B", rig.t)
+    rig.tick(1.5)  # pc-A silent > control_pc_timeout_s (10 s)
+    assert rig.core.state is AgvState.IDLE and rig.core.control_session == ""
+    assert any("manual control ended (PC silent" in e for e in rig.events())
+    assert not rig.core.handle_teleop(TeleopMsg(session_id="s1", seq=1, vx=0.1, deadman=True), rig.t)
+    assert rig.cmd(CommandName.ACQUIRE_CONTROL, role=Role.OPERATOR, session_id="s2").ok  # the new PC takes over
+    assert rig.core.control_pc == "pc-B"
+
+
+def test_manual_control_without_pc_heartbeats_is_not_timed_out(rig: Rig) -> None:
+    """No PC heartbeat ever heard (tests, direct API use): only the dead-man applies."""
+    assert rig.cmd(CommandName.ACQUIRE_CONTROL, role=Role.OPERATOR, session_id="s1").ok
+    rig.tick(60.0)
+    assert rig.core.state is AgvState.MANUAL and rig.robot.teleop == (0.0, 0.0, 0.0)
+    with pytest.raises(ValueError):
+        AgentParams(control_pc_timeout_s=0.0)

@@ -31,7 +31,7 @@ class PeerTraffic:
         self.p = params or TrafficParams()
         self.peers = PeerTable(own_id, self.p)
         self.geo = Geometry(None)
-        self.locks = LockManager(own_id, self.p, self.peers, self._zone_contains)
+        self.locks = LockManager(own_id, self.p, self.peers, self._zone_contains, self._in_some_zone)
         self.motion = Motion(self.p, self.peers)
         self.me = SelfState(own_id)
         self.roster: Roster | None = None
@@ -55,6 +55,9 @@ class PeerTraffic:
 
     def _zone_contains(self, zone: str, x: float, y: float) -> bool:
         return self.geo.in_zone(zone, x, y, self.p.footprint_radius_m)
+
+    def _in_some_zone(self, x: float, y: float) -> bool:
+        return self.geo.in_any_zone(x, y, self.p.footprint_radius_m)
 
     # ---------------------------------------------------------------- inputs (ROS callbacks, local time)
     def on_peer_state(self, msg: PeerState, now: float) -> None:

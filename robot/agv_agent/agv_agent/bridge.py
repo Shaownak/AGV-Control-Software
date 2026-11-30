@@ -178,10 +178,12 @@ class FleetBridge:
 
     def _on_pc_heartbeat(self, sample: Any) -> None:
         try:
-            decode(sample.payload.to_bytes(), PcHeartbeat)
+            hb = decode(sample.payload.to_bytes(), PcHeartbeat)
         except (DecodeError, AttributeError):
             return
-        self.last_pc_heartbeat = self.clock()  # informational only: the AGV never depends on the PC
+        self.last_pc_heartbeat = now = self.clock()  # the AGV never depends on the PC (only manual control does)
+        with self.lock:
+            self.core.on_pc_heartbeat(hb.instance_id, now)
 
     # ---- outbound ---------------------------------------------------------------------------------
     def _put(self, topic: Topic, msg: Envelope) -> None:

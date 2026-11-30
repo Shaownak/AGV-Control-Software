@@ -1,9 +1,10 @@
 """Decentralised zone locks with leases (docs/traffic_protocol.md section 2). There is no lock server.
 
 An AGV requests a chain of zones and renews the request at `lock_renew_hz` with an increasing `request_seq`.
-Every peer acknowledges at most one requester per zone (the highest-priority fresh one; priority: loaded first,
-then the lower id) unless it holds the zone or has its own higher-priority request. The requester decides the
-grant itself, only when all of these hold:
+Every peer acknowledges at most one requester per zone (the highest-priority fresh one; priority: an AGV standing
+inside a lock zone first (it must get out, e.g. after a reboot inside one), then loaded, then the lower id) unless
+it holds the zone or has its own higher-priority request. The requester decides the grant itself, only when all of
+these hold:
 
 1. not isolated (at least one fresh peer, unless it is the only active AGV of the roster);
 2. quorum: fresh active peers + itself > half of the active roster;
@@ -11,7 +12,10 @@ grant itself, only when all of these hold:
 4. no peer is stale but not yet gone;
 5. no gone peer's last state held or requested the zone or stood inside it (unless out of service);
 6. at least `lock_settle_s` since the first request;
-7. (implementation) it does not ack another requester for that zone itself and no peer is known to hold it.
+7. (implementation) it does not ack another requester for that zone itself and no peer is known to hold it;
+8. (implementation) no peer stands in the zone. A peer that rebooted (or lost its locks some other way) inside a zone
+   comes back fresh without holding it; its pose still occupies the zone. Likewise an AGV standing in a zone it does
+   not hold acks nobody for that zone.
 
 Rule 7 closes the race where a lower-priority requester has acked a higher-priority one and would otherwise also
 grant itself on acks collected earlier. Without a roster nothing is granted (no quorum can be computed).
@@ -29,6 +33,7 @@ from .params import TrafficParams
 from .peers import Freshness, PeerTable
 
 ZoneContains = Callable[[str, float, float], bool]  # zone, x, y -> the pose (with footprint) touches the zone
+InSomeZone = Callable[[float, float], bool]  # x, y -> the pose (with footprint) touches some lock zone
 
 
 @dataclass
@@ -38,17 +43,21 @@ class _Request:
     wanted_t: float
 
 
-def priority(loaded: bool, agv_id: int) -> tuple[bool, int]:
-    """Higher sorts first: loaded before empty, then the lower id."""
-    return loaded, -agv_id
+def priority(loaded: bool, agv_id: int, inside: bool = False) -> tuple[bool, bool, int]:
+    """Higher sorts first: an AGV standing inside a lock zone, then loaded before empty, then the lower id. Without the
+    first rule an AGV that came back inside a zone (reboot) could yield the next zone of its way out to an AGV that
+    waits for the zone it stands in: a deadlock."""
+    return inside, loaded, -agv_id
 
 
 class LockManager:
-    def __init__(self, own_id: int, params: TrafficParams, peers: PeerTable, zone_contains: ZoneContains) -> None:
+    def __init__(self, own_id: int, params: TrafficParams, peers: PeerTable, zone_contains: ZoneContains,
+                 in_some_zone: InSomeZone | None = None) -> None:
         self.own_id = own_id
         self.p = params
         self.peers = peers
         self.zone_contains = zone_contains
+        self.in_some_zone: InSomeZone = in_some_zone or (lambda x, y: False)
         self.roster: Roster | None = None
         self.seq = 0
         self.requests: dict[str, _Request] = {}
@@ -105,7 +114,7 @@ class LockManager:
             self._next_renew = now + 1.0 / self.p.lock_renew_hz
             for z in sorted(set(self.requests) | set(self.holding)):
                 self.outbox.append(LockRequest(self.own_id, z, loaded, self.seq, self.p.lock_lease_s, now))
-        self.acks = self._compute_acks(now, loaded)
+        self.acks = self._compute_acks(now, loaded, pose)
         # Grants: a whole chain at once.
         acked = {a.zone_id for a in self.acks}
         for chain, t in list(self.chains.items()):
@@ -119,17 +128,19 @@ class LockManager:
                     self.reasons.pop(z, None)
                     self.outbox.append(LockGrant(self.own_id, z, self.seq, now))
 
-    def _compute_acks(self, now: float, loaded: bool) -> list[LockAck]:
-        by_zone: dict[str, list[tuple[tuple[bool, int], int, int]]] = {}
+    def _compute_acks(self, now: float, loaded: bool, pose: tuple[float, float]) -> list[LockAck]:
+        by_zone: dict[str, list[tuple[tuple[bool, bool, int], int, int]]] = {}
         for peer in self.peers.with_freshness(now, Freshness.FRESH):
+            inside = self.in_some_zone(peer.state.x, peer.state.y)
             for z, r in self.peers.live_requests(peer, now).items():
-                by_zone.setdefault(z, []).append((priority(r.loaded, peer.agv_id), peer.agv_id, r.seq))
+                by_zone.setdefault(z, []).append((priority(r.loaded, peer.agv_id, inside), peer.agv_id, r.seq))
+        own = priority(loaded, self.own_id, self.in_some_zone(pose[0], pose[1]))
         acks: list[LockAck] = []
         for z, cands in sorted(by_zone.items()):
-            if z in self.holding:
-                continue
+            if z in self.holding or self.zone_contains(z, pose[0], pose[1]):
+                continue  # we hold it, or stand in it without holding it (back from a reboot): nobody may enter
             best = max(cands)
-            if z in self.requests and priority(loaded, self.own_id) > best[0]:
+            if z in self.requests and own > best[0]:
                 continue  # our own request wins
             acks.append(LockAck(best[1], z, best[2]))
         return acks
@@ -157,6 +168,10 @@ class LockManager:
         for peer in fresh + stale + gone:
             if peer.agv_id not in roster.out_of_service and self.peers.holds(peer, zone, now):
                 return no(f"AGV-{peer.agv_id:02d} holds it")
+        for peer in fresh:
+            st = peer.state
+            if peer.agv_id not in roster.out_of_service and self.zone_contains(zone, st.x, st.y):
+                return no(f"AGV-{peer.agv_id:02d} stands in it")
         if not fresh and active != {self.own_id}:
             return no("isolated: no other AGV heard")
         fresh_active = sum(1 for peer in fresh if peer.agv_id in active)

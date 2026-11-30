@@ -251,12 +251,12 @@ def hall_graph() -> RouteGraph:
         _lane("m3", "N0", "Ms", "J0"), _lane("m2", "Ms", "Mn", "M"), _lane("m1", "Mn", "N1", "J1")])
 
 
-def shuttle(mid: str, stops: list[str], wait_s: float = 5.0) -> MissionProgram:
+def shuttle(mid: str, stops: list[str], wait_s: float = 5.0, graph_id: str = "hall") -> MissionProgram:
     steps: list[dict[str, Any]] = []
     for s in stops:
         steps += [{"type": "go_to", "target": s}, {"type": "wait_s", "value": wait_s}]
     steps.append({"type": "loop", "value": 0})
-    return MissionProgram.model_validate({"mission_id": mid, "version": 1, "route_graph_id": "hall",
+    return MissionProgram.model_validate({"mission_id": mid, "version": 1, "route_graph_id": graph_id,
                                           "steps": steps}).with_checksum()
 
 

@@ -11,7 +11,17 @@ Each AGV runs the same `AgentCore` as on the Pi, with a `FakeRobot` whose contro
 Peer messages are delivered all-to-all every tick (optionally with loss). People are scripted obstacles that the
 front camera of an AGV detects (DetectionsMsg + LiDAR range), so the AGV's detection rules act on them.
 
-There is no PC in this world: the AGVs run missions from their own storage (the acceptance case "PC killed").
+There is no PC in this world unless a scenario turns one on (`set_pc`): the AGVs run missions from their own storage
+(the acceptance case "PC killed"). The PC only sends heartbeats (with its backend instance id) and commands.
+
+Failure injection (P4.1):
+- `net_down`: the AGV's Wi-Fi is gone: no peer messages in or out, no PC heartbeats or commands.
+- `reboot(aid, down_s)` / `hang(aid)`: the Pi stops (agent, Nav2, peer messages). The Mega misses the Pi heartbeat,
+  opens the contactor after `mega_heartbeat_timeout_s` and latches HEARTBEAT-LOST until a fault clear. After a reboot
+  a new `AgentCore` starts from the same config store at the pose where the AGV stopped; a hung agent never returns
+  (a stale peer that still stands where it stopped).
+- `usb_connected = False`: the Arduino link drops (the base driver reports the link down); the Mega misses the
+  heartbeat as above.
 """
 
 from __future__ import annotations
@@ -24,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from agv_traffic.messages import LockGrant, LockRelease, LockRequest, Outgoing, PeerState
+from fleet_api.faults import encode_fault_codes
 from fleet_api.formats import DetectionRules, MissionProgram, RouteGraph
 from fleet_api.limits import DEFAULT_MAX_ACCEL_M_S2
 from fleet_api.models import (
@@ -58,12 +69,16 @@ class WorldParams:
     camera_hfov_rad: float = math.radians(60.0)  # same default as AgentParams.camera_hfov_rad
     message_loss: float = 0.0  # probability that one peer message to one AGV is lost
     seed: int = 1
+    mega_heartbeat_timeout_s: float = 0.2  # Arduino watchdog: no Pi heartbeat this long -> contactor open (rule 2)
+    pc_heartbeat_s: float = 1.0  # PC heartbeat period while the PC is on
 
     def __post_init__(self) -> None:
         if not (self.dt_s > 0 and self.accel_m_s2 > 0 and self.footprint_radius_m > 0 and self.safety_stop_m > 0):
             raise ValueError("dt_s, accel_m_s2, footprint_radius_m and safety_stop_m must be > 0")
         if not 0.0 <= self.message_loss < 1.0:
             raise ValueError("message_loss must be in [0, 1)")
+        if not (self.mega_heartbeat_timeout_s > 0 and self.pc_heartbeat_s > 0):
+            raise ValueError("mega_heartbeat_timeout_s and pc_heartbeat_s must be > 0")
 
 
 @dataclass
@@ -78,7 +93,8 @@ class Person:
 
 
 def healthy_view(pose: tuple[float, float, float]) -> RobotView:
-    return RobotView(base_age_s=0.05, base_link_ready=True, homing_state=(HOMED, HOMED), scan_age_s=0.1,
+    return RobotView(base_age_s=0.05, base_link_ready=True, contactor_closed=True, homing_state=(HOMED, HOMED),
+                     scan_age_s=0.1,
                      odom_age_s=0.02, imu_age_s=0.02, nav_ready=True, pose_ok=True, localization_score=0.9,
                      battery_pct=80.0, battery_v=15.8, camera_ok={"front": True, "rear": True},
                      detector_backend={"front": "mock", "rear": "mock"}, vision_age_s=0.5, pose=pose)
@@ -98,7 +114,18 @@ class SimAgv:
     safety_stops: int = 0
     _in_safety: bool = False
     events: list[str] = field(default_factory=list)
+    log: list[tuple[float, str]] = field(default_factory=list)  # (world time, event) for timing checks
     distance_m: float = 0.0
+    net_down: bool = False  # Wi-Fi lost: no peer messages in or out, no PC
+    agent_down: bool = False  # Pi rebooting or agent hung: no agent cycle, no messages, no Pi heartbeat to the Mega
+    usb_connected: bool = True  # Pi <-> Arduino serial link
+    restart_at: float = math.inf  # world time a rebooting Pi starts its agent again
+    _hb_missing_s: float = 0.0
+
+    @property
+    def online(self) -> bool:
+        """Its agent runs and its network is up (it talks to peers and the PC)."""
+        return not self.agent_down and not self.net_down
 
     @property
     def pose(self) -> tuple[float, float, float]:
@@ -146,6 +173,9 @@ class World:
             workdir = Path(self._tmp.name)
         self.workdir = workdir
         self._roster: tuple[int, ...] = ()
+        self.pc_on = False
+        self.pc_instance = ""
+        self._pc_next_hb = 0.0
 
     # ---------------------------------------------------------------- setup
     def add(self, agv_id: int, node_or_pose: str | tuple[float, float, float], speed_cap_m_s: float = math.inf,
@@ -159,8 +189,8 @@ class World:
         else:
             pose = node_or_pose
         robot = FakeRobot(view=healthy_view(pose))
-        core = AgentCore(agv_id, robot, ConfigStore(self.workdir / f"agv_{agv_id:02d}"), self.t,
-                         params=AgentParams(roster=roster, camera_hfov_rad=self.p.camera_hfov_rad))
+        self._roster = roster
+        core = self._new_core(agv_id, robot)
         agv = SimAgv(agv_id, core, robot, speed_cap_m_s=speed_cap_m_s, heading=pose[2])
         core.tick(self.t, robot.view)
         agv.put(ConfigKind.ROUTE_GRAPH, self.graph.to_doc(), self.t)
@@ -168,6 +198,10 @@ class World:
             agv.put(ConfigKind.DETECTION_RULES, self.rules.to_doc(), self.t)
         self.agvs[agv_id] = agv
         return agv
+
+    def _new_core(self, agv_id: int, robot: FakeRobot) -> AgentCore:
+        return AgentCore(agv_id, robot, ConfigStore(self.workdir / f"agv_{agv_id:02d}"), self.t,
+                         params=AgentParams(roster=self._roster, camera_hfov_rad=self.p.camera_hfov_rad))
 
     def fleet(self, starts: dict[int, str | tuple[float, float, float]], **caps: float) -> list[SimAgv]:
         """Add all AGVs with the same site roster, then let them hear each other for 2 s."""
@@ -192,16 +226,62 @@ class World:
         if not ok:
             raise RuntimeError(f"AGV-{agv_id:02d} mission {program.mission_id}: {msg}")
 
+    # ---------------------------------------------------------------- failure injection
+    def reboot(self, agv_id: int, down_s: float) -> None:
+        """The Pi reboots now: everything on it stops; a new agent starts `down_s` later (no OFFLINE message)."""
+        a = self.agvs[agv_id]
+        a.agent_down, a.restart_at = True, self.t + down_s
+        a.log.append((self.t, "Pi reboot"))
+
+    def hang(self, agv_id: int) -> None:
+        """The agent hangs for good: a stale peer (it stops where it is, the Mega watchdog opens the contactor)."""
+        a = self.agvs[agv_id]
+        a.agent_down, a.restart_at = True, math.inf
+        a.log.append((self.t, "agent hung"))
+
+    def set_pc(self, on: bool, instance: str = "") -> None:
+        """PC (backend) on with a new instance id, or killed."""
+        self.pc_on, self._pc_next_hb = on, self.t
+        if on:
+            self.pc_instance = instance or f"pc-{self.t:.0f}"
+
+    def pc_reaches(self, agv_id: int) -> bool:
+        return self.pc_on and self.agvs[agv_id].online
+
+    def _restart(self, a: SimAgv) -> None:
+        v = a.robot.view
+        v.nav_result, v.dock_result = NavResult.NONE, NavResult.NONE  # Nav2 restarted with the Pi
+        a.robot.paths.clear()
+        a._path = None
+        a.core = self._new_core(a.agv_id, a.robot)
+        a.agent_down, a.restart_at = False, math.inf
+        a.log.append((self.t, "agent restarted"))
+
+    def _mega(self, a: SimAgv, dt: float) -> None:
+        """Arduino: Pi heartbeat watchdog (rule 2), contactor, serial link state seen by the base driver."""
+        v = a.robot.view
+        v.base_link_ready = a.usb_connected
+        v.base_link_fault = "" if a.usb_connected else "serial port lost"
+        a._hb_missing_s = a._hb_missing_s + dt if (a.agent_down or not a.usb_connected) else 0.0
+        if a._hb_missing_s > self.p.mega_heartbeat_timeout_s:
+            v.fault_bits |= encode_fault_codes(["HEARTBEAT-LOST"])  # latched until FAULT_CLEAR
+        if v.fault_bits or v.estop_inputs:
+            v.contactor_closed = False
+        if a.agent_down and v.nav_result is NavResult.ACTIVE:
+            v.nav_result = NavResult.NONE  # Nav2 runs on the Pi: gone with it
+
     # ---------------------------------------------------------------- run
     @property
     def elapsed_s(self) -> float:
         return self.t - self.t0
 
-    def run(self, seconds: float, until: Any = None) -> bool:
-        """Advance; stop early once `until(world)` is true (returns True then)."""
+    def run(self, seconds: float, until: Any = None, each: Any = None) -> bool:
+        """Advance; call `each(world)` after every step; stop early once `until(world)` is true (returns True then)."""
         steps = max(1, round(seconds / self.p.dt_s))
         for _ in range(steps):
             self.step()
+            if each is not None:
+                each(self)
             if until is not None and until(self):
                 return True
         return False
@@ -210,15 +290,29 @@ class World:
         dt = self.p.dt_s
         self.t += dt
         for a in self.agvs.values():
+            if a.agent_down and self.t >= a.restart_at:
+                self._restart(a)
+            self._mega(a, dt)
             self._perceive(a)
             self._drive(a, dt)
+        if self.pc_on and self.t >= self._pc_next_hb:
+            self._pc_next_hb = self.t + self.p.pc_heartbeat_s
+            for a in self.agvs.values():
+                if a.online:
+                    a.core.on_pc_heartbeat(self.pc_instance, self.t)
         for a in self.agvs.values():
+            if a.agent_down:
+                continue
             a.core.tick(self.t, a.robot.view)
-            a.events.extend(m.message for m in a.core.drain_outbox() if isinstance(m, EventMsg))
-        outs = {aid: a.core.traffic_out() for aid, a in self.agvs.items()}
+            new = [m.message for m in a.core.drain_outbox() if isinstance(m, EventMsg)]
+            a.events.extend(new)
+            a.log.extend((self.t, e) for e in new)
+        outs = {aid: a.core.traffic_out() for aid, a in self.agvs.items() if not a.agent_down}
         for src, msgs in outs.items():
+            if self.agvs[src].net_down:
+                continue
             for dst, b in self.agvs.items():
-                if dst != src:
+                if dst != src and b.online:
                     self._deliver(b, msgs)
         self._measure()
 
@@ -240,6 +334,8 @@ class World:
 
     # ---------------------------------------------------------------- perception (front camera + LiDAR range)
     def _perceive(self, a: SimAgv) -> None:
+        if a.agent_down:
+            return
         x, y, th = a.pose
         dets: list[Detection] = []
         scan: list[tuple[float, float]] = []
@@ -301,8 +397,16 @@ class World:
                     heading = math.atan2(qy - y, qx - x)
                     break
         target = 0.0
+        teleop = a.robot.teleop
+        manual = not active and a.core.state is AgvState.MANUAL and not a.agent_down and any(teleop)
+        if manual:
+            heading = v.pose[2] + math.atan2(teleop[1], teleop[0])
         if active and not a.broken:
             target = min(a.robot.speed_limit, a.speed_cap_m_s, math.sqrt(2 * self.p.accel_m_s2 * remaining))
+        elif manual and not a.broken:
+            target = min(math.hypot(teleop[0], teleop[1]), a.speed_cap_m_s)
+        if not v.contactor_closed:
+            target, a.speed = 0.0, 0.0  # motor power cut (contactor open)
         tripped = (a.speed > 0.0 or target > 0.0) and self._obstacle_ahead(a, heading)
         if tripped:
             target = 0.0
@@ -333,8 +437,8 @@ class World:
                 v.nav_result = NavResult.SUCCEEDED
             else:
                 th = heading
-        elif a.speed > 0:  # navigation cancelled: brake straight on
-            x, y = x + math.cos(a.heading) * budget, y + math.sin(a.heading) * budget
+        elif a.speed > 0:  # manual drive, or navigation cancelled: brake straight on
+            x, y = x + math.cos(heading) * budget, y + math.sin(heading) * budget
         a.distance_m += math.hypot(x - v.pose[0], y - v.pose[1])
         a.heading = heading
         v.pose = (x, y, th)

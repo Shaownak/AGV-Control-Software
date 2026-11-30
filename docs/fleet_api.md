@@ -45,7 +45,7 @@ The PC marks an AGV `OFFLINE` when its liveliness token disappears or no `status
 |---|---|---|
 | `fcs/agv/<id>/teleop` | `TeleopMsg` | 20 Hz while driving; AGV dead-man 300 ms |
 | `fcs/fleet/stop_all` | `StopAllMsg` | on STOP ALL, repeated 5× at 10 Hz |
-| `fcs/pc/heartbeat` | `PcHeartbeat` | 1 Hz (informational only — AGVs never depend on it) |
+| `fcs/pc/heartbeat` | `PcHeartbeat` | 1 Hz (informational only — AGVs never depend on it; `instance_id` is new at every backend start, and manual control ends once the granting instance is silent for 10 s) |
 
 ### Queryables on the AGV (PC issues `get` with a payload)
 

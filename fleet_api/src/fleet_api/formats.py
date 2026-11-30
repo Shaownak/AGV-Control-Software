@@ -29,7 +29,9 @@ LANE_WIDTH_MAX_M = 10.0
 LANE_SPEED_MIN_M_S = 0.05
 WARN_LANE_LENGTH_M = 50.0
 WARN_LANE_WIDTH_M = 1.0
-TWO_WAY_SIDE_BY_SIDE_M = 3.6  # narrower two-way lanes cannot hold two AGVs side by side (agv_traffic passing width)
+TWO_WAY_SIDE_BY_SIDE_M = (
+    3.6  # narrower two-way lanes cannot hold two AGVs side by side (agv_traffic passing width)
+)
 INTERSECTION_MIN_LANES = 3
 MAX_WAIT_S = 86_400.0
 
@@ -199,10 +201,15 @@ class RouteGraph(FleetModel):
                 res.warnings.append(f"lane {lane.id} is {length:.1f} m long")
             if lane.width_m < WARN_LANE_WIDTH_M:
                 res.warnings.append(f"lane {lane.id} is only {lane.width_m:.2f} m wide")
-            if (lane.direction is LaneDirection.TWO_WAY and lane.width_m < TWO_WAY_SIDE_BY_SIDE_M
-                    and lane.lock_zone_id is None):
-                res.warnings.append(f"two-way lane {lane.id} is narrower than {TWO_WAY_SIDE_BY_SIDE_M} m and has no "
-                                    "lock zone: AGVs driving opposite ways can meet head-on and block each other")
+            if (
+                lane.direction is LaneDirection.TWO_WAY
+                and lane.width_m < TWO_WAY_SIDE_BY_SIDE_M
+                and lane.lock_zone_id is None
+            ):
+                res.warnings.append(
+                    f"two-way lane {lane.id} is narrower than {TWO_WAY_SIDE_BY_SIDE_M} m and has no "
+                    "lock zone: AGVs driving opposite ways can meet head-on and block each other"
+                )
             for end in (lane.from_node, lane.to_node):
                 degree[end] += 1
                 zoned[end] = zoned[end] or lane.lock_zone_id is not None

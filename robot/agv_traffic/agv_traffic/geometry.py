@@ -64,6 +64,10 @@ class Geometry:
         """A pose (with a footprint margin) touches one of the zone's lanes."""
         return any(g.zone == zone and g.contains(x, y, margin_m) for g in self.lanes.values())
 
+    def in_any_zone(self, x: float, y: float, margin_m: float) -> bool:
+        """A pose (with a footprint margin) touches a lane of some lock zone."""
+        return any(g.zone and g.contains(x, y, margin_m) for g in self.lanes.values())
+
     def lane_at(self, x: float, y: float) -> LaneGeom | None:
         best: tuple[float, LaneGeom] | None = None
         for g in self.lanes.values():

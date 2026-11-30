@@ -147,11 +147,12 @@ class AgentParams:
     camera_hfov_rad: float = math.radians(60.0)  # TODO(hardware): C260 horizontal field of view
     camera_x_m: float = 0.30  # cameras sit at the chassis ends (front faces +x, rear -x)
     calib: CalibParams = field(default_factory=CalibParams)
+    control_pc_timeout_s: float = 10.0  # manual control ends when the PC instance that granted it is silent this long
 
     def __post_init__(self) -> None:
         if self.traffic_mode not in ("peer", "solo"):
             raise ValueError("traffic_mode must be peer or solo")
-        for name in ("boot_timeout_s", "base_timeout_s", "scan_timeout_s"):
+        for name in ("boot_timeout_s", "base_timeout_s", "scan_timeout_s", "control_pc_timeout_s"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be > 0")
         if self.log_buffer < 100:
@@ -185,6 +186,8 @@ class AgentCore:
         self.loaded = False
         self.signals: set[str] = set()
         self.control_session = ""
+        self.control_pc = ""  # PC (backend instance) heard last when control was granted; "" = none heard
+        self.pc_heard: dict[str, float] = {}  # backend instance id -> last PC heartbeat (local time)
         self.teleop_target = (0.0, 0.0, 0.0)
         self.last_teleop = -math.inf
         self.goal: _Goal | None = None
@@ -468,6 +471,7 @@ class AgentCore:
         if not self.control_session:
             return
         self.control_session = ""
+        self.control_pc = ""
         self.teleop_target = (0.0, 0.0, 0.0)
         self.robot.send_teleop(0.0, 0.0, 0.0)
         if self.state is AgvState.MANUAL:
@@ -484,8 +488,13 @@ class AgentCore:
 
         if self.state is AgvState.BOOTING:
             nav_ok = view.nav_ready or not view.nav_expected
+            base_up = view.base_age_s <= self.params.base_timeout_s and view.base_link_ready
             if hw is None and nav_ok:
                 self._set_state(AgvState.IDLE if view.homed else AgvState.HOMING, "boot complete")
+            elif hw is not None and base_up and nav_ok:
+                # Booted with a stop condition, e.g. the HEARTBEAT-LOST the Mega latched while the Pi rebooted: show
+                # it at once so it can be cleared (BOOTING refuses CLEAR_FAULTS). Motion stays disabled.
+                self._set_state(hw[0], f"boot complete: {hw[1]}")
             elif now - self.boot_time > self.params.boot_timeout_s:
                 missing = [n for n, ok in (("base driver", hw is None), ("navigation", nav_ok)) if not ok]
                 reason = hw[1] if hw else "navigation not ready"
@@ -534,6 +543,12 @@ class AgentCore:
                 self.goal = None
                 self._set_state(AgvState.IDLE, f"goal {view.nav_result.value}")
 
+        if self.control_session and self.control_pc:
+            silent = now - self.pc_heard.get(self.control_pc, -math.inf)
+            if silent > self.params.control_pc_timeout_s:
+                # The PC that granted control is gone (killed, restarted, network): its control lock died with it.
+                self._drop_control(f"PC silent for {silent:.0f} s")
+
         if self.state is AgvState.MANUAL:
             wizard = self._tick_calibration(now)
             if wizard is not None:
@@ -544,6 +559,19 @@ class AgentCore:
                 self.robot.send_teleop(*self._rule_limited(self.teleop_target))
         elif self.calib is not None and not self.calib.finished:
             self._end_calibration(f"AGV left manual control ({self.state.value})")
+
+    def on_pc_heartbeat(self, instance_id: str, now: float) -> None:
+        """A PC heartbeat (informational: nothing but manual control depends on the PC). Manual control is granted
+        through one backend instance; once that instance is silent for `control_pc_timeout_s` the control lock is
+        dropped (the dead-man has already stopped the AGV), so a restarted PC can take control again."""
+        if instance_id not in self.pc_heard and self.pc_heard:
+            self._event("link", "PC backend instance changed" if any(
+                now - t <= self.params.control_pc_timeout_s for t in self.pc_heard.values()) else "PC heard again")
+        elif not self.pc_heard:
+            self._event("link", "PC heard")
+        self.pc_heard[instance_id] = now
+        for i in [i for i, t in self.pc_heard.items() if now - t > 10 * self.params.control_pc_timeout_s]:
+            del self.pc_heard[i]
 
     def set_link(self, info: LinkInfo) -> None:
         """Active network link from the link monitor; a change of link type is a failover event."""
@@ -689,6 +717,8 @@ class AgentCore:
             if self.state not in (AgvState.IDLE, AgvState.PAUSED, AgvState.MANUAL):
                 return False, f"cannot take manual control in {self.state.value}", {}
             self.control_session = session
+            heard = [(t, i) for i, t in self.pc_heard.items() if self.now - t <= self.params.control_pc_timeout_s]
+            self.control_pc = max(heard)[1] if heard else ""
             self.teleop_target = (0.0, 0.0, 0.0)
             self._set_state(AgvState.MANUAL, "manual control", user)
             return True, "control acquired", {}

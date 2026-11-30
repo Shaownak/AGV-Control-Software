@@ -362,6 +362,9 @@ class StopAllMsg(Envelope):
 
 class PcHeartbeat(Envelope):
     backend_version: str = ""
+    instance_id: str = (
+        ""  # new random id every backend start: AGVs drop manual control granted by a gone instance
+    )
 
 
 class CommandRequest(Envelope):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -74,6 +75,9 @@ class FleetLink:
         self._handles: list[Any] = []
         self._stop = threading.Event()
         self._hb_thread: threading.Thread | None = None
+        self.instance_id = (
+            uuid.uuid4().hex
+        )  # in every PC heartbeat: AGVs see a restarted backend as a new instance
 
     # ------------------------------------------------------------ lifecycle
 
@@ -119,7 +123,10 @@ class FleetLink:
         period = 1.0 / self.settings.pc_heartbeat_hz
         while not self._stop.wait(period):
             try:
-                self.session.put(keys.PC_HEARTBEAT, encode(PcHeartbeat(backend_version=BACKEND_VERSION)))
+                self.session.put(
+                    keys.PC_HEARTBEAT,
+                    encode(PcHeartbeat(backend_version=BACKEND_VERSION, instance_id=self.instance_id)),
+                )
             except Exception:
                 log.debug("heartbeat put failed", exc_info=True)
 

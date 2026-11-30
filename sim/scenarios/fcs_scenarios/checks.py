@@ -12,7 +12,7 @@ PASS_MIN_GAP_M = 0.25  # beside the leader while passing: overtake_lateral_clear
 SOAK_STALL_LIMIT_S = 180.0  # an AGV on a mission standing still longer than this = deadlock
 
 
-def _safe(r: sc.Result, min_gap_m: float = 0.0) -> list[str]:
+def safe(r: sc.Result, min_gap_m: float = 0.0) -> list[str]:
     out = []
     if r.metrics.collisions:
         out.append(f"{r.metrics.collisions} collision ticks")
@@ -36,14 +36,14 @@ def _arrived(r: sc.Result, goals: dict[int, tuple[float, float]]) -> list[str]:
 
 
 def check_intersection(r: sc.Result) -> list[str]:
-    out = _safe(r) + _arrived(r, {1: (12, 0), 2: (6, 6)})
+    out = safe(r) + _arrived(r, {1: (12, 0), 2: (6, 6)})
     if r.extra["both_held_ticks"]:
         out.append("both AGVs held zone Z at once")
     return out
 
 
 def check_overtake(r: sc.Result) -> list[str]:
-    out = _safe(r, PASS_MIN_GAP_M) + _arrived(r, {1: (32, 4), 2: (36, 0)})
+    out = safe(r, PASS_MIN_GAP_M) + _arrived(r, {1: (32, 4), 2: (36, 0)})
     if not r.has_event(1, "overtake MERGING -> DONE"):
         out.append("AGV-01 did not complete an overtake")
     if r.extra["lead_order"] != [2, 1]:
@@ -54,7 +54,7 @@ def check_overtake(r: sc.Result) -> list[str]:
 
 
 def check_queue(r: sc.Result) -> list[str]:
-    out = _safe(r, 0.7) + _arrived(r, {1: (32, 4), 2: (36, 0)})  # 0.7 = follow_gap_off_route_m at the turn
+    out = safe(r, 0.7) + _arrived(r, {1: (32, 4), 2: (36, 0)})  # 0.7 = follow_gap_off_route_m at the turn
     if any("overtake" in e for e in r.events[1]):
         out.append("AGV-01 tried to overtake in a lane without passing")
     if r.extra["lead_order"] != [2]:
@@ -63,7 +63,7 @@ def check_queue(r: sc.Result) -> list[str]:
 
 
 def check_breakdown_pass(r: sc.Result) -> list[str]:
-    out = _safe(r, PASS_MIN_GAP_M) + _arrived(r, {1: (28, 0)})
+    out = safe(r, PASS_MIN_GAP_M) + _arrived(r, {1: (28, 0)})
     if not r.has_event(1, "overtake MERGING -> DONE"):
         out.append("AGV-01 did not pass the broken-down AGV")
     if r.final[2] != r.extra["broken_at"]:
@@ -72,7 +72,7 @@ def check_breakdown_pass(r: sc.Result) -> list[str]:
 
 
 def check_breakdown_reroute(r: sc.Result) -> list[str]:
-    out = _safe(r, FOLLOW_MIN_GAP_M) + _arrived(r, {1: (28, 0)})
+    out = safe(r, FOLLOW_MIN_GAP_M) + _arrived(r, {1: (28, 0)})
     if "TRAFFIC-BLOCKED" not in r.alarms_seen[1]:
         out.append("AGV-01 never raised TRAFFIC-BLOCKED")
     if not r.has_event(1, "rerouting around lane BC"):
@@ -83,7 +83,7 @@ def check_breakdown_reroute(r: sc.Result) -> list[str]:
 
 
 def check_person(r: sc.Result) -> list[str]:
-    out = _safe(r) + _arrived(r, {1: (20, 0)})
+    out = safe(r) + _arrived(r, {1: (20, 0)})
     if "DETECTION-STOP" not in r.alarms_seen[1]:
         out.append("the person-stop rule never held the AGV")
     if r.extra["stopped_x"] is None:
@@ -96,7 +96,7 @@ def check_person(r: sc.Result) -> list[str]:
 
 
 def check_soak(r: sc.Result) -> list[str]:
-    out = _safe(r, FOLLOW_MIN_GAP_M)
+    out = safe(r, FOLLOW_MIN_GAP_M)
     if r.extra["deadlock"]:
         out.append(f"deadlock: an AGV stood still > {SOAK_STALL_LIMIT_S:.0f} s ({r.extra['stalled_s']})")
     if any(s != "RUNNING_MISSION" for s in r.extra["states"].values()):
