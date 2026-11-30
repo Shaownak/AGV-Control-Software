@@ -1,5 +1,18 @@
 # docs — specifications and runbooks
 
+## For people running a site (P4.5)
+
+| Document | For | Content |
+|---|---|---|
+| `operator_manual.md` | operators, shift leads | safety, the screens, missions, manual drive, what to do when something goes wrong, Replay |
+| `engineer_guide.md` | site engineers | install PC and AGVs, commission a site (roster, map, routes, missions, rules, calibration), recovery, updates, backups, troubleshooting |
+| `hardware_bringup.md` | engineers, per AGV | checklist from inspection over the Arduino bench test and the safety-chain sign-off to release into the fleet |
+| `pilot_test_plan.md` | pilot lead, safety officer | scope, entry criteria, test cases with pass criteria, metrics, incidents, exit criteria |
+
+Installation and packaging: [../deploy/README.md](../deploy/README.md).
+
+## Specifications
+
 | Document | Content |
 |---|---|
 | `architecture.md` | system overview, deployment, data flows, failure behaviour |

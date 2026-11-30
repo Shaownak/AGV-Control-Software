@@ -1,4 +1,4 @@
-import { Gamepad2, OctagonX, Pause, Play, Power, PowerOff, ShieldCheck } from "lucide-react";
+import { Compass, Eraser, Gamepad2, OctagonX, Pause, Play, Power, PowerOff, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 
 import { useCan } from "../api/permissions";
@@ -32,6 +32,8 @@ export function ContextPanel() {
   const agv = useTelemetry((s) => (selected != null ? s.agvs[selected] : undefined));
   const config = useTelemetry((s) => s.config);
   const canRelease = useCan("release_estop");
+  const canClear = useCan("clear_faults");
+  const canHome = useCan("home_steering");
   const now = useNow();
   const [confirmRelease, setConfirmRelease] = useState(false);
   const [speedDraft, setSpeedDraft] = useState<number | null>(null);
@@ -102,6 +104,30 @@ export function ContextPanel() {
           </Button>
         </div>
 
+        {(st?.state === "FAULT" || st?.state === "HOMING" || estop) && (
+          <div className="space-y-2 rounded-md border border-st-warning/40 p-2" data-testid="recovery">
+            <p className="text-xs text-muted">
+              Recovery: fix the cause, then clear faults (bumper, Arduino link, heartbeat after a reboot) or release the
+              E-stop. Then enable motion and resume, or start the mission again: the AGV never resumes by itself.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                disabled={disabled || !canClear}
+                title={canClear ? "Send a fault clear to the Arduino" : "Clearing faults needs an engineer or admin"}
+                onClick={() => cmd("clear_faults", {}, `${agv.name}: fault clear sent`)}
+              >
+                <Eraser className="h-4 w-4" aria-hidden /> Clear faults
+              </Button>
+              <Button
+                disabled={disabled || !canHome || estop}
+                title={canHome ? "Home both steering modules" : "Homing needs an engineer or admin"}
+                onClick={() => cmd("home_steering", {}, `${agv.name}: homing requested`)}
+              >
+                <Compass className="h-4 w-4" aria-hidden /> Home steering
+              </Button>
+            </div>
+          </div>
+        )}
         <div>
           <div className="mb-1 flex justify-between text-sm">
             <span className="text-muted">Speed limit</span>

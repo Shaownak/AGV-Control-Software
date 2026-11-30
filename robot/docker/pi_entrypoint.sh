@@ -9,7 +9,8 @@ source /opt/fcs/ws/setup.bash
 
 if [ "${1:-launch}" = "launch" ]; then
   shift || true
-  args=("agv_id:=${AGV_ID}" "nav_mode:=${NAV_MODE}")
+  # Fleet API (PC link) on a fixed port, so a PC without multicast can list the AGV in zenoh_connect.
+  args=("agv_id:=${AGV_ID}" "nav_mode:=${NAV_MODE}" "zenoh_listen:=${FLEET_API_LISTEN:-tcp/0.0.0.0:7447}")
   if [ -n "${MAP_YAML}" ]; then
     args+=("map:=${MAP_YAML}")
   fi

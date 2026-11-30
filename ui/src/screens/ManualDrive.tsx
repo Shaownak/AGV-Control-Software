@@ -7,6 +7,7 @@ import { acquireControl, releaseControl } from "../api/queries";
 import { TeleopSocket, type TeleopState } from "../api/teleop";
 import { isStale, useTelemetry } from "../api/telemetry";
 import { StatusBadge } from "../components/StatusBadge";
+import { CameraPanel } from "../components/CameraPanel";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Slider } from "../components/ui/slider";
@@ -137,11 +138,15 @@ export function ManualDrive() {
   return (
     <div className="grid h-full min-h-0 grid-cols-[1fr_22rem] gap-3 p-3">
       <div className="flex min-h-0 flex-col gap-3">
-        <Card className="relative flex min-h-0 grow items-center justify-center">
-          <div className="flex flex-col items-center text-muted">
-            <Video className="h-10 w-10" aria-hidden />
-            <span className="mt-2 text-sm">Camera feed comes with Phase 2 (WebRTC from the AGV)</span>
-          </div>
+        <Card className="relative flex min-h-0 grow flex-col justify-center p-3">
+          {agv ? (
+            <CameraPanel agvId={agv.agv_id} cameras={agv.info?.cameras ?? []} online={agv.online} />
+          ) : (
+            <div className="flex flex-col items-center text-muted">
+              <Video className="h-10 w-10" aria-hidden />
+              <span className="mt-2 text-sm">Pick the AGV to drive to see its cameras.</span>
+            </div>
+          )}
           <FleetMap className="absolute bottom-3 right-3 h-48 w-72 shadow-lg" />
         </Card>
         <Card>

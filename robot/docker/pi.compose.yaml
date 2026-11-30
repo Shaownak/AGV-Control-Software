@@ -1,6 +1,6 @@
 # AGV stack on the Raspberry Pi 5 (copy to the Pi with the image; see deploy/pi/README.md).
 #   docker compose -f pi.compose.yaml up -d
-# Site values go in a .env file next to this file: AGV_ID, NAV_MODE, MAP_YAML.
+# Site values go in a .env file next to this file: AGV_ID, NAV_MODE, MAP_YAML, FLEET_API_LISTEN.
 name: fcs-agv
 
 services:
@@ -14,6 +14,7 @@ services:
       NAV_MODE: ${NAV_MODE:-localization}
       MAP_YAML: ${MAP_YAML:-}
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      FLEET_API_LISTEN: ${FLEET_API_LISTEN:-tcp/0.0.0.0:7447}   # PC: zenoh_connect = ["tcp/<agv-ip>:7447"]
     volumes:
       - /var/lib/fcs:/data      # maps, per-robot config, logs (survives image updates)
     devices:

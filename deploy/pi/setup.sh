@@ -159,6 +159,7 @@ AGV_ID=$AGV_ID
 NAV_MODE=$NAV_MODE
 MAP_YAML=
 ROS_DOMAIN_ID=0
+FLEET_API_LISTEN=tcp/0.0.0.0:7447
 EOF
 missing=()
 for dev in "${DEVICES[@]}"; do
