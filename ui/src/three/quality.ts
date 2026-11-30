@@ -9,14 +9,19 @@ export interface QualitySettings {
   postprocessing: boolean;
   particles: boolean;
   antialias: boolean;
-  /** Max frames per second when idle (no camera motion); 0 = no cap. */
+  /** Image-based lighting from code-made light panels (metal reflections). */
   envLights: boolean;
+  shadowMapSize: number;
+  /** Re-render the shadow map every n-th frame (AGVs move slowly; 1 = every frame). */
+  shadowEvery: number;
+  /** Bloom render scale (fraction of the canvas). */
+  bloomScale: number;
 }
 
 export const QUALITY: Record<Quality, QualitySettings> = {
-  high: { dpr: 2, shadows: true, postprocessing: true, particles: true, antialias: true, envLights: true },
-  balanced: { dpr: 1.25, shadows: true, postprocessing: true, particles: false, antialias: true, envLights: true },
-  performance: { dpr: 1, shadows: false, postprocessing: false, particles: false, antialias: false, envLights: false },
+  high: { dpr: 2, shadows: true, postprocessing: true, particles: true, antialias: true, envLights: true, shadowMapSize: 2048, shadowEvery: 1, bloomScale: 1 },
+  balanced: { dpr: 1.25, shadows: true, postprocessing: true, particles: false, antialias: false, envLights: true, shadowMapSize: 1024, shadowEvery: 3, bloomScale: 0.5 },
+  performance: { dpr: 1, shadows: false, postprocessing: false, particles: false, antialias: false, envLights: false, shadowMapSize: 512, shadowEvery: 4, bloomScale: 0.5 },
 };
 
 let webgl: boolean | null = null;

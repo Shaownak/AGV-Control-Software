@@ -21,6 +21,13 @@ export default tseslint.config(
     },
   },
   {
+    // three.js / React Three Fiber: the scene graph is mutated imperatively inside useFrame and effects (the
+    // documented R3F pattern that keeps 60 fps without React re-renders), which the compiler's immutability rule
+    // cannot model.
+    files: ["src/three/**/*.{ts,tsx}"],
+    rules: { "react-hooks/immutability": "off" },
+  },
+  {
     files: ["**/*.js"],
     ...tseslint.configs.disableTypeChecked,
   },

@@ -19,6 +19,7 @@ import { TitleBar } from "./shell/TitleBar";
 import { useAppearance } from "./shell/useAppearance";
 import { useSoundEvents } from "./sound/useSoundEvents";
 import { useUi, type Screen } from "./store";
+import { detectQuality } from "./three/quality";
 
 // Code-split screens: 3D, charts and the editors load when first opened, so cold start stays fast.
 const ManualDrive = lazy(() => import("./screens/ManualDrive").then((m) => ({ default: m.ManualDrive })));
@@ -71,6 +72,9 @@ function Shell() {
   useShortcuts();
   useSoundEvents();
   useFleetSamplers();
+  useEffect(() => {
+    detectQuality(); // first run: pick the Auto 3D preset from the GPU
+  }, []);
   const screen = useUi((s) => s.screen);
   return (
     <div className="flex h-full flex-col">
