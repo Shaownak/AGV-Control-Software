@@ -19,7 +19,7 @@ export function ConfirmDialog({ open, title, description, confirmLabel, danger =
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fcs-overlay fixed inset-0 z-40 bg-black/55 backdrop-blur-sm" />
-        <DialogPrimitive.Content className="fcs-dialog glass-3 fixed left-1/2 top-1/2 z-50 w-[30rem] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-xl p-6">
+        <DialogPrimitive.Content className="fcs-dialog glass-3 fixed left-1/2 top-[calc(50%+3.25rem)] z-50 max-h-[calc(100vh-9rem)] w-[30rem] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl p-6">
           <DialogPrimitive.Title className="text-heading font-semibold">{title}</DialogPrimitive.Title>
           <DialogPrimitive.Description asChild>
             <div className="mt-2 text-sm leading-relaxed text-muted">{description}</div>

@@ -216,9 +216,10 @@ export function CommandPalette() {
   };
 
   return (
+    // The palette opens below the title + command bar (104 px, z 80 with STOP ALL), never behind it.
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-[70] flex items-start justify-center pt-[12vh]">
+        <div className="fixed inset-0 z-[70] flex items-start justify-center pt-[max(12vh,8rem)]">
           <motion.div
             className="absolute inset-0 bg-black/50 backdrop-blur-sm"
             initial={{ opacity: 0 }}
@@ -253,11 +254,11 @@ export function CommandPalette() {
                 aria-expanded="true"
                 aria-controls="palette-results"
                 aria-activedescendant={results[active] ? `pal-${results[active].id}` : undefined}
-                className="h-14 grow !border-0 !bg-transparent text-body !shadow-none outline-none"
+                className="h-14 grow !border-0 !bg-transparent text-body !shadow-none !outline-none"
               />
               <Kbd>Esc</Kbd>
             </div>
-            <ul id="palette-results" role="listbox" aria-label="Results" className="max-h-[50vh] overflow-y-auto p-2">
+            <ul id="palette-results" role="listbox" aria-label="Results" className="max-h-[min(50vh,calc(100vh-15rem))] overflow-y-auto p-2">
               {results.length === 0 && <li className="px-3 py-8 text-center text-sm text-muted">Nothing matches “{q}”.</li>}
               {results.map((r, i) => {
                 const header = i === 0 || results[i - 1]?.group !== r.group ? r.group : null;

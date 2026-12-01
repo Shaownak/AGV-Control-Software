@@ -23,3 +23,17 @@ for (const screen of SCREENS) {
     expect(await page.locator("nav[aria-label=Screens]").evaluate((n) => n.getBoundingClientRect().width)).toBeLessThan(80);
   });
 }
+
+test("search palette opens below the command bar on a 1280x720 laptop", async ({ page }) => {
+  await mockBackend(page);
+  await prepare(page, "dark", "fleet");
+  await page.goto("/?splash=0");
+  await page.locator("main#main").waitFor();
+  await page.keyboard.press("Control+k");
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor();
+  await page.waitForTimeout(400); // entry animation
+  const top = await dialog.evaluate((d) => d.getBoundingClientRect().top);
+  const barBottom = await page.getByTestId("stop-all").evaluate((b) => (b.closest("header") ?? b).getBoundingClientRect().bottom);
+  expect(top).toBeGreaterThanOrEqual(barBottom);
+});
