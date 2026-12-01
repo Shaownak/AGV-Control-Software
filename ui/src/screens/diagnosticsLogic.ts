@@ -62,3 +62,12 @@ export function formatUptime(seconds: number | null | undefined): string {
   if (h > 0) return `${h} h ${m} min`;
   return `${m} min`;
 }
+
+/** Overall health score 0..100 from the checks (ok 100, warn 60, stale 40, error 0); null without checks. Pure. */
+export function healthScore(checks: readonly { level: HealthLevel }[]): number | null {
+  if (!checks.length) return null;
+  const pts: Record<HealthLevel, number> = { ok: 100, warn: 60, stale: 40, error: 0 };
+  const avg = checks.reduce((a, c) => a + pts[c.level], 0) / checks.length;
+  // Any error caps the score: one broken component is never "mostly healthy".
+  return Math.round(checks.some((c) => c.level === "error") ? Math.min(avg, 45) : avg);
+}

@@ -368,7 +368,7 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
 - [x] UI.9 Map Studio editor feel (floating tool palette, validation cards, publish progress)
 - [x] UI.10 Missions visual step timeline (drag and drop, icons, live progress)
 - [x] UI.11 Tuning wizard (step bar, 3D part highlight, large plots, versions)
-- [ ] UI.12 Diagnostics (health gauge, component list, 3D fault hotspots, fault cards, animated self-test, logs)
+- [x] UI.12 Diagnostics (health gauge, component list, 3D fault hotspots, fault cards, animated self-test, logs)
 - [ ] UI.13 Settings sections incl. Appearance & Branding, Sound, Quality (live previews) + Replay restyle
 - [ ] UI.14 Design-system showcase page (dev only, both themes)
 - [ ] UI.15 Playwright: visual screenshots per screen x theme, STOP ALL from every screen

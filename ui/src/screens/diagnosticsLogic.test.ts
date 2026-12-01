@@ -52,3 +52,13 @@ describe("diagnostics helpers", () => {
     expect(formatUptime(undefined)).toBe("–");
   });
 });
+
+describe("health score", () => {
+  it("averages the checks and caps the score when anything is broken", async () => {
+    const { healthScore } = await import("./diagnosticsLogic");
+    expect(healthScore([])).toBeNull();
+    expect(healthScore([{ level: "ok" }, { level: "ok" }])).toBe(100);
+    expect(healthScore([{ level: "ok" }, { level: "warn" }])).toBe(80);
+    expect(healthScore([{ level: "ok" }, { level: "ok" }, { level: "ok" }, { level: "error" }])).toBe(45);
+  });
+});
