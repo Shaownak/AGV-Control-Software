@@ -3,6 +3,11 @@
 // again).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Download, Plus, Send, Trash2, UserPlus, XCircle } from "lucide-react";
+import { Bot, Cog, DatabaseBackup, Gauge, Palette, Users, Volume2, Wifi } from "lucide-react";
+import { motion } from "motion/react";
+import { MOTION } from "../design-system/tokens";
+import { cn } from "../lib/utils";
+import { AppearanceSection, GeneralSection, NetworkSection, QualitySection, SoundSection } from "./SettingsSections";
 import { useState } from "react";
 
 import { useAuth } from "../api/auth";
@@ -393,16 +398,61 @@ function BackupCard() {
   );
 }
 
+type Section = "general" | "appearance" | "sound" | "quality" | "users" | "agvs" | "network" | "backup";
+
+const SECTIONS: { id: Section; label: string; icon: typeof Cog }[] = [
+  { id: "general", label: "General", icon: Cog },
+  { id: "appearance", label: "Appearance & Branding", icon: Palette },
+  { id: "sound", label: "Sound", icon: Volume2 },
+  { id: "quality", label: "Quality / Performance", icon: Gauge },
+  { id: "users", label: "Users & Roles", icon: Users },
+  { id: "agvs", label: "AGVs & detection rules", icon: Bot },
+  { id: "network", label: "Network", icon: Wifi },
+  { id: "backup", label: "Backup", icon: DatabaseBackup },
+];
+
 export function Settings() {
   const canEdit = useCan("edit_maps");
+  const [section, setSection] = useState<Section>("general");
   return (
-    <div className="grid h-full grid-cols-1 gap-3 overflow-y-auto p-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,2.2fr)]">
-      <div className="space-y-3">
-        <RosterCard canEdit={canEdit} />
-        <UsersCard />
-        <BackupCard />
-      </div>
-      <RulesCard canEdit={canEdit} />
+    <div className="grid h-full min-h-0 grid-cols-[15rem_minmax(0,1fr)] gap-3 p-3">
+      <nav className="glass-1 flex flex-col gap-0.5 rounded-xl p-2" aria-label="Settings sections">
+        {SECTIONS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setSection(id)}
+            aria-current={section === id ? "page" : undefined}
+            data-sfx="tick"
+            className={cn(
+              "relative flex h-10 items-center gap-2.5 rounded-lg px-3 text-left text-sm transition-colors",
+              section === id ? "bg-accent/12 font-medium text-fg" : "text-muted hover:bg-panel-2 hover:text-fg",
+            )}
+          >
+            {section === id && <motion.span layoutId="settings-active" className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-accent" transition={MOTION.spring} />}
+            <Icon className={cn("h-4 w-4", section === id && "text-accent-strong")} aria-hidden />
+            {label}
+          </button>
+        ))}
+      </nav>
+      <motion.div key={section} className="min-h-0 overflow-y-auto pr-1" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: MOTION.base, ease: MOTION.ease }}>
+        <div className="mx-auto max-w-4xl space-y-4 pb-6">
+          <h2 className="text-title font-semibold">{SECTIONS.find((x) => x.id === section)?.label}</h2>
+          {section === "general" && <GeneralSection />}
+          {section === "appearance" && <AppearanceSection />}
+          {section === "sound" && <SoundSection />}
+          {section === "quality" && <QualitySection />}
+          {section === "users" && <UsersCard />}
+          {section === "agvs" && (
+            <>
+              <RosterCard canEdit={canEdit} />
+              <RulesCard canEdit={canEdit} />
+            </>
+          )}
+          {section === "network" && <NetworkSection />}
+          {section === "backup" && <BackupCard />}
+        </div>
+      </motion.div>
     </div>
   );
 }

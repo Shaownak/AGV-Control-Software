@@ -369,7 +369,7 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
 - [x] UI.10 Missions visual step timeline (drag and drop, icons, live progress)
 - [x] UI.11 Tuning wizard (step bar, 3D part highlight, large plots, versions)
 - [x] UI.12 Diagnostics (health gauge, component list, 3D fault hotspots, fault cards, animated self-test, logs)
-- [ ] UI.13 Settings sections incl. Appearance & Branding, Sound, Quality (live previews) + Replay restyle
+- [x] UI.13 Settings sections incl. Appearance & Branding, Sound, Quality (live previews) + Replay restyle
 - [ ] UI.14 Design-system showcase page (dev only, both themes)
 - [ ] UI.15 Playwright: visual screenshots per screen x theme, STOP ALL from every screen
 - [ ] UI.16 Verification: every screen against fake_agv (faults, E-stop, critical alarm, offline/online, overtaking), dark/light, Performance + reduced motion; fps + cold start numbers; tests/lint/typecheck; .msi build
