@@ -6,7 +6,7 @@
 import { CameraControls, ContactShadows, Grid, Html, Sparkles } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Bloom, EffectComposer, Vignette } from "@react-three/postprocessing";
-import { Crosshair, LocateFixed, Radar, Route, Video } from "lucide-react";
+import { Crosshair, Factory, LocateFixed, Radar, Route, Video } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 
@@ -17,13 +17,15 @@ import { Button } from "../components/ui/button";
 import { currentAccent, STATUS_HEX } from "../design-system/tokens";
 import type { RouteGraph } from "../generated/fleet_api";
 import { cn } from "../lib/utils";
-import { fetchOccupancy, mapExtent, type OccGrid, type Rect } from "../map/mapData";
-import { motionReduced } from "../prefs";
+import { fetchOccupancy, mapExtent, mergeRects, type OccGrid, type Rect } from "../map/mapData";
+import { motionReduced, usePrefs, type FloorStyle } from "../prefs";
 import { statusLook, type Tone } from "../status";
 import { useUi } from "../store";
 import { AgvModel } from "./AgvModel";
 import { useQualitySettings, type QualitySettings } from "./quality";
 import { StaticEnvironment } from "./StaticEnvironment";
+import { factoryLayout } from "./factory";
+import { FactoryFloor } from "./FactoryScene";
 import { LidarField, Lanes, LockZones, MapFloor, Pads, PassingCorridors, PathRibbon, Walls } from "./SceneParts";
 
 const DEFAULT_EXTENT: Rect = [0, 0, 30, 20];
@@ -237,17 +239,17 @@ function ShadowThrottle({ every }: { every: number }) {
   return null;
 }
 
-function SceneBackground({ dark }: { dark: boolean }) {
+function SceneBackground({ dark, factory = false }: { dark: boolean; factory?: boolean }) {
   const scene = useThree((s) => s.scene);
   useEffect(() => {
-    const c = new THREE.Color(dark ? "#0a0a0a" : "#ececed");
+    const c = new THREE.Color(factory ? (dark ? "#141517" : "#d9dbde") : dark ? "#0a0a0a" : "#ececed");
     scene.background = c;
     scene.fog = new THREE.Fog(c, 30, 95);
-  }, [dark, scene]);
+  }, [dark, factory, scene]);
   return null;
 }
 
-function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, quality, animate, showPaths, scanFor }: {
+function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, quality, animate, showPaths, scanFor, floor }: {
   graph: RouteGraph | null;
   grid: OccGrid | null;
   extent: Rect;
@@ -259,18 +261,26 @@ function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, qual
   animate: boolean;
   showPaths: boolean;
   scanFor: number | null;
+  floor: FloorStyle;
 }) {
   const actors = useActors();
+  const factory = floor === "factory";
+  // Factory dressing from the real map, or a synthetic hall around the graph and the AGVs when there is no map.
+  const layout = useMemo(() => {
+    if (!factory) return null;
+    const pts = Object.values(useTelemetry.getState().agvs).flatMap((a) => (a.status?.pose ? [[a.status.pose.x ?? 0, a.status.pose.y ?? 0] as [number, number]] : []));
+    return factoryLayout(grid ? mergeRects(grid) : null, grid ? mapExtent(grid.meta) : null, graph, pts);
+  }, [factory, grid, graph]);
   const selected = useUi((s) => s.selected);
   const select = useUi((s) => s.select);
   const accent = currentAccent();
   const [x0, y0, x1, y1] = extent;
   return (
     <>
-      <SceneBackground dark={dark} />
+      <SceneBackground dark={dark} factory={factory} />
       {quality.shadows && <ShadowThrottle every={quality.shadowEvery} />}
       <CameraRig extent={extent} follow={follow} resetSignal={resetSignal} reduced={!animate} />
-      <hemisphereLight args={[dark ? "#d4d4d4" : "#ffffff", dark ? "#0a0a0a" : "#d4d4d8", dark ? 0.55 : 1.0]} />
+      <hemisphereLight args={[factory ? "#fff6e8" : dark ? "#d4d4d4" : "#ffffff", dark ? "#0a0a0a" : "#d4d4d8", factory ? (dark ? 1.1 : 1.3) : dark ? 0.55 : 1.0]} />
       <directionalLight
         position={[x1 + 6, 18, -(y0 - 6)]}
         intensity={dark ? 1.6 : 2.2}
@@ -283,6 +293,7 @@ function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, qual
         shadow-bias={-0.0004}
       />
       {quality.envLights && <StaticEnvironment intensity={dark ? 0.55 : 0.8} />}
+      {!factory && (
       <Grid
         position={[(x0 + x1) / 2, 0, -(y0 + y1) / 2]}
         args={[200, 200]}
@@ -296,10 +307,17 @@ function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, qual
         fadeStrength={1.5}
         infiniteGrid
       />
-      <MapFloor extent={extent} dark={dark} />
-      {grid && <Walls grid={grid} dark={dark} />}
-      <Lanes graph={graph} accent={dark ? "#d4d4d4" : "#27272a"} animate={animate} dark={dark} />
-      <Pads graph={graph} dark={dark} />
+      )}
+      {factory && layout ? (
+        <FactoryFloor layout={layout} graph={graph} dark={dark} />
+      ) : (
+        <>
+          <MapFloor extent={extent} dark={dark} />
+          {grid && <Walls grid={grid} dark={dark} />}
+          <Lanes graph={graph} accent={dark ? "#d4d4d4" : "#27272a"} animate={animate} dark={dark} />
+          <Pads graph={graph} dark={dark} />
+        </>
+      )}
       <LockZones graph={graph} dark={dark} />
       <PassingCorridors graph={graph} animate={animate} />
       {showPaths && actors.filter((a) => a.tone !== "offline").map((a) => <PathRibbon key={a.id} agvId={a.id} color={accent} />)}
@@ -344,6 +362,8 @@ export function FleetScene3D({ className }: { className?: string }) {
   const [reset, setReset] = useState(0);
   const followName = useTelemetry((s) => (follow != null ? s.agvs[follow]?.name : undefined));
   const dark = theme === "dark";
+  const floor = usePrefs((s) => s.floorStyle);
+  const setFloor = usePrefs((s) => s.setFloorStyle);
 
   return (
     <div className={cn("glass-1 relative overflow-hidden rounded-xl", className)} data-testid="fleet-3d">
@@ -368,10 +388,14 @@ export function FleetScene3D({ className }: { className?: string }) {
           animate={animate}
           showPaths={showPaths}
           scanFor={showScan ? selected : null}
+          floor={floor}
         />
       </Canvas>
 
       <div className="absolute right-3 top-3 flex gap-1.5">
+        <Button size="sm" variant={floor === "factory" ? "primary" : "default"} onClick={() => setFloor(floor === "factory" ? "schematic" : "factory")} aria-pressed={floor === "factory"} title="Realistic factory floor (synthetic when there is no floor map) or the schematic map">
+          <Factory className="h-4 w-4" aria-hidden /> Factory
+        </Button>
         <Button size="sm" variant={showPaths ? "primary" : "default"} onClick={togglePaths} aria-pressed={showPaths}>
           <Route className="h-4 w-4" aria-hidden /> Paths
         </Button>
@@ -394,6 +418,11 @@ export function FleetScene3D({ className }: { className?: string }) {
         </Button>
       </div>
 
+      {floor === "factory" && !grid && (
+        <div className="absolute bottom-12 left-3 rounded-md border border-border bg-panel-3/90 px-2.5 py-1 text-xs text-muted">
+          No floor map yet: synthetic factory layout around the route graph
+        </div>
+      )}
       {follow != null && (
         <div className="absolute left-1/2 top-3 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border-strong bg-panel-3 px-3 py-1.5 text-sm shadow-lg backdrop-blur">
           <LocateFixed className="h-4 w-4 text-fg" aria-hidden />

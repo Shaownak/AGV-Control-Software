@@ -400,6 +400,17 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   speed and facts, then a "More actions" list; AGV Detail hero leads with the primary action. Cards: 20 px padding.
   Unit 116, Playwright 32, lint and typecheck clean; baselines refreshed.
 
+- [x] UI.20 Factory floor view + tactile buttons (user review): new "Factory" floor style (default; toggle in the 2D
+  toolbar, the 3D toolbar and the cockpit; Map Studio keeps the schematic map): polished concrete with 5 m joints,
+  painted lane markings (yellow edges, white arrows / centre dashes, station / charger / dock boxes), pallet racking
+  with cartons, building walls with kick band, steel columns with yellow guards - built from the floor map (occupied
+  blocks at the edge = walls, inside = racks) or, with no map, a synthetic hall around the route graph and AGVs with
+  rack rows kept clear of every lane (`three/factory.ts`, tested; notice shown). Instanced meshes (a few draw calls).
+  Buttons rebuilt as tactile surfaces (`btn-*` utilities: inner top highlight, hairline border, soft shadow, pressed
+  state; tinted status buttons with a faint inner ring; 10 px radius) and applied to the top-bar icons, alarm bell,
+  search field, tab pills and STOP ALL; cockpit gamepad status icon-only. Unit 119, Playwright 32, lint and typecheck
+  clean; baselines refreshed.
+
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
 Control", polished light theme, white-label branding), a new shell (frameless window with Mica, custom title bar,

@@ -4,9 +4,9 @@
 // Lets PixiJS run under the app's strict CSP (no 'unsafe-eval'); the name of the module is misleading.
 import "pixi.js/unsafe-eval";
 
-import { Crosshair, Radar, Route } from "lucide-react";
+import { Crosshair, Factory, Radar, Route } from "lucide-react";
 import { Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useAuth } from "../api/auth";
 import type { AgvState, RouteGraph } from "../generated/fleet_api";
@@ -14,6 +14,9 @@ import { isStale, useTelemetry } from "../api/telemetry";
 import { Button } from "../components/ui/button";
 import { apiBase } from "../lib/config";
 import { laneAt, type Selection } from "./graphEdit";
+import { mergeRects, occupancyFromGray, type Rect } from "./mapData";
+import { factoryLayout, type FactoryLayout } from "../three/factory";
+import { usePrefs } from "../prefs";
 import { cn } from "../lib/utils";
 import { TONE_CLASS, statusLook } from "../status";
 import { useUi } from "../store";
@@ -138,7 +141,7 @@ export function styleMapPixels(gray: Uint8ClampedArray, dark: boolean, occupiedT
   return out;
 }
 
-async function loadMapTexture(mapId: string, version: number | undefined, token: string, dark: boolean): Promise<{ meta: MapMeta; texture: Texture } | null> {
+async function loadMapTexture(mapId: string, version: number | undefined, token: string, dark: boolean): Promise<{ meta: MapMeta; texture: Texture; rects: Rect[] | null } | null> {
   const headers = { Authorization: `Bearer ${token}` };
   const q = version ? `?version=${version}` : "";
   const metaRes = await fetch(`${apiBase()}/api/v1/maps/${encodeURIComponent(mapId)}${q}`, { headers });
@@ -151,12 +154,14 @@ async function loadMapTexture(mapId: string, version: number | undefined, token:
   canvas.width = bitmap.width;
   canvas.height = bitmap.height;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return { meta, texture: Texture.from(bitmap) };
+  if (!ctx) return { meta, texture: Texture.from(bitmap), rects: null };
   ctx.drawImage(bitmap, 0, 0);
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  // Occupied cells as rectangles for the "Factory" floor style (walls and racks drawn as a hall).
+  const rects = mergeRects(occupancyFromGray(img.data, canvas.width, canvas.height, meta, 2));
   img.data.set(styleMapPixels(img.data, dark));
   ctx.putImageData(img, 0, 0);
-  return { meta, texture: Texture.from(canvas) };
+  return { meta, texture: Texture.from(canvas), rects };
 }
 
 function mapBounds(m: MapMeta): Bounds {
@@ -183,6 +188,9 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
   const userMoved = useRef(false);
   const boundsRef = useRef<Bounds>(DEFAULT_BOUNDS);
   const { showScan, showPaths, toggleScan, togglePaths } = useUi();
+  const floorStyle = usePrefs((s) => s.floorStyle);
+  const [synthetic, setSynthetic] = useState(false);
+  const setFloorStyle = usePrefs((s) => s.setFloorStyle);
 
   useEffect(() => {
     const el = host.current;
@@ -197,6 +205,9 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
 
     const world = new Container();
     const grid = new Graphics();
+    const factoryLayer = new Graphics();
+    let mapRects: Rect[] | null = null;
+    let layoutCache: { key: unknown[]; layout: FactoryLayout } | null = null;
     const paths = new Graphics();
     const scan = new Graphics();
     const graphLayer = new Graphics();
@@ -230,7 +241,60 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
       const SELECT_COLOR = ink(dark);
       const gridColor = dark ? 0x1f1f1f : 0xe4e4e7;
 
+      // "Factory" floor style (fleet and cockpit views; Map Studio keeps the schematic map for editing).
+      const factory = usePrefs.getState().floorStyle === "factory" && propsRef.current.map === undefined && !propsRef.current.editor;
+      factoryLayer.clear();
+      if (factory) {
+        const graphNow = propsRef.current.graph;
+        const ext: Rect | null = mapMeta ? mapBounds(mapMeta) : null;
+        if (!layoutCache || layoutCache.key[0] !== mapRects || layoutCache.key[1] !== graphNow) {
+          const pts = drawn.map((a) => [a.x, a.y] as [number, number]);
+          layoutCache = { key: [mapRects, graphNow], layout: factoryLayout(mapRects, ext, graphNow, pts) };
+          if (!mapMeta) {
+            boundsRef.current = layoutCache.layout.extent;
+            if (!userMoved.current) fitRequested.current = true;
+          }
+        }
+        const L = layoutCache.layout;
+        setSynthetic(L.synthetic);
+        const rectPx = ([rx0, ry0, rx1, ry1]: Rect) => {
+          const [sx0, sy0] = worldToScreen(view, rx0, ry1);
+          const [sx1, sy1] = worldToScreen(view, rx1, ry0);
+          return [sx0, sy0, Math.max(1, sx1 - sx0), Math.max(1, sy1 - sy0)] as const;
+        };
+        // concrete slab + 5 m expansion joints
+        factoryLayer.rect(...rectPx(L.extent)).fill({ color: dark ? 0x2e2e2c : 0xd3d1cb });
+        const [fx0, fy0, fx1, fy1] = L.extent;
+        for (let jx = Math.ceil(fx0 / 5) * 5; jx <= fx1; jx += 5) {
+          const [a1, b1] = worldToScreen(view, jx, fy0);
+          const [, b2] = worldToScreen(view, jx, fy1);
+          factoryLayer.moveTo(a1, b1).lineTo(a1, b2);
+        }
+        for (let jy = Math.ceil(fy0 / 5) * 5; jy <= fy1; jy += 5) {
+          const [a1, b1] = worldToScreen(view, fx0, jy);
+          const [a2] = worldToScreen(view, fx1, jy);
+          factoryLayer.moveTo(a1, b1).lineTo(a2, b1);
+        }
+        factoryLayer.stroke({ width: 1, color: dark ? 0x1f1f1e : 0xa8a6a0, alpha: 0.7 });
+        // racks: orange beam frame, blue uprights at the ends, cartons inside
+        for (const r of L.racks) {
+          const [rx, ry, rw, rh] = rectPx(r);
+          factoryLayer.rect(rx, ry, rw, rh).fill({ color: 0xb88a55 }).stroke({ width: Math.max(1, view.scale * 0.06), color: 0xe8731a });
+          const u = Math.max(2, view.scale * 0.1);
+          factoryLayer.rect(rx, ry, u, rh).rect(rx + rw - u, ry, u, rh).fill({ color: 0x1f4e8c });
+        }
+        for (const w of L.walls) factoryLayer.rect(...rectPx(w)).fill({ color: dark ? 0x6b6b6e : 0x3f3f42 });
+        for (const [cx2, cy2] of L.columns) {
+          const [sx, sy] = worldToScreen(view, cx2, cy2);
+          const c = Math.max(3, view.scale * 0.35);
+          factoryLayer.rect(sx - c / 2, sy - c / 2, c, c).fill({ color: 0xf2c230 }).stroke({ width: 1, color: 0x2a2a2a });
+        }
+      }
+      grid.visible = !factory;
+      if (!factory) setSynthetic(false);
+
       // Map image
+      if (mapSprite) mapSprite.visible = !factory;
       if (mapSprite && mapMeta) {
         const [left, top] = worldToScreen(view, mapMeta.origin.x, mapMeta.origin.y + mapMeta.height * mapMeta.resolution_m);
         mapSprite.position.set(left, top);
@@ -309,6 +373,17 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
               graphLayer.moveTo(ax + ox, ay + oy).lineTo(bx + ox, by + oy).moveTo(ax - ox, ay - oy).lineTo(bx - ox, by - oy).stroke({ width: 1.5, color: PASSING_COLOR, alpha: 0.7 });
             }
             graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: bad ? 3 : 2, color: bad ? PROBLEM_COLOR : warn ? WARN_COLOR : ink(dark), alpha: 0.85 });
+          } else if (usePrefs.getState().floorStyle === "factory" && propsRef.current.map === undefined) {
+            // painted floor markings: yellow lane edges, white centre line
+            const half = (lane.width_m / 2) * view.scale;
+            const nx = -(by - ay);
+            const ny = bx - ax;
+            const nl = Math.hypot(nx, ny) || 1;
+            const ox = (nx / nl) * half;
+            const oy = (ny / nl) * half;
+            const lw = Math.max(1.5, view.scale * 0.09);
+            graphLayer.moveTo(ax + ox, ay + oy).lineTo(bx + ox, by + oy).moveTo(ax - ox, ay - oy).lineTo(bx - ox, by - oy).stroke({ width: lw, color: 0xf2c230, alpha: 0.95 });
+            graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: Math.max(1, lw * 0.7), color: 0xf2f2f0, alpha: lane.direction === "one_way" ? 0.0 : 0.6 });
           } else {
             const widthPx = Math.max(2, Math.min(lane.width_m * view.scale * 0.25, 10));
             graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: widthPx, color: lane.passing_allowed ? (dark ? 0x22c55e : 0x15803d) : dark ? 0x8a8a8a : 0x52525b, alpha: dark ? 0.4 : 0.5 });
@@ -504,6 +579,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
           mapMeta = null;
           if (res) {
             mapMeta = res.meta;
+            mapRects = res.rects;
             mapSprite = new Sprite(res.texture);
             world.addChildAt(mapSprite, 0);
             boundsRef.current = mapBounds(res.meta);
@@ -606,7 +682,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
       }
       initialized = true;
       el.appendChild(app.canvas);
-      world.addChild(grid, graphLayer, paths, scan, goalLayer, agvLayer, labelLayer);
+      world.addChild(factoryLayer, grid, graphLayer, paths, scan, goalLayer, agvLayer, labelLayer);
       app.stage.addChild(world);
       app.canvas.addEventListener("pointerdown", onDown);
       app.canvas.addEventListener("pointermove", onMove);
@@ -631,8 +707,18 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
   return (
     <div className={cn("glass-1 relative overflow-hidden rounded-xl", className)}>
       <div ref={host} className="absolute inset-0" aria-label="Live fleet map" role="img" />
+      {synthetic && toolbar && (
+        <div className="absolute bottom-3 left-3 rounded-md border border-border bg-panel-3/90 px-2.5 py-1 text-xs text-muted">
+          No floor map yet: synthetic factory layout around the route graph
+        </div>
+      )}
       {toolbar && (
       <div className="absolute right-2 top-2 flex gap-1">
+        {map === undefined && (
+          <Button size="sm" variant={floorStyle === "factory" ? "primary" : "default"} onClick={() => setFloorStyle(floorStyle === "factory" ? "schematic" : "factory")} aria-pressed={floorStyle === "factory"} title="Realistic factory floor (synthetic when there is no floor map) or the schematic map">
+            <Factory className="h-4 w-4" aria-hidden /> Factory
+          </Button>
+        )}
         <Button size="sm" variant={showPaths ? "primary" : "default"} onClick={togglePaths} aria-pressed={showPaths}>
           <Route className="h-4 w-4" aria-hidden /> Paths
         </Button>

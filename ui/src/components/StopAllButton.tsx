@@ -36,13 +36,12 @@ export function StopAllButton({ compact = false }: { compact?: boolean }) {
       aria-busy={busy}
       data-testid="stop-all"
       className={cn(
-        "no-drag pointer-events-auto relative z-[100] inline-flex shrink-0 items-center gap-2 overflow-hidden rounded-md font-semibold tracking-[0.06em] text-white",
-        "border border-[#b91c1c] bg-[#dc2626] shadow-[0_1px_2px_rgb(0_0_0/0.4)]",
-        "transition-[background-color,transform] duration-100 hover:bg-[#c42020] active:scale-[0.97]",
+        "btn-solid-danger no-drag pointer-events-auto relative z-[100] inline-flex shrink-0 items-center gap-2 overflow-hidden rounded-[10px] font-semibold tracking-[0.06em]",
+        "transition-[background-color,box-shadow] duration-100",
         compact ? "h-10 px-4 text-sm" : "h-11 px-5 text-base",
       )}
     >
-      {pulse > 0 && <span key={pulse} className="fcs-stop-ripple pointer-events-none absolute inset-0 rounded-lg" aria-hidden />}
+      {pulse > 0 && <span key={pulse} className="fcs-stop-ripple pointer-events-none absolute inset-0 rounded-[10px]" aria-hidden />}
       <OctagonX className={compact ? "h-5 w-5" : "h-6 w-6"} aria-hidden />
       STOP ALL
     </button>

@@ -8,11 +8,14 @@ import { useAuth } from "../api/auth";
 import { useRouteGraphForMap } from "../api/queries";
 import { isStale, useTelemetry } from "../api/telemetry";
 import { STATUS_HEX } from "../design-system/tokens";
-import { fetchOccupancy, mapExtent, type OccGrid } from "../map/mapData";
-import { motionReduced } from "../prefs";
+import { fetchOccupancy, mapExtent, mergeRects, type OccGrid } from "../map/mapData";
+import { motionReduced, usePrefs } from "../prefs";
+import { useMemo } from "react";
 import { statusLook } from "../status";
 import { AgvModel } from "./AgvModel";
 import { useQualitySettings } from "./quality";
+import { factoryLayout } from "./factory";
+import { FactoryFloor } from "./FactoryScene";
 import { Lanes, MapFloor, Pads, Walls } from "./SceneParts";
 import { StaticEnvironment } from "./StaticEnvironment";
 
@@ -91,17 +94,29 @@ export function ChaseView({ agvId, className }: { agvId: number; className?: str
     return () => ctl.abort();
   }, [mapId, token]);
   const extent = grid ? mapExtent(grid.meta) : ([0, 0, 30, 20] as [number, number, number, number]);
+  const factory = usePrefs((s) => s.floorStyle) === "factory";
+  const layout = useMemo(() => {
+    if (!factory) return null;
+    const pts = Object.values(useTelemetry.getState().agvs).flatMap((a) => (a.status?.pose ? [[a.status.pose.x ?? 0, a.status.pose.y ?? 0] as [number, number]] : []));
+    return factoryLayout(grid ? mergeRects(grid) : null, grid ? mapExtent(grid.meta) : null, graph.data ?? null, pts);
+  }, [factory, grid, graph.data]);
   return (
     <div className={className}>
       <Canvas dpr={[1, Math.min(settings.dpr, 1.25)]} camera={{ fov: 62, near: 0.05, far: 120, position: [0, 2, 0] }} gl={{ antialias: true }} aria-label="Chase view of the driven AGV" role="img">
-        <Background color="#0a0a0a" />
-        <hemisphereLight args={["#d4d4d4", "#0a0a0a", 0.7]} />
-        <directionalLight position={[10, 15, 5]} intensity={1.6} />
+        <Background color={factory ? "#141517" : "#0a0a0a"} />
+        <hemisphereLight args={[factory ? "#fff6e8" : "#d4d4d4", "#0a0a0a", factory ? 1.15 : 0.7]} />
+        <directionalLight position={[10, 15, 5]} intensity={factory ? 1.9 : 1.6} />
         {settings.envLights && <StaticEnvironment intensity={0.5} />}
-        <MapFloor extent={extent} dark />
-        {grid && <Walls grid={grid} dark />}
-        <Lanes graph={graph.data ?? null} accent="#d4d4d4" animate={animate} />
-        <Pads graph={graph.data ?? null} dark />
+        {layout ? (
+          <FactoryFloor layout={layout} graph={graph.data ?? null} dark />
+        ) : (
+          <>
+            <MapFloor extent={extent} dark />
+            {grid && <Walls grid={grid} dark />}
+            <Lanes graph={graph.data ?? null} accent="#d4d4d4" animate={animate} />
+            <Pads graph={graph.data ?? null} dark />
+          </>
+        )}
         {ids &&
           ids.split("|").map((k) => {
             const [id, tone] = k.split(":");

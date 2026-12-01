@@ -435,3 +435,55 @@ html.vibrant body {
 .fcs-chart .u-legend td, .fcs-chart .u-legend th { padding: 2px 8px 2px 0; }
 .fcs-chart .u-legend .u-value { font-family: var(--font-mono); color: var(--fcs-fg); }
 .fcs-chart .u-cursor-x, .fcs-chart .u-cursor-y { border-color: var(--fcs-border-strong) !important; }
+
+/* --- Buttons (UI.20): tactile, quiet surfaces. Inner top highlight + hairline border + soft drop shadow; pressing
+   sinks the button (inner shadow). Tuned per theme through these variables. ------------------------------------- */
+:root,
+.light {
+  --btn-bg: #ffffff;
+  --btn-bg-hover: #f6f6f7;
+  --btn-border: rgb(0 0 0 / 0.11);
+  --btn-border-hover: rgb(0 0 0 / 0.2);
+  --btn-shadow: 0 1px 2px rgb(0 0 0 / 0.07), inset 0 -1px 0 rgb(0 0 0 / 0.04);
+  --btn-press: inset 0 1px 2px rgb(0 0 0 / 0.12);
+  --btn-primary-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.25), 0 0 0 1px rgb(0 0 0 / 0.85);
+}
+.dark {
+  --btn-bg: #1a1a1c;
+  --btn-bg-hover: #222225;
+  --btn-border: rgb(255 255 255 / 0.09);
+  --btn-border-hover: rgb(255 255 255 / 0.17);
+  --btn-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.55);
+  --btn-press: inset 0 1px 3px rgb(0 0 0 / 0.6);
+  --btn-primary-shadow: inset 0 1px 0 rgb(255 255 255 / 0.85), inset 0 -1px 0 rgb(0 0 0 / 0.16), 0 1px 2px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(0 0 0 / 0.7);
+}
+@utility btn-secondary {
+  background: var(--btn-bg);
+  border: 1px solid var(--btn-border);
+  box-shadow: var(--btn-shadow);
+  color: var(--fcs-fg);
+  &:hover { background: var(--btn-bg-hover); border-color: var(--btn-border-hover); }
+  &:active { box-shadow: var(--btn-press); }
+}
+@utility btn-primary {
+  background: var(--fcs-accent);
+  color: var(--fcs-accent-fg);
+  box-shadow: var(--btn-primary-shadow);
+  &:hover { filter: brightness(1.06); }
+  &:active { filter: brightness(0.96); box-shadow: var(--btn-press); }
+}
+/* Tinted status buttons: tone text on a faint tone fill with a whisper-thin inner ring (no outer border). */
+@utility btn-tint {
+  background: color-mix(in srgb, var(--tone) 11%, transparent);
+  color: var(--tone-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 22%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.04);
+  &:hover { background: color-mix(in srgb, var(--tone) 18%, transparent); }
+  &:active { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 30%, transparent), var(--btn-press); }
+}
+@utility btn-solid-danger {
+  background: #dc2626;
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 1px 2px rgb(0 0 0 / 0.45), 0 0 0 1px #991b1b;
+  &:hover { background: #e02d2d; }
+  &:active { background: #c81e1e; box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.35), 0 0 0 1px #991b1b; }
+}

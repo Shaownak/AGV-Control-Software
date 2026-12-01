@@ -9,6 +9,9 @@ export type QualityChoice = "auto" | "high" | "balanced" | "performance";
 export type Quality = Exclude<QualityChoice, "auto">;
 export type SoundCategory = "interface" | "notifications" | "alarms";
 export type FleetView = "2d" | "3d";
+/** How the floor is drawn: "factory" = realistic hall (concrete, markings, racks; synthetic without a map),
+ * "schematic" = the plain map with glowing guide lines. */
+export type FloorStyle = "factory" | "schematic";
 
 /** Critical alarm and E-stop sounds can be lowered to this level but never muted. */
 export const ALARM_MIN_VOLUME = 0.35;
@@ -30,6 +33,7 @@ interface PrefsState {
   sound: SoundPrefs;
   railExpanded: boolean;
   fleetView: FleetView;
+  floorStyle: FloorStyle;
   /** The boot splash plays once per app start (cold start); this flag is per page session, not persisted. */
   splashSeen: boolean;
   setAccent: (id: string) => void;
@@ -41,6 +45,7 @@ interface PrefsState {
   setMuted: (c: Exclude<SoundCategory, "alarms">, on: boolean) => void;
   toggleRail: () => void;
   setFleetView: (v: FleetView) => void;
+  setFloorStyle: (v: FloorStyle) => void;
   markSplashSeen: () => void;
 }
 
@@ -62,6 +67,7 @@ export const usePrefs = create<PrefsState>()(
       sound: DEFAULT_SOUND,
       railExpanded: true,
       fleetView: "2d",
+      floorStyle: "factory",
       splashSeen: false,
       setAccent: (accent) => set({ accent: BRANDING.lockAccent ? BRANDING.defaultAccent : accent }),
       setReduceMotion: (reduceMotion) => set({ reduceMotion }),
@@ -75,15 +81,17 @@ export const usePrefs = create<PrefsState>()(
       setMuted: (c, on) => set((s) => ({ sound: { ...s.sound, muted: { ...s.sound.muted, [c]: on } } })),
       toggleRail: () => set((s) => ({ railExpanded: !s.railExpanded })),
       setFleetView: (fleetView) => set({ fleetView }),
+      setFloorStyle: (floorStyle) => set({ floorStyle }),
       markSplashSeen: () => set({ splashSeen: true }),
     }),
     {
       name: "fcs-prefs",
-      version: 2,
+      version: 3,
       // v2 (UI.19): the sidebar shows labels by default.
       migrate: (state, version) => {
         const s = (state ?? {}) as Record<string, unknown>;
         if (version < 2) s.railExpanded = true;
+        if (version < 3) s.floorStyle = "factory";
         return s as unknown as PrefsState;
       },
       partialize: (s) => ({
@@ -94,6 +102,7 @@ export const usePrefs = create<PrefsState>()(
         sound: s.sound,
         railExpanded: s.railExpanded,
         fleetView: s.fleetView,
+        floorStyle: s.floorStyle,
       }),
     },
   ),

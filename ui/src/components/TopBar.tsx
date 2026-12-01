@@ -34,8 +34,8 @@ function AlarmBell() {
         type="button"
         onClick={() => setOpen((o) => !o)}
         className={cn(
-          "relative flex h-10 items-center gap-2 rounded-lg border px-3 text-sm transition-colors",
-          count ? "border-st-fault/50 bg-st-fault/10 text-st-fault" : "border-border bg-panel-2/60 text-muted hover:text-fg",
+          "relative flex h-9 items-center gap-2 rounded-[10px] px-3 text-sm transition-colors",
+          count ? "btn-tint [--tone:#ef4444] [--tone-text:var(--fcs-st-fault)]" : "btn-secondary text-muted hover:text-fg",
         )}
         aria-label={`Active alarms: ${count}`}
         aria-expanded={open}
@@ -95,7 +95,7 @@ function UserMenu() {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex h-10 items-center gap-2 rounded-lg px-2 hover:bg-panel-2"
+        className="flex h-10 items-center gap-2 rounded-[10px] px-2 transition-colors hover:bg-fg/[0.05]"
         aria-label="User menu"
         aria-expanded={open}
       >
@@ -148,7 +148,7 @@ export function TopBar() {
       <button
         type="button"
         onClick={() => setPalette(true)}
-        className="mx-auto flex h-10 w-full max-w-md items-center gap-2 rounded-md border border-border bg-panel px-3 text-sm text-muted transition-colors hover:border-border-strong hover:text-fg"
+        className="btn-secondary mx-auto flex h-10 w-full max-w-md items-center gap-2 rounded-[10px] px-3 text-sm text-muted transition-colors hover:text-fg"
         aria-label="Search and commands (Ctrl+K)"
         data-testid="palette-open"
       >
@@ -162,11 +162,11 @@ export function TopBar() {
 
       <div className="flex items-center gap-1.5">
         <AlarmBell />
-        <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label="Toggle light/dark theme">
-          {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+        <Button size="icon" className="h-9 w-9" onClick={toggleTheme} aria-label="Toggle light/dark theme">
+          {theme === "dark" ? <Sun /> : <Moon />}
         </Button>
-        <Button variant="ghost" size="icon" onClick={() => void toggleFullscreen()} aria-label="Toggle full screen (kiosk)">
-          <Expand className="h-5 w-5" />
+        <Button size="icon" className="h-9 w-9" onClick={() => void toggleFullscreen()} aria-label="Toggle full screen (kiosk)">
+          <Expand />
         </Button>
         <UserMenu />
         <div className="ml-1">

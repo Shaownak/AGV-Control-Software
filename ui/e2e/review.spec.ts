@@ -30,4 +30,28 @@ for (const theme of ["dark", "light"] as const) {
     await page.waitForTimeout(5000);
     await page.screenshot({ path: `test-results/review/fleet3d-${theme}.png` });
   });
+  test(`review fleet3d synthetic ${theme}`, async ({ page }) => {
+    await mockBackend(page, { critical: false, noMap: true });
+    await prepare(page, theme, "fleet");
+    await page.goto("/?splash=0");
+    await page.locator("[data-testid=view-3d]").click();
+    await page.waitForTimeout(5000);
+    await page.screenshot({ path: `test-results/review/fleet3d-synthetic-${theme}.png` });
+  });
+  test(`review fleet2d synthetic ${theme}`, async ({ page }) => {
+    await mockBackend(page, { critical: false, noMap: true });
+    await prepare(page, theme, "fleet");
+    await page.goto("/?splash=0");
+    await page.waitForTimeout(2500);
+    await page.screenshot({ path: `test-results/review/fleet2d-synthetic-${theme}.png` });
+  });
+  test(`review cockpit3d ${theme}`, async ({ page }) => {
+    await mockBackend(page, { critical: false });
+    await prepare(page, theme, "drive");
+    await page.goto("/?splash=0");
+    await page.getByLabel("AGV to drive").selectOption({ label: "AGV-01" });
+    await page.getByRole("button", { name: "3D", exact: true }).click();
+    await page.waitForTimeout(5000);
+    await page.screenshot({ path: `test-results/review/cockpit3d-${theme}.png` });
+  });
 }

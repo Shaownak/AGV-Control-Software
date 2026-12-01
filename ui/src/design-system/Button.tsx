@@ -1,35 +1,34 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, CSSProperties } from "react";
 
 import { cn } from "../lib/utils";
 
-// Button system (UI.19). One quiet language: a single monochrome primary per view, neutral secondary buttons with a
-// hairline border and a 1 px shadow, and *tinted* status actions (pause, resume, soft E-stop: tone-coloured text on a
-// faint tone fill, no border). Solid red is reserved for the hard safety actions (cockpit E-STOP, dangerous
-// confirmations; STOP ALL has its own component). Press feedback is pure CSS, so a click is never delayed.
-// Touch targets: md 40 px, lg 44 px (operator actions); sm 36 px for dense editor controls only.
+// Button system (UI.19/UI.20). Tactile, quiet surfaces (see the btn-* utilities in index.css): an inner top highlight,
+// a hairline border and a soft drop shadow; pressing sinks the button. One monochrome primary per view, neutral
+// secondary buttons, tinted status actions (pause / resume / soft E-stop), and solid red only for the hard safety
+// actions (cockpit E-STOP, dangerous confirmations; STOP ALL has its own component). Feedback is pure CSS, so a
+// click is never delayed. Touch targets: md 40 px, lg 44 px (operator actions); sm 36 px for dense editor controls.
 export const buttonVariants = cva(
-  "relative inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium tracking-[-0.01em] " +
-    "transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out " +
-    "active:translate-y-px disabled:pointer-events-none [&_svg]:shrink-0 [&_svg]:opacity-90 " +
+  "relative inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-[10px] font-medium tracking-[-0.011em] " +
+    "transition-[background-color,border-color,color,box-shadow,filter] duration-150 ease-out " +
+    "disabled:pointer-events-none [&_svg]:shrink-0 " +
     // Disabled is neutral for every variant (a faded orange or red reads as a warning, not as "unavailable").
-    "disabled:border-transparent! disabled:bg-fg/[0.04]! disabled:text-subtle! disabled:shadow-none!",
+    "disabled:border-transparent! disabled:bg-fg/[0.04]! disabled:text-subtle! disabled:shadow-none! disabled:filter-none!",
   {
     variants: {
       variant: {
-        default:
-          "border border-border-strong bg-panel-2 text-fg shadow-[0_1px_1px_rgb(0_0_0/0.18)] hover:border-fg/20 hover:bg-panel-3",
-        primary: "bg-accent text-accent-fg shadow-[0_1px_2px_rgb(0_0_0/0.25)] hover:bg-accent/90",
-        danger: "bg-[#ef4444]/12 text-st-fault hover:bg-[#ef4444]/20",
-        dangerSolid: "bg-[#dc2626] text-white shadow-[0_1px_2px_rgb(0_0_0/0.3)] hover:bg-[#c42020]",
-        warning: "bg-[#f59e0b]/12 text-st-warning hover:bg-[#f59e0b]/20",
-        success: "bg-[#22c55e]/12 text-st-running hover:bg-[#22c55e]/20",
-        ghost: "text-muted hover:bg-fg/[0.06] hover:text-fg",
-        outline: "border border-border-strong text-fg hover:bg-fg/[0.05]",
+        default: "btn-secondary",
+        primary: "btn-primary font-semibold",
+        danger: "btn-tint [--tone:#ef4444] [--tone-text:var(--fcs-st-fault)]",
+        dangerSolid: "btn-solid-danger font-semibold",
+        warning: "btn-tint [--tone:#f59e0b] [--tone-text:var(--fcs-st-warning)]",
+        success: "btn-tint [--tone:#22c55e] [--tone-text:var(--fcs-st-running)]",
+        ghost: "text-muted hover:bg-fg/[0.06] hover:text-fg active:bg-fg/[0.09]",
+        outline: "border border-[var(--btn-border)] text-fg hover:border-[var(--btn-border-hover)] hover:bg-fg/[0.04]",
       },
       size: {
-        sm: "h-9 px-3 text-[13px] [&_svg]:h-4 [&_svg]:w-4",
-        md: "h-10 px-3.5 text-[13.5px] [&_svg]:h-4 [&_svg]:w-4",
+        sm: "h-9 px-3.5 text-[13px] [&_svg]:h-[15px] [&_svg]:w-[15px]",
+        md: "h-10 px-4 text-[13.5px] [&_svg]:h-4 [&_svg]:w-4",
         lg: "h-11 px-5 text-sm [&_svg]:h-[18px] [&_svg]:w-[18px]",
         icon: "h-10 w-10 [&_svg]:h-[18px] [&_svg]:w-[18px]",
       },
@@ -58,7 +57,7 @@ export function ButtonGroup({ label, children, className }: { label?: string; ch
   );
 }
 
-/** List-style action row (secondary actions inside a card): icon, label, optional hint, full width. */
+/** List-style action row (secondary actions inside a card): icon tile, label, optional hint, full width. */
 export function ActionRow({ icon, label, hint, onClick, disabled, title, tone }: {
   icon: React.ReactNode;
   label: string;
@@ -68,6 +67,7 @@ export function ActionRow({ icon, label, hint, onClick, disabled, title, tone }:
   title?: string;
   tone?: "fault" | "warning";
 }) {
+  const style: CSSProperties | undefined = tone ? { color: tone === "fault" ? "var(--fcs-st-fault)" : "var(--fcs-st-warning)" } : undefined;
   return (
     <button
       type="button"
@@ -75,12 +75,10 @@ export function ActionRow({ icon, label, hint, onClick, disabled, title, tone }:
       disabled={disabled}
       title={title}
       data-sfx="tick"
-      className={cn(
-        "flex h-11 w-full items-center gap-3 px-3 text-left text-[13.5px] font-medium transition-colors hover:bg-fg/[0.04] disabled:pointer-events-none disabled:text-subtle [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0",
-        tone === "fault" ? "text-st-fault" : tone === "warning" ? "text-st-warning" : "text-fg",
-      )}
+      style={style}
+      className="group flex h-12 w-full items-center gap-3 px-3 text-left text-[13.5px] font-medium text-fg transition-colors hover:bg-fg/[0.035] disabled:pointer-events-none disabled:text-subtle [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0"
     >
-      <span className={cn("flex h-7 w-7 items-center justify-center rounded-md bg-fg/[0.05]", !tone && "text-muted")}>{icon}</span>
+      <span className="btn-secondary flex h-8 w-8 items-center justify-center rounded-lg text-muted group-hover:text-fg">{icon}</span>
       <span className="grow">{label}</span>
       {hint && <span className="text-xs font-normal text-subtle">{hint}</span>}
     </button>

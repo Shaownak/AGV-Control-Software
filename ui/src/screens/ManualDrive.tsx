@@ -3,7 +3,7 @@
 // sonar, mini-map, dead-man indicator and gamepad status. The control logic is unchanged from P1.6: control lock,
 // 20 Hz teleop, nothing sent without a held dead-man, the AGV stops 300 ms after the last message. STOP ALL stays
 // in the command bar above the cockpit; Exit is always visible.
-import { Box, Gamepad2, Keyboard, Lock, LockOpen, LogOut, OctagonX, Video } from "lucide-react";
+import { Box, Factory, Gamepad2, Keyboard, Lock, LockOpen, LogOut, OctagonX, Video } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { useAuth } from "../api/auth";
@@ -26,6 +26,7 @@ import { LIMITS } from "../lib/config";
 import { cn } from "../lib/utils";
 import { FleetMap } from "../map/FleetMap";
 import { statusLook } from "../status";
+import { usePrefs } from "../prefs";
 import { toast, useUi } from "../store";
 import { webglAvailable } from "../three/quality";
 
@@ -67,6 +68,8 @@ export function ManualDrive() {
   const [active, setActive] = useState<{ source: string; deadman: boolean }>({ source: "", deadman: false });
   const [gamepad, setGamepad] = useState(false);
   const [view, setView] = useState<"camera" | "3d">("camera");
+  const floorStyle = usePrefs((s) => s.floorStyle);
+  const setFloorStyle = usePrefs((s) => s.setFloorStyle);
 
   const socket = useRef<TeleopSocket | null>(null);
   const stick = useRef<{ forward: number; left: number } | null>(null);
@@ -253,10 +256,24 @@ export function ManualDrive() {
             <Button size="sm" variant={!showCamera ? "primary" : "ghost"} onClick={() => setView("3d")} aria-pressed={view === "3d"} disabled={!gl}>
               <Box className="h-4 w-4" aria-hidden /> 3D
             </Button>
+            <Button
+              size="sm"
+              variant={floorStyle === "factory" ? "primary" : "ghost"}
+              onClick={() => setFloorStyle(floorStyle === "factory" ? "schematic" : "factory")}
+              aria-pressed={floorStyle === "factory"}
+              disabled={!gl || showCamera}
+              title="Realistic factory floor in the 3D view (synthetic when there is no floor map)"
+            >
+              <Factory className="h-4 w-4" aria-hidden /> Factory
+            </Button>
           </div>
-          <span className={hud("flex h-11 items-center gap-1.5 px-3 text-sm")} title={gamepad ? "Gamepad connected: hold LB or RB to drive" : "No gamepad detected"}>
-            <Gamepad2 className={cn("h-4 w-4", gamepad ? "text-[#4ade80]" : "text-white/50")} aria-hidden />
-            {gamepad ? "Gamepad" : "No gamepad"}
+          <span
+            className={hud("flex h-11 w-11 items-center justify-center")}
+            title={gamepad ? "Gamepad connected: hold LB or RB to drive" : "No gamepad detected"}
+            role="img"
+            aria-label={gamepad ? "Gamepad connected" : "No gamepad"}
+          >
+            <Gamepad2 className={cn("h-[18px] w-[18px]", gamepad ? "text-[#4ade80]" : "text-white/45")} aria-hidden />
           </span>
           <Button onClick={() => setScreen("fleet")} aria-label="Exit cockpit" className="border-white/20 bg-black/55 text-white hover:bg-black/75">
             <LogOut className="h-4 w-4" aria-hidden /> Exit

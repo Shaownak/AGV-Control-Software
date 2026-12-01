@@ -62,6 +62,8 @@ const ALARMS = [
 export interface MockOptions {
   /** Include the unacknowledged critical alarm (banner + sound). Default true. */
   critical?: boolean;
+  /** No floor map on the PC (synthetic factory view). */
+  noMap?: boolean;
 }
 
 export interface Mock {
@@ -99,6 +101,7 @@ export async function mockBackend(page: Page, opts: MockOptions = {}): Promise<M
     if (path === "/health") return route.fulfill(json({ ok: true, version: "0.1.0", agvs_known: 10, ws_clients: 1 }));
     if (path === "/agvs") return route.fulfill(json(agvs));
     if (path === "/alarms") return route.fulfill(json(alarms));
+    if (opts.noMap && path.startsWith("/maps")) return route.fulfill(path === "/maps" ? json([]) : json({ detail: "not found" }, 404));
     if (path === "/maps") return route.fulfill(json([MAP_META]));
     if (path === `/maps/${MAP_META.map_id}`) return route.fulfill(json(MAP_META));
     if (path === `/maps/${MAP_META.map_id}/image`) return route.fulfill({ status: 200, contentType: "image/png", body: MAP_PNG });
