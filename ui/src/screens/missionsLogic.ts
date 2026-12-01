@@ -119,3 +119,12 @@ export function toDoc(m: MissionProgram): MissionProgram {
     rules: (m.rules ?? []).map((r) => ({ ...r, target: r.target ?? "" })),
   };
 }
+
+/** Move a step from one index to another (drag and drop). Pure. */
+export function reorderStep(steps: MissionStep[], from: number, to: number): MissionStep[] {
+  if (from === to || from < 0 || from >= steps.length || to < 0 || to >= steps.length) return steps;
+  const out = [...steps];
+  const [s] = out.splice(from, 1);
+  if (s) out.splice(to, 0, s);
+  return out;
+}

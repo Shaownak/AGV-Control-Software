@@ -366,7 +366,7 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
 - [x] UI.7 AGV Detail screen: hero 3D, tabs Overview / Cameras / Telemetry (uPlot live charts) / Parameters / Diagnostics / Logs
 - [x] UI.8 Manual Drive cockpit HUD
 - [x] UI.9 Map Studio editor feel (floating tool palette, validation cards, publish progress)
-- [ ] UI.10 Missions visual step timeline (drag and drop, icons, live progress)
+- [x] UI.10 Missions visual step timeline (drag and drop, icons, live progress)
 - [ ] UI.11 Tuning wizard (step bar, 3D part highlight, large plots, versions)
 - [ ] UI.12 Diagnostics (health gauge, component list, 3D fault hotspots, fault cards, animated self-test, logs)
 - [ ] UI.13 Settings sections incl. Appearance & Branding, Sound, Quality (live previews) + Replay restyle

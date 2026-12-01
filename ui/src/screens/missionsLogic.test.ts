@@ -49,3 +49,13 @@ describe("missions logic", () => {
     expect(doc.steps[0]).toEqual({ type: "go_to", target: "S1" });
   });
 });
+
+describe("drag and drop reorder", () => {
+  it("moves a step to the drop position and ignores bad indices", async () => {
+    const { reorderStep } = await import("./missionsLogic");
+    const steps = [{ type: "go_to" as const, target: "A" }, { type: "wait_s" as const, value: 1 }, { type: "loop" as const, value: 0 }];
+    expect(reorderStep(steps, 0, 2).map((s) => s.type)).toEqual(["wait_s", "loop", "go_to"]);
+    expect(reorderStep(steps, 2, 0).map((s) => s.type)).toEqual(["loop", "go_to", "wait_s"]);
+    expect(reorderStep(steps, 5, 0)).toBe(steps);
+  });
+});

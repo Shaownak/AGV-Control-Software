@@ -68,8 +68,11 @@ def main() -> None:
         "image_base64": base64.b64encode(png).decode(),
     })
     call("PUT", f"/route-graphs/{graph.graph_id}", token, {"doc": graph.model_dump(mode="json")})
+    for i in range(args.count):
+        m = demo_site.demo_mission(graph, i)
+        call("PUT", f"/missions/{m.mission_id}", token, {"doc": m.model_dump(mode="json")})
     call("PUT", "/fleet/roster", token, {"agv_ids": list(range(1, args.count + 1)), "out_of_service": []})
-    print(f"seeded map {graph.map_id}, route graph {graph.graph_id}, roster 1..{args.count}")
+    print(f"seeded map {graph.map_id}, route graph {graph.graph_id}, {args.count} missions, roster 1..{args.count}")
 
 
 if __name__ == "__main__":

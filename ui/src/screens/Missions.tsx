@@ -2,7 +2,7 @@
 // versions, publish to AGVs, start / pause / resume / cancel them, set signals, and follow progress live.
 // Editing and publishing need an engineer; running missions needs an operator (docs/backend_api.md §1).
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, CheckCircle2, ListChecks, Pause, Play, Plus, Radio, Save, Send, Square, Trash2, XCircle } from "lucide-react";
+import { Anchor, ArrowDown, ArrowUp, BatteryCharging, CheckCircle2, GripVertical, ListChecks, MapPin, Pause, Play, Plus, Radio, Repeat, Save, Send, Square, Timer, Trash2, XCircle, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { ApiError, api } from "../api/client";
@@ -29,6 +29,7 @@ import {
   newMission,
   newStep,
   progressText,
+  reorderStep,
   STEP_TYPES,
   targetNodes,
   toDoc,
@@ -38,7 +39,22 @@ type ValidationOut = components["schemas"]["ValidationOut"];
 type DocSaved = components["schemas"]["DocSaved"];
 type ConfigItem = components["schemas"]["ConfigItem"];
 
-const field = "h-9 w-full rounded-md border border-border bg-panel-2 px-2 text-sm text-fg outline-none focus:border-st-idle";
+const field = "h-9 w-full rounded-md border px-2 text-sm";
+
+/** One icon and colour per step type (the timeline nodes). */
+const STEP_ICON: Record<StepType, { icon: LucideIcon; color: string }> = {
+  go_to: { icon: MapPin, color: "#22d3ee" },
+  wait_s: { icon: Timer, color: "#94a3b8" },
+  wait_for_signal: { icon: Radio, color: "#e879f9" },
+  dock: { icon: Anchor, color: "#a78bfa" },
+  charge_until_pct: { icon: BatteryCharging, color: "#f59e0b" },
+  loop: { icon: Repeat, color: "#2dd4bf" },
+};
+
+function StepIcon({ type }: { type: StepType }) {
+  const { icon: I, color } = STEP_ICON[type];
+  return <I className="h-4 w-4" style={{ color }} aria-hidden />;
+}
 const missionKeys = { list: ["missions"] as const, doc: (id: string) => ["missions", id] as const };
 
 function useMissions() {
@@ -110,7 +126,7 @@ function MissionList({ selected, onSelect, onNew }: { selected: string | null; o
 
 // ------------------------------------------------------------------ editor
 
-function StepRow({ step, index, count, graph, canEdit, onChange, onMove, onRemove }: {
+function StepRow({ step, index, count, graph, canEdit, onChange, onMove, onRemove, onDropAt, liveHere }: {
   step: MissionStep;
   index: number;
   count: number;
@@ -119,12 +135,62 @@ function StepRow({ step, index, count, graph, canEdit, onChange, onMove, onRemov
   onChange: (s: MissionStep) => void;
   onMove: (delta: -1 | 1) => void;
   onRemove: () => void;
+  /** Drag and drop: a step dragged from `from` was dropped on this one. */
+  onDropAt: (from: number) => void;
+  /** AGVs running this mission that are on this step right now. */
+  liveHere: string[];
 }) {
   const n = index + 1;
   const nodes = targetNodes(graph, step.type);
+  const [over, setOver] = useState(false);
+  const [grab, setGrab] = useState(false);
+  const look = STEP_ICON[step.type];
+  const Icon = look.icon;
+  const live = liveHere.length > 0;
   return (
-    <li className="space-y-1 rounded-md border border-border p-2" data-testid="mission-step">
+    <li
+      className={cn("relative pl-12", over && "before:absolute before:-top-2 before:left-12 before:right-0 before:h-0.5 before:rounded-full before:bg-accent")}
+      data-testid="mission-step"
+      draggable={canEdit && grab}
+      onDragStart={(e) => {
+        e.dataTransfer.setData("text/x-fcs-step", String(index));
+        e.dataTransfer.effectAllowed = "move";
+      }}
+      onDragEnd={() => setGrab(false)}
+      onDragOver={(e) => {
+        if (!canEdit) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        const from = Number(e.dataTransfer.getData("text/x-fcs-step"));
+        if (Number.isInteger(from)) onDropAt(from);
+      }}
+    >
+      {index < count - 1 && <span className="absolute bottom-[-0.75rem] left-[1.4rem] top-11 w-px bg-border-strong" aria-hidden />}
+      <span
+        className={cn("absolute left-2 top-2.5 flex h-8 w-8 items-center justify-center rounded-full border-2 bg-panel-3", live && "animate-pulse")}
+        style={{ borderColor: look.color, color: look.color, boxShadow: live ? `0 0 16px ${look.color}` : undefined }}
+        aria-hidden
+      >
+        <Icon className="h-4 w-4" />
+      </span>
+      <div className={cn("space-y-1.5 rounded-xl border border-border bg-panel-2/50 p-2.5 transition-colors", live && "border-accent/60 bg-accent/5")}>
       <div className="flex items-center gap-1">
+        {canEdit && (
+          <span
+            className="flex h-9 w-6 cursor-grab items-center justify-center text-subtle hover:text-fg active:cursor-grabbing"
+            onPointerDown={() => setGrab(true)}
+            onPointerUp={() => setGrab(false)}
+            title="Drag to reorder"
+            aria-hidden
+          >
+            <GripVertical className="h-4 w-4" />
+          </span>
+        )}
         <span className="w-6 text-right font-mono text-xs text-muted">{n}</span>
         <select className={field} aria-label={`Step ${n} type`} value={step.type} disabled={!canEdit} onChange={(e) => onChange(newStep(e.target.value as StepType))}>
           {STEP_TYPES.map((t) => (
@@ -143,7 +209,7 @@ function StepRow({ step, index, count, graph, canEdit, onChange, onMove, onRemov
           <Trash2 className="h-4 w-4" />
         </Button>
       </div>
-      <div className="grid grid-cols-2 gap-1 pl-7 text-xs text-muted">
+      <div className="grid grid-cols-2 gap-1.5 pl-7 text-xs text-muted">
         {(step.type === "go_to" || step.type === "dock") && (
           <label className="col-span-2 space-y-0.5">
             Node
@@ -191,6 +257,16 @@ function StepRow({ step, index, count, graph, canEdit, onChange, onMove, onRemov
           </label>
         )}
         <p className="col-span-2">{STEP_TYPES.find((t) => t.type === step.type)?.help}</p>
+      </div>
+      {live && (
+        <div className="flex flex-wrap gap-1 pl-7">
+          {liveHere.map((name) => (
+            <span key={name} className="rounded-full border border-accent/50 bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent-strong">
+              {name} here
+            </span>
+          ))}
+        </div>
+      )}
       </div>
     </li>
   );
@@ -245,6 +321,20 @@ function Editor({ draft, update, baseVersion, onSaved }: {
   const editSteps = (fn: (s: MissionStep[]) => MissionStep[]) => update((m) => ({ ...m, steps: fn(m.steps) }));
   const editRules = (fn: (r: MissionRule[]) => MissionRule[]) => update((m) => ({ ...m, rules: fn(m.rules ?? []) }));
   const rules = draft.rules ?? [];
+  // Live progress on the timeline: AGVs running this mission and the step each is on (a string key re-renders only
+  // when a step changes, not with every status).
+  const liveKey = useTelemetry((s) =>
+    Object.values(s.agvs)
+      .filter((a) => a.online && a.status?.mission?.mission_id === draft.mission_id && a.status.mission.state !== "none")
+      .map((a) => `${a.name}:${a.status?.mission?.step ?? 0}`)
+      .join("|"),
+  );
+  const live = liveKey
+    ? liveKey.split("|").map((k) => {
+        const i = k.lastIndexOf(":");
+        return { name: k.slice(0, i), step: Number(k.slice(i + 1)) };
+      })
+    : [];
 
 
   const validate = async () => {
@@ -303,9 +393,11 @@ function Editor({ draft, update, baseVersion, onSaved }: {
         </div>
         <section aria-label="Steps">
           <h3 className="mb-1 text-xs font-semibold uppercase text-muted">Steps</h3>
-          <ol className="space-y-1">
+          <ol className="space-y-3">
             {steps.map((s, i) => (
               <StepRow
+                onDropAt={(from) => editSteps((ss) => reorderStep(ss, from, i))}
+                liveHere={live.filter((a) => a.step === i).map((a) => a.name)}
                 key={i}
                 step={s}
                 index={i}
@@ -319,10 +411,12 @@ function Editor({ draft, update, baseVersion, onSaved }: {
             ))}
           </ol>
           {canEdit && (
-            <div className="mt-1 flex flex-wrap gap-1">
+            <div className="mt-3 flex flex-wrap gap-1.5 pl-12">
               {STEP_TYPES.map((t) => (
-                <Button key={t.type} size="sm" variant="ghost" onClick={() => editSteps((ss) => [...ss, newStep(t.type)])} aria-label={`Add step: ${t.label}`}>
-                  <Plus className="h-3 w-3" aria-hidden /> {t.label}
+                <Button key={t.type} size="sm" onClick={() => editSteps((ss) => [...ss, newStep(t.type)])} aria-label={`Add step: ${t.label}`}>
+                  <Plus className="h-3 w-3" aria-hidden />
+                  <StepIcon type={t.type} />
+                  {t.label}
                 </Button>
               ))}
             </div>
