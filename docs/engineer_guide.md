@@ -186,3 +186,26 @@ Test changes in the simulator, never by bypassing a safety function on a real AG
 | Detections missing / CPU fallback | HAILO-FAIL: HailoRT installed? (`--hailort-deb`), model files in `/var/lib/fcs/models` (see the bring-up checklist) |
 | Replay empty for a time | the AGVs upload when online: Replay → Upload status (behind / lost records); AGV clocks (NTP) |
 | UI slow or "No connection" banner | the backend service: `Get-Service FCSBackend`, `C:\ProgramData\FCS\logs\backend.log` |
+
+## Appendix: the engineer tools in the app (UI Transformation, 2026-12)
+
+- **Map Studio → Route editor:** the floating palette on the map holds Select / Node / Lane and undo / redo. Lanes
+  are drawn to scale (true width), lock-zone lanes are violet, lanes that allow passing have green edges, and dashed
+  guides appear when the selected node lines up with another node (0.05 m snap). Validation messages are cards on
+  the right; the nodes and lanes they name are outlined on the map (errors red, warnings amber). Publishing shows a
+  spinner and then a tick or a cross per AGV.
+
+  ![Route editor](images/ui/map-studio.png)
+
+- **Diagnostics → Health:** the health score (0-100 from the health checks, capped by active faults: a warning fault
+  keeps it below 85, an error below 45), the 3D model with the faulty part glowing, CPU / temperature / memory /
+  disk rings, the component list and the self-test, whose result lines appear one by one. Faults are cards with
+  numbered fix steps.
+
+  ![Diagnostics](images/ui/diagnostics.png)
+
+- **Tuning → Calibration wizards:** a step bar (take control → choose → run → measure → result), the 3D model
+  highlights the part being calibrated, large live plots, and a clear "Calibration complete" state before you copy
+  the proposal into the parameter draft and save a version (rollback stays in Versions).
+- Appearance, sound (alarm volume: admin only) and 3D quality are described in the operator manual, section 10.
+

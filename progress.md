@@ -6,7 +6,7 @@ _Last updated: 2026-12-01 by Claude Code session 16 (UI Transformation)_
 Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptance only waits for a GitHub remote (CI never ran). Phase 4 tasks P4.1-P4.5 done; Phase 4 acceptance needs a real PC and Pi set up from the docs (see Next up).
 
 ## In progress
-- **UI Transformation (session 16): see the section "UI Transformation" below.** Resume at its first unchecked task.
+- UI Transformation (session 16) finished: all tasks UI.0-UI.17 done, summary in the section "UI Transformation".
 - Task: none open. All MASTER_PROMPT tasks are done in simulation. Next: hardware. Close the blockers, run
   docs/hardware_bringup.md per AGV, then the Phase 4 acceptance (fresh PC + Pi from the docs) and docs/pilot_test_plan.md.
 - Notes: Python packages use src/ layout (see decisions). The UI consumes the backend's OpenAPI at /api/v1/openapi.json.
@@ -379,7 +379,57 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   - **Cold start** (dev server, signed in, splash skipped) to the Fleet screen interactive: 1341 / 1436 / 1611 ms. Boot splash with the real checks (backend, fleet network, discovery, maps) to the shell: 2.9 s. three.js is a lazy chunk (908 kB), the start bundle 408 kB.
   - Unit tests 116 passed; tsc + ESLint clean (`scripts/test.ps1 -Only ui`: all checks passed). `deploy/windows/build.ps1`: `Fleet Control Station_0.1.0_x64_en-US.msi` (58 MB) built with the backend service.
   - Not checked: the frameless window + Mica backdrop in the installed desktop app (no screen access in this session; the code path compiles and falls back to "none" off Windows 11).
-- [ ] UI.17 Docs: operator manual screenshots + Appearance / Sound / Quality settings; final summary here
+- [x] UI.17 Docs: operator manual screenshots + Appearance / Sound / Quality settings; final summary here
+  - docs/operator_manual.md: start-up screen, sign-in, the new screen (title bar, command bar with Ctrl+K, banners, rail), Fleet screen with KPIs, 2D/3D and AGV detail, Missions timeline, the cockpit, and a new section 10 Appearance / Sound / Quality; 12 screenshots in docs/images/ui/ taken from the live app. docs/engineer_guide.md: appendix on the route editor, Diagnostics health and the calibration wizards. ui/README.md and CLAUDE.md (e2e, design system, live checks).
+
+### UI Transformation summary (2026-12-01)
+**What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
+Control", polished light theme, white-label branding), a new shell (frameless window with Mica, custom title bar,
+command bar with Ctrl+K palette, alarm bell, user menu, collapsible rail, route transitions), a cinematic boot
+splash with real start-up checks, a glass sign-in, an original synthesized sound palette, and a procedural 3D digital
+twin (fleet view, AGV Detail mirror, Diagnostics hotspots, Tuning illustration, cockpit chase view). Every screen was
+redesigned: Fleet Overview (KPIs, cards, 2D/3D, context panel, drawer), a new AGV Detail screen, the Manual Drive
+cockpit HUD, Map Studio editor, Missions timeline, Tuning wizard, Diagnostics, Settings (8 sections), plus a dev-only
+showcase. No backend, fleet API, robot or safety-logic change (only the UI reducer learned the existing "sonar"
+stream and ignores unknown streams).
+
+**Design decisions.**
+- One token source: CSS variables (switched by theme, accent written at runtime) consumed by Tailwind via
+  `@theme inline` so themes nest (`.dark` cockpit inside the light theme, showcase columns); canvas/WebGL read the
+  same values through `design-system/tokens.ts`. Status colours fixed (spec hexes for fills; lighter text variants
+  in dark, darker in light, so text stays >= 4.5:1 on the glass).
+- Glass in three elevations; 10/14/20 px radii mapped onto Tailwind's md/lg/xl so existing markup followed; text-xs
+  raised to 13 px (minimum body size). Operator actions are >= 40 px; dense editor controls 36 px.
+- STOP ALL in the command bar with the highest app z-index, no stacking context on #root (Radix portals below it),
+  request sent before any feedback; palette and popovers in-tree. Critical alarm / E-stop as persistent banners;
+  splash closes on a critical alarm; per-screen error boundary.
+- Sound synthesized with Web Audio (no files, no licences); alarm category can only be lowered to 35 % and only by
+  an admin (per device). Tauri's WebView gets `--autoplay-policy=no-user-gesture-required` so the start-up chime
+  plays.
+- 3D lazy-loaded; procedural AGV true to the 600 x 450 mm hardware; no downloaded models, HDRs or fonts (drei Text /
+  Environment presets would fetch from a CDN). Quality presets with GPU detection; WebGL missing -> 2D only.
+- Splash is SVG/CSS (no three.js at cold start) and waits only for real work plus a 2.4 s reveal minimum (0.25 s
+  with reduced motion); skippable; `?splash=0` for tests.
+- KPIs (uptime, missions today, battery time) are derived in the UI from telemetry and the event log (no contract
+  change); see follow-ups.
+- Visual tests run against a mocked backend (deterministic), canvases masked; live behaviour is covered by the live
+  scripts against fake_agv.
+
+**Performance** (Intel integrated graphics, 10 AGVs at 10 Hz, 1600x960): 2D fleet 181 fps; 3D Balanced 65 fps
+(57 fps with vsync in the in-app browser), High 42 fps, Performance + reduced motion 88 fps; cold start to an
+interactive Fleet screen 1.3-1.6 s; boot splash with real checks 2.9 s. Render budget test unchanged (<= 12 commits
+per second of telemetry).
+
+**Follow-ups** (not done, would need contracts or hardware):
+- Server-side KPIs (fleet uptime per shift/day, missions completed) instead of UI-derived values; "missions today"
+  counts "mission complete" state events, so looping demo missions show 0.
+- Sonar mounting angles are not in the fleet API (blocker "sonar mounting angles"); the cockpit assumes 8 sonars every
+  45 degrees like the simulator (`drive/Hud.tsx`, TODO(hardware)).
+- Alarm-sound floor and admin lock are per PC (localStorage); a site-wide setting would need a backend setting.
+- Lock-zone "held" tint is derived from AGVs' current lane; the real lock owner is not in the telemetry.
+- Check the frameless window + Mica backdrop and the start-up chime in the installed desktop app on Windows 11.
+- Code signing for the .msi (existing blocker).
+
 
 ## Next up
 - [ ] Phase 0 acceptance: clean clone builds on Windows (done) and in the dev container (pending Docker); fake_agv runs 5 AGVs on Windows (done); CI green (pending remote)
@@ -388,6 +438,7 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
 - [ ] Phase 4 acceptance: fresh PC and Pi set up from the docs alone (docs ready: engineer_guide.md, deploy/README.md, hardware_bringup.md; needs a real PC and Pi); all failure-injection tests pass in simulation (done, P4.1); pilot checklist ready (done, docs/pilot_test_plan.md)
 
 ## Decisions log
+- 2026-12-01 (UI Transformation): see "UI Transformation summary" above: one CSS-variable token source with `@theme inline`; STOP ALL above every overlay with no stacking context on #root; synthesized Web Audio sounds with an admin-only alarm floor; lazy procedural 3D with quality presets and no CDN assets; UI-derived KPIs; Playwright visual tests on a mocked backend.
 - 2026-11-30 (P4.4): Telemetry frames are batched in the UI (one store update per 50 ms) instead of changing the backend's per-AGV frames: the backend stays simple and every client is protected. Render budgets and axe checks are unit tests, so a regression fails CI. Status colours are theme variables: one set for fills and text per theme, at least 4.3:1.
 - 2026-11-30 (P4.3): The backend ships as one PyInstaller folder (`fcs-backend` with run/backup/restore/service), the same on Windows and Linux. The MSI registers the service natively with WiX ServiceInstall (no NSSM/WinSW download). Installer-only Tauri settings live in tauri.installer.conf.json, so development builds need no backend build. Service data lives in %ProgramData%\FCS (Linux: /etc/fcs + /var/lib/fcs-server) and is kept on uninstall. The Pi gets Docker CE from Docker's apt repository (bookworm has no compose v2) and a hardware watchdog.
 - 2026-11-30 (P4.2): One mechanism for logs, events and replay: an append-only journal on each AGV, read by the PC with a per-AGV cursor (`seq > cursor`) whenever the AGV is online. A PC outage is a cursor that is behind; there is no special reconnect path. Track points are recorded on the AGV (not from PC telemetry), so a replay window can include time when the PC was off. Live and uploaded events are de-duplicated by (AGV, stamp, kind, message).

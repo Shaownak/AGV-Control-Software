@@ -42,6 +42,9 @@ In each Python package: `python -m pytest`, `python -m ruff check .`, `python -m
 - backend:   `.\scripts\backend.ps1` (http://127.0.0.1:8470, docs /api/v1/docs; admin password in
   server/data/initial_admin_password.txt on first start). Config: server/config/fcs_server.example.toml
 - ui:        `cd ui; npm run tauri dev` (or `npm run dev` → http://127.0.0.1:1420); `npm run typecheck|lint|test`.
+  `npm run e2e` (Playwright: visual baselines in ui/e2e/__screenshots__ + STOP ALL from every screen, mocked backend;
+  `-- --update-snapshots` after an intended visual change). Design system: ui/src/design-system (showcase screen in dev),
+  white-label: ui/src/branding.ts. Live UI checks: launch.json `fake-agv-10` + `fcs-backend-live` + `ui/e2e/seed_live.py`.
   After backend API changes: `python -m fcs_server.openapi` then `npm run gen:api` (a server test checks it)
 - firmware:  `cd firmware/agv_mega; ..\..\.venv\Scripts\pio.exe test -e native` (needs WinLibs g++),
   `pio run -e mega`; keep decisions in lib/ (native-tested), src/ is hardware glue only

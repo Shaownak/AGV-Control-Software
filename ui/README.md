@@ -4,9 +4,11 @@
 WebSockets on `127.0.0.1:8470`); the same UI also runs in a browser for optional LAN access (it then talks to
 the PC it was loaded from).
 
-**Stack:** Vite 8, React 19, TypeScript 5.9 (strict), Tailwind 4 with shadcn-style components (Radix +
-class-variance-authority), Zustand 5, TanStack Query 5, PixiJS 8 (map), lucide icons, Vitest 5, ESLint 10
-(typescript-eslint strict type-checked). Tauri 2.12 shell with tray icon and notifications.
+**Stack:** Vite 8, React 19, TypeScript 5.9 (strict), Tailwind 4 with our own design system (src/design-system:
+Radix + class-variance-authority), Zustand 5, TanStack Query 5, PixiJS 8 (2D map), React Three Fiber 9 + drei +
+postprocessing (3D, lazy), Motion 14 (animation), uPlot (live charts), Inter + JetBrains Mono (bundled, OFL), lucide
+icons, Vitest 5, Playwright 1.65, ESLint 10 (typescript-eslint strict type-checked). Tauri 2.12 shell: frameless window
+with Mica / acrylic backdrop (window-vibrancy), tray icon, notifications.
 TypeScript 7 is not used yet: typescript-eslint and openapi-typescript require TS < 6.1.
 
 ## Run (Windows, from the repo root)
@@ -91,3 +93,30 @@ Regenerating types after backend/fleet API changes:
 `npm run typecheck`, `npm run lint`, `npm test` (Vitest: telemetry reducer + staleness, teleop limits and
 dead-man, map transforms, status colours, backend address, AGV card, STOP ALL, Map Studio import validation /
 goal requests / publish summaries, route-graph editing in `map/graphEdit.test.ts`, Settings logic in `screens/settingsLogic.test.ts`). `.\scripts\test.ps1 -Only ui`.
+
+## UI Transformation ("Precision Mission Control", 2026-12)
+
+| Part | Where |
+|---|---|
+| Design tokens | `src/index.css` (CSS variables per theme, `@theme inline` for Tailwind; `.dark` / `.light` can nest), `src/design-system/tokens.ts` (status hexes, motion, accent maths for canvas / WebGL) |
+| White-label | `src/branding.ts` + `src/assets/brand/` (name, wordmark, logo, accents, lock) |
+| Design system | `src/design-system/` (Button, Card/Panel glass x3, StatusChip, Field/Input/Select, Tabs, Switch, Slider, Dialog, Popover, Skeleton, State, Illustration, DataViz: ticker, rings, arc gauge, sparkline, signal bars, KPI tile, LiveChart). `components/ui/*` re-export it. Showcase screen in dev builds (rail "Showcase") |
+| Shell | `src/shell/` (TitleBar, CommandPalette Ctrl+K, SafetyBanners, Splash + bootSteps, ErrorBoundary, useAppearance), `components/TopBar.tsx` (command bar), `components/NavRail.tsx`, `components/StopAllButton.tsx` |
+| Sound | `src/sound/engine.ts` (Web Audio synthesis, categories, debounce, voice cap, alarm floor), `useSoundEvents.ts` |
+| Preferences | `src/prefs.ts` (accent, reduce motion, 3D quality + detected GPU class, sound, rail, 2D/3D) |
+| 3D | `src/three/` (AgvModel procedural, FleetScene3D digital twin, SceneParts, AgvViewer, ChaseView, quality presets, StaticEnvironment, hotspots) |
+| KPIs | `src/fleet/kpis.ts` (counts, history, uptime, battery estimate, missions today, all derived in the UI) |
+| Cockpit HUD | `src/drive/Hud.tsx` + `screens/ManualDrive.tsx` |
+| AGV Detail | `screens/AgvDetail.tsx` |
+| E2E | `e2e/` (`mockBackend.ts`, `visual.spec.ts`, `stop-all.spec.ts`, fixtures from `make_fixtures.py`; live helpers `live-check.mjs`, `perf-measure.mjs`, `peek.mjs` with the isolated live backend `live-backend.ps1` + `seed_live.py`) |
+
+Safety in the UI: STOP ALL lives in the command bar (z 80) above dialogs (z 40/50), the palette (z 70) and the
+banners; it sends synchronously in the click handler before any animation or sound. Critical alarms and latched
+E-stops are banners that only go away when acknowledged / released; the splash closes at once on a critical alarm;
+toasts sit inside the content area so they never cover a banner. A crash in one screen shows an error state and
+leaves the shell (and STOP ALL) working.
+
+Performance: telemetry is still batched per 50 ms (P4.4); 3D reads the stores in `useFrame` (no React render per
+message), labels re-render on value change only, floor labels are GPU sprites, the shadow map updates every 3rd frame
+in Balanced, the environment map is built once. 3D, charts, editors and most screens are lazy chunks.
+
