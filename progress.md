@@ -372,7 +372,13 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
 - [x] UI.13 Settings sections incl. Appearance & Branding, Sound, Quality (live previews) + Replay restyle
 - [x] UI.14 Design-system showcase page (dev only, both themes)
 - [x] UI.15 Playwright: visual screenshots per screen x theme, STOP ALL from every screen
-- [ ] UI.16 Verification: every screen against fake_agv (faults, E-stop, critical alarm, offline/online, overtaking), dark/light, Performance + reduced motion; fps + cold start numbers; tests/lint/typecheck; .msi build
+- [x] UI.16 Verification: every screen against fake_agv (faults, E-stop, critical alarm, offline/online, overtaking), dark/light, Performance + reduced motion; fps + cold start numbers; tests/lint/typecheck; .msi build
+  - **Live run-through** (`ui/e2e/live-check.mjs`, fake_agv x10 restarted, live backend): critical alarm banner (ESTOP-A, repeats until acknowledged), E-stop banner + red chip/glow on AGV-03 at +21 s, AGV-07 offline at +32 s and back online at +62 s, bumper fault on AGV-05, motor fault on AGV-09, AGVs sharing passing lanes (R08, R09: overtaking corridor) all seen in the UI. Every screen opened against the live fleet in dark and light, 3D in Performance + reduced motion.
+  - **Playwright** (`npm run e2e`, mocked backend): 20 visual baselines (9 screens + login x 2 themes) and 12 STOP ALL tests (every screen, with a confirmation dialog open, with the command palette open, from the palette; banners visible). Found and fixed: `#root` had its own stacking context, so a Radix dialog covered STOP ALL.
+  - **Frame rate**, Fleet view with 10 live AGVs at 10 Hz, 1600x960, Intel integrated graphics (ANGLE D3D11, detected preset Balanced), headless Chromium without vsync, 8 s each (`ui/e2e/perf-measure.mjs`): 2D 181 fps; 3D High 42 fps; **3D Balanced 65 fps**; 3D Performance + reduced motion 88 fps. In the in-app browser (vsync) Balanced measured 57 fps. Fix found on the way: drei `<Environment>` cost ~10 fps on the iGPU; replaced by a one-time PMREM RoomEnvironment (StaticEnvironment).
+  - **Cold start** (dev server, signed in, splash skipped) to the Fleet screen interactive: 1341 / 1436 / 1611 ms. Boot splash with the real checks (backend, fleet network, discovery, maps) to the shell: 2.9 s. three.js is a lazy chunk (908 kB), the start bundle 408 kB.
+  - Unit tests 116 passed; tsc + ESLint clean (`scripts/test.ps1 -Only ui`: all checks passed). `deploy/windows/build.ps1`: `Fleet Control Station_0.1.0_x64_en-US.msi` (58 MB) built with the backend service.
+  - Not checked: the frameless window + Mica backdrop in the installed desktop app (no screen access in this session; the code path compiles and falls back to "none" off Windows 11).
 - [ ] UI.17 Docs: operator manual screenshots + Appearance / Sound / Quality settings; final summary here
 
 ## Next up

@@ -27,8 +27,8 @@ export function AgvGlyph({ tone, size = 44, theta, steering, className }: {
       <circle r="34" fill={`url(#glow-${tone})`} />
       <g transform={`rotate(${rot})`} style={{ transition: "transform 200ms linear" }}>
         {/* body 60 x 45 */}
-        <rect x="-30" y="-22.5" width="60" height="45" rx="5" fill="#1b2330" stroke={c} strokeWidth="2" />
-        <rect x="-25" y="-17.5" width="50" height="35" rx="3" fill="#10151d" />
+        <rect x="-30" y="-22.5" width="60" height="45" rx="5" fill="#334155" stroke={c} strokeWidth="2.5" />
+        <rect x="-25" y="-17.5" width="50" height="35" rx="3" fill="#1e293b" />
         {/* hub wheels at the side midpoints, steering */}
         <rect x="-7" y="-26" width="14" height="6" rx="2" fill="#0a0c10" stroke="#556" strokeWidth="0.8" transform={`rotate(${w0} 0 -23)`} />
         <rect x="-7" y="20" width="14" height="6" rx="2" fill="#0a0c10" stroke="#556" strokeWidth="0.8" transform={`rotate(${w1} 0 23)`} />
