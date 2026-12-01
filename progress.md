@@ -437,6 +437,14 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   wraps; the synthetic plant is only generated around a route graph or map; cockpit hides the heading tape until an
   AGV is chosen and separates the Factory toggle; Settings content aligned with its nav. Unit 119, Playwright 41.
 
+- [x] UI.25 Search palette opens below the command bar on laptop heights; dialogs centred under the bar. UI.26 Boot
+  splash covers the command bar and carries its own STOP ALL at the same spot.
+- [x] UI.27 2D map redesign (user review): calm control-room palette (neutral floor and structures, muted safety
+  paint, soft shadows), lane travel bands flattened through an alpha filter (no dark joints), hairline centre lines,
+  chevrons along one-way lanes, rounded-square station markers per type, waypoints only when zoomed in; AGVs as
+  status dots with a white rim, heading beam, chevron and contact shadow (real footprint when zoomed in); names in
+  pills with a status dot, placed without overlap (selected first). Unit 119, Playwright 43.
+
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
 Control", polished light theme, white-label branding), a new shell (frameless window with Mica, custom title bar,

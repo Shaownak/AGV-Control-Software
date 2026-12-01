@@ -5,7 +5,7 @@
 import "pixi.js/unsafe-eval";
 
 import { Crosshair, Factory, Radar, Route } from "lucide-react";
-import { Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
+import { AlphaFilter, Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
 import { useEffect, useRef, useState } from "react";
 
 import { useAuth } from "../api/auth";
@@ -41,7 +41,6 @@ const DEFAULT_BOUNDS: Bounds = [0, 0, 30, 20];
 const GRID_M = 1;
 const ZOOM_STEP = 1.15;
 const STALE_ALPHA = 0.45;
-const MIN_MARKER_PX = 16;
 const NODE_PICK_PX = 12;
 const NODE_COLORS: Record<string, number> = { waypoint: 0x8a8a8a, station: 0x3b82f6, charger: 0xf59e0b, dock: 0xa855f7 };
 const GOAL_COLOR = 0xf59e0b;
@@ -110,6 +109,32 @@ const GUIDE_TOL_M = 0.06;
 /** Selection / path / lane colours follow the theme: near-white on black, near-black on white. */
 const ink = (dark: boolean) => (dark ? 0xe5e5e5 : 0x18181b);
 const TRAIL_COLOR = 0x94a3b8;
+
+/** 2D map palette (UI.27): a calm control-room plan. Neutral floor and structures, colour kept for meaning (status,
+ * safety paint, station types), structures muted so the AGVs read first. */
+function floorPalette(dark: boolean) {
+  return dark
+    ? {
+        slab: 0x1d1d1c, joint: 0x262625, epoxy: 0x22282c, paint: 0xc9a63f, bayLine: 0x484846, walk: 0x223129, walkEdge: 0x3b5345,
+        zebra: 0x9aa39c, zebraA: 0.35, door: 0x56595d, office: 0x23272b, glass: 0x4f6b7a, desk: 0x3a3835, deskEdge: 0x4a4a4a,
+        machine: 0x34393f, machineEdge: 0x55606c, machineDark: 0x16181b, bench: 0x4a4136, benchEdge: 0x5d5346, robot: 0xd47b2c,
+        conveyor: 0x26292d, roller: 0x5f5244, pallet: 0x4f4334, palletEdge: 0x5e5040, rack: 0x272624, beam: 0x7a6242,
+        upright: 0x3e4a5b, wall: 0x4a4a4d, column: 0x5b5b5e, shadowA: 0.35, markerBg: 0x121212, pill: 0x101010, pillEdge: 0xffffff,
+        pillEdgeA: 0.1, text: 0xf2f2f2,
+      }
+    : {
+        slab: 0xecebe7, joint: 0xdedcd7, epoxy: 0xe1e5e8, paint: 0xcfa21f, bayLine: 0xc4c2bc, walk: 0xd8e4d9, walkEdge: 0xb3c7b6,
+        zebra: 0xffffff, zebraA: 0.9, door: 0x9a9ea3, office: 0xf6f7f8, glass: 0x9fb7c4, desk: 0xe6e0d6, deskEdge: 0xcbc4b8,
+        machine: 0xfafafa, machineEdge: 0x9aa6b4, machineDark: 0x4a4f56, bench: 0xd9c7a8, benchEdge: 0xbfa883, robot: 0xe0802a,
+        conveyor: 0xd3d6da, roller: 0xa88f6e, pallet: 0xd6c3a3, palletEdge: 0xbea784, rack: 0xe4ddd1, beam: 0xb08d5c,
+        upright: 0x7f90a8, wall: 0x55565a, column: 0x8c8c90, shadowA: 0.1, markerBg: 0xffffff, pill: 0xffffff, pillEdge: 0x000000,
+        pillEdgeA: 0.1, text: 0x18181b,
+      };
+}
+/** Read-only station markers: muted, distinct hues per node type. */
+const STATION_HUES: Record<string, number> = { station: 0x6f93db, charger: 0xe2a33c, dock: 0xa088d8 };
+/** AGV marker radius (px) when the real footprint would be too small to read. */
+const AGV_DOT_PX = 7.5;
 const LANE_PICK_PX = 8;
 
 interface MapMeta {
@@ -126,7 +151,7 @@ interface MapMeta {
  * faint veil, walls and obstacles in a crisp light (dark theme) or ink (light theme) colour. */
 export function styleMapPixels(gray: Uint8ClampedArray, dark: boolean, occupiedThresh = 0.65, freeThresh = 0.196): Uint8ClampedArray {
   const out = new Uint8ClampedArray(gray.length);
-  const wall = dark ? [212, 212, 212, 235] : [39, 39, 42, 235];
+  const wall = dark ? [120, 120, 126, 255] : [92, 92, 98, 235];
   const unknown = dark ? [0, 0, 0, 120] : [161, 161, 170, 55];
   for (let i = 0; i < gray.length; i += 4) {
     const p = (255 - (gray[i] ?? 0)) / 255; // ROS map_server occupancy probability
@@ -212,8 +237,13 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
     const paths = new Graphics();
     const scan = new Graphics();
     const graphLayer = new Graphics();
+    // Lane travel bands, drawn opaque and faded as a layer so overlapping segments never build up dark joints.
+    const bandLayer = new Graphics();
+    const bandFade = new AlphaFilter({ alpha: 0.08 });
+    bandLayer.filters = [bandFade];
     const goalLayer = new Graphics();
     const agvLayer = new Graphics();
+    const labelBg = new Graphics();
     const labelLayer = new Container();
 
     const isDark = () => document.documentElement.classList.contains("dark");
@@ -266,8 +296,13 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
           const [sx1, sy1] = worldToScreen(view, rx1, ry0);
           return [sx0, sy0, Math.max(1, sx1 - sx0), Math.max(1, sy1 - sy0)] as const;
         };
-        // concrete slab + 5 m expansion joints
-        factoryLayer.rect(...rectPx(L.extent)).fill({ color: dark ? 0x2e2e2c : 0xd3d1cb });
+        const P = floorPalette(dark);
+        const shadow = (r: Rect) => {
+          const [qx, qy, qw, qh] = rectPx(r);
+          factoryLayer.rect(qx + 1.5, qy + 2, qw, qh).fill({ color: 0x000000, alpha: P.shadowA });
+        };
+        // concrete slab + quiet 5 m expansion joints
+        factoryLayer.rect(...rectPx(L.extent)).fill({ color: P.slab });
         const [fx0, fy0, fx1, fy1] = L.extent;
         for (let jx = Math.ceil(fx0 / 5) * 5; jx <= fx1; jx += 5) {
           const [a1, b1] = worldToScreen(view, jx, fy0);
@@ -279,40 +314,41 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
           const [a2] = worldToScreen(view, fx1, jy);
           factoryLayer.moveTo(a1, b1).lineTo(a2, b1);
         }
-        factoryLayer.stroke({ width: 1, color: dark ? 0x1f1f1e : 0xa8a6a0, alpha: 0.7 });
-        // zones: epoxy production floors with yellow borders, storage bays with white lines
+        factoryLayer.stroke({ width: 1, color: P.joint });
+        // zones: epoxy production floors edged in safety paint, storage bays with thin lines
         for (const z of L.zones) {
           const [zx, zy, zw, zh] = rectPx(z.rect);
-          if (z.kind === "production") factoryLayer.rect(zx, zy, zw, zh).fill({ color: dark ? 0x4d5a63 : 0x9fb0ba }).stroke({ width: Math.max(1, view.scale * 0.1), color: 0xf2c230 });
-          else factoryLayer.rect(zx, zy, zw, zh).stroke({ width: Math.max(1, view.scale * 0.05), color: 0xf2f2f0, alpha: 0.8 });
+          if (z.kind === "production") factoryLayer.rect(zx, zy, zw, zh).fill({ color: P.epoxy }).stroke({ width: Math.max(1, view.scale * 0.06), color: P.paint, alpha: 0.7 });
+          else factoryLayer.rect(zx, zy, zw, zh).stroke({ width: Math.max(1, view.scale * 0.04), color: P.bayLine, alpha: 0.8 });
         }
-        // pedestrian walkway (green, white edges) and zebra crossings
-        for (const w of L.walkways) factoryLayer.rect(...rectPx(w)).fill({ color: 0x2f8a4f }).stroke({ width: 1, color: 0xf2f2f0, alpha: 0.9 });
+        // pedestrian walkway and zebra crossings
+        for (const w of L.walkways) factoryLayer.rect(...rectPx(w)).fill({ color: P.walk }).stroke({ width: 1, color: P.walkEdge });
         for (const c of L.crossings) {
           const [x0c, y0c, x1c, y1c] = c.rect;
-          if (c.vertical) for (let x = x0c + 0.15; x + 0.3 <= x1c; x += 0.6) factoryLayer.rect(...rectPx([x, y0c, x + 0.3, y1c])).fill({ color: 0xf2f2f0 });
-          else for (let y = y0c + 0.15; y + 0.3 <= y1c; y += 0.6) factoryLayer.rect(...rectPx([x0c, y, x1c, y + 0.3])).fill({ color: 0xf2f2f0 });
+          if (c.vertical) for (let x = x0c + 0.15; x + 0.3 <= x1c; x += 0.6) factoryLayer.rect(...rectPx([x, y0c, x + 0.3, y1c])).fill({ color: P.zebra, alpha: P.zebraA });
+          else for (let y = y0c + 0.15; y + 0.3 <= y1c; y += 0.6) factoryLayer.rect(...rectPx([x0c, y, x1c, y + 0.3])).fill({ color: P.zebra, alpha: P.zebraA });
         }
         // loading docks: hatched apron, roller door in the wall
         for (const d of L.docks) {
           const [ax2, ay2, aw, ah] = rectPx(d.apron);
-          factoryLayer.rect(ax2, ay2, aw, ah).stroke({ width: Math.max(1.5, view.scale * 0.1), color: 0xf2c230 });
           for (let i = -ah; i < aw; i += Math.max(6, view.scale * 0.6)) {
             const sx = Math.max(0, i);
             const ex = Math.min(aw, i + ah);
             if (ex > sx) factoryLayer.moveTo(ax2 + sx, ay2 + ah - (sx - i)).lineTo(ax2 + ex, ay2 + ah - (ex - i));
           }
-          factoryLayer.stroke({ width: Math.max(1, view.scale * 0.08), color: 0xf2c230, alpha: 0.85 });
-          factoryLayer.rect(...rectPx(d.door)).fill({ color: 0xa9afb6 });
+          factoryLayer.stroke({ width: Math.max(1, view.scale * 0.06), color: P.paint, alpha: 0.35 });
+          factoryLayer.rect(ax2, ay2, aw, ah).stroke({ width: Math.max(1, view.scale * 0.06), color: P.paint, alpha: 0.65 });
+          factoryLayer.rect(...rectPx(d.door)).fill({ color: P.door });
         }
         // office: glass walls, desks
         if (L.office) {
+          shadow(L.office);
           const [ox, oy, ow, oh] = rectPx(L.office);
-          factoryLayer.rect(ox, oy, ow, oh).fill({ color: dark ? 0x6b6f74 : 0xd6d8db }).stroke({ width: Math.max(2, view.scale * 0.1), color: 0x7fb0c8 });
+          factoryLayer.rect(ox, oy, ow, oh).fill({ color: P.office }).stroke({ width: Math.max(1.5, view.scale * 0.08), color: P.glass });
           const [o0, o1, o2] = L.office;
           for (let i = 0; i < 3; i++) {
             const dx = o0 + 1 + i * ((o2 - o0 - 2) / 3);
-            factoryLayer.rect(...rectPx([dx, o1 + 1, dx + 1.6, o1 + 1.8])).fill({ color: 0xe7e2d8 }).stroke({ width: 1, color: 0x6b7078 });
+            factoryLayer.rect(...rectPx([dx, o1 + 1, dx + 1.6, o1 + 1.8])).fill({ color: P.desk }).stroke({ width: 1, color: P.deskEdge });
           }
         }
         // machines (top views)
@@ -323,35 +359,46 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
           if (m.kind === "cnc") {
             const bw = Math.min(3.4, mx1 - mx0 - 1.6);
             const bd = Math.min(2.2, my1 - my0 - 1.2);
-            factoryLayer.rect(...rectPx([cxm - bw / 2 - 0.4, cym - bd / 2, cxm + bw / 2 - 0.4, cym + bd / 2])).fill({ color: 0xe3e6e9 }).stroke({ width: Math.max(1, view.scale * 0.08), color: 0x3b6ea8 });
-            factoryLayer.rect(...rectPx([cxm + bw / 2 - 0.25, cym - 0.35, cxm + bw / 2 + 0.45, cym + 0.35])).fill({ color: 0x2e3238 });
+            const body: Rect = [cxm - bw / 2 - 0.4, cym - bd / 2, cxm + bw / 2 - 0.4, cym + bd / 2];
+            shadow(body);
+            factoryLayer.rect(...rectPx(body)).fill({ color: P.machine }).stroke({ width: Math.max(1, view.scale * 0.05), color: P.machineEdge });
+            factoryLayer.rect(...rectPx([cxm + bw / 2 - 0.25, cym - 0.35, cxm + bw / 2 + 0.45, cym + 0.35])).fill({ color: P.machineDark });
           } else if (m.kind === "assembly") {
-            factoryLayer.rect(...rectPx([mx0 + 0.5, my0 + 0.5, mx1 - 0.5, my0 + 1.4])).rect(...rectPx([mx0 + 0.5, my1 - 1.4, mx1 - 0.5, my1 - 0.5])).fill({ color: 0xc9a36d }).stroke({ width: 1, color: 0x4b5563 });
+            factoryLayer.rect(...rectPx([mx0 + 0.5, my0 + 0.5, mx1 - 0.5, my0 + 1.4])).rect(...rectPx([mx0 + 0.5, my1 - 1.4, mx1 - 0.5, my1 - 0.5])).fill({ color: P.bench }).stroke({ width: 1, color: P.benchEdge });
           } else if (m.kind === "robot") {
-            factoryLayer.rect(...rectPx([mx0 + 0.3, my0 + 0.3, mx1 - 0.3, my1 - 0.3])).stroke({ width: Math.max(1.5, view.scale * 0.08), color: 0xf2c230 });
+            factoryLayer.rect(...rectPx([mx0 + 0.3, my0 + 0.3, mx1 - 0.3, my1 - 0.3])).stroke({ width: Math.max(1, view.scale * 0.05), color: P.paint, alpha: 0.6 });
             const [rx2, ry2] = worldToScreen(view, cxm, cym);
-            factoryLayer.circle(rx2, ry2, Math.max(3, view.scale * 0.45)).fill({ color: 0xf97316 });
-            factoryLayer.moveTo(rx2, ry2).lineTo(rx2 + view.scale * 1.0, ry2 - view.scale * 0.3).stroke({ width: Math.max(2, view.scale * 0.2), color: 0xf97316 });
+            factoryLayer.circle(rx2, ry2, Math.max(3, view.scale * 0.42)).fill({ color: P.robot });
+            factoryLayer.moveTo(rx2, ry2).lineTo(rx2 + view.scale * 1.0, ry2 - view.scale * 0.3).stroke({ width: Math.max(2, view.scale * 0.16), color: P.robot, cap: "round" });
           } else {
-            factoryLayer.rect(...rectPx(m.rect)).fill({ color: 0x1f2328 }).stroke({ width: Math.max(1, view.scale * 0.08), color: 0x9aa1a9 });
+            factoryLayer.rect(...rectPx(m.rect)).fill({ color: P.conveyor }).stroke({ width: 1, color: P.machineEdge });
             const along = mx1 - mx0 >= my1 - my0;
-            for (let t = 0.5; t < (along ? mx1 - mx0 : my1 - my0); t += 1.3) factoryLayer.rect(...rectPx(along ? [mx0 + t, cym - 0.22, mx0 + t + 0.5, cym + 0.22] : [cxm - 0.22, my0 + t, cxm + 0.22, my0 + t + 0.5])).fill({ color: 0xb88a55 });
+            for (let t = 0.5; t < (along ? mx1 - mx0 : my1 - my0); t += 1.3) factoryLayer.rect(...rectPx(along ? [mx0 + t, cym - 0.22, mx0 + t + 0.5, cym + 0.22] : [cxm - 0.22, my0 + t, cxm + 0.22, my0 + t + 0.5])).fill({ color: P.roller });
           }
         }
         // floor pallet stacks
-        for (const pr of L.pallets) factoryLayer.rect(...rectPx(pr)).fill({ color: 0xb88a55 }).stroke({ width: 1, color: 0xa07a4f });
-        // racks: orange beam frame, blue uprights at the ends, cartons inside
+        for (const pr of L.pallets) factoryLayer.rect(...rectPx(pr)).fill({ color: P.pallet }).stroke({ width: 1, color: P.palletEdge });
+        // racks: muted beam frame, slim uprights at the ends, shelf lines
         for (const r of L.racks) {
+          shadow(r);
           const [rx, ry, rw, rh] = rectPx(r);
-          factoryLayer.rect(rx, ry, rw, rh).fill({ color: 0xb88a55 }).stroke({ width: Math.max(1, view.scale * 0.06), color: 0xe8731a });
-          const u = Math.max(2, view.scale * 0.1);
-          factoryLayer.rect(rx, ry, u, rh).rect(rx + rw - u, ry, u, rh).fill({ color: 0x1f4e8c });
+          factoryLayer.rect(rx, ry, rw, rh).fill({ color: P.rack }).stroke({ width: Math.max(1, view.scale * 0.05), color: P.beam });
+          const along = rw >= rh;
+          const step = Math.max(6, view.scale * 0.9);
+          for (let t = step; t < (along ? rw : rh) - 2; t += step) {
+            if (along) factoryLayer.moveTo(rx + t, ry + 1).lineTo(rx + t, ry + rh - 1);
+            else factoryLayer.moveTo(rx + 1, ry + t).lineTo(rx + rw - 1, ry + t);
+          }
+          factoryLayer.stroke({ width: 1, color: P.beam, alpha: 0.35 });
+          const u = Math.max(2, view.scale * 0.08);
+          if (along) factoryLayer.rect(rx, ry, u, rh).rect(rx + rw - u, ry, u, rh).fill({ color: P.upright });
+          else factoryLayer.rect(rx, ry, rw, u).rect(rx, ry + rh - u, rw, u).fill({ color: P.upright });
         }
-        for (const w of L.walls) factoryLayer.rect(...rectPx(w)).fill({ color: dark ? 0x6b6b6e : 0x3f3f42 });
+        for (const w of L.walls) factoryLayer.rect(...rectPx(w)).fill({ color: P.wall });
         for (const [cx2, cy2] of L.columns) {
           const [sx, sy] = worldToScreen(view, cx2, cy2);
-          const c = Math.max(3, view.scale * 0.35);
-          factoryLayer.rect(sx - c / 2, sy - c / 2, c, c).fill({ color: 0xf2c230 }).stroke({ width: 1, color: 0x2a2a2a });
+          const c = Math.max(3, view.scale * 0.3);
+          factoryLayer.rect(sx - c / 2, sy - c / 2, c, c).fill({ color: P.column });
         }
       }
       grid.visible = !factory;
@@ -404,12 +451,14 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
             if (i === 0) paths.moveTo(sx, sy);
             else paths.lineTo(sx, sy);
           });
-          paths.stroke({ width: 2.5, color: ink(dark), alpha: dark ? 0.7 : 0.8 });
+          paths.stroke({ width: 2, color: ink(dark), alpha: dark ? 0.6 : 0.7, cap: "round", join: "round" });
         }
       }
 
       // Route-graph overlay (read-only)
       graphLayer.clear();
+      bandLayer.clear();
+      bandFade.alpha = usePrefs.getState().floorStyle === "factory" && propsRef.current.map === undefined ? (dark ? 0.035 : 0.03) : dark ? 0.08 : 0.07;
       const g = propsRef.current.graph;
       if (g) {
         const gNodes = g.nodes ?? [];
@@ -438,28 +487,38 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
             }
             graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: bad ? 3 : 2, color: bad ? PROBLEM_COLOR : warn ? WARN_COLOR : ink(dark), alpha: 0.85 });
           } else if (usePrefs.getState().floorStyle === "factory" && propsRef.current.map === undefined) {
-            // painted floor markings: yellow lane edges, white centre line
+            // painted floor markings: thin safety-yellow lane edges over a faint travel band
             const half = (lane.width_m / 2) * view.scale;
             const nx = -(by - ay);
             const ny = bx - ax;
             const nl = Math.hypot(nx, ny) || 1;
             const ox = (nx / nl) * half;
             const oy = (ny / nl) * half;
-            const lw = Math.max(1.5, view.scale * 0.09);
-            graphLayer.moveTo(ax + ox, ay + oy).lineTo(bx + ox, by + oy).moveTo(ax - ox, ay - oy).lineTo(bx - ox, by - oy).stroke({ width: lw, color: 0xf2c230, alpha: 0.95 });
-            graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: Math.max(1, lw * 0.7), color: 0xf2f2f0, alpha: lane.direction === "one_way" ? 0.0 : 0.6 });
+            const paint = floorPalette(dark).paint;
+            bandLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: half * 2, color: ink(dark), cap: "square" });
+            graphLayer.moveTo(ax + ox, ay + oy).lineTo(bx + ox, by + oy).moveTo(ax - ox, ay - oy).lineTo(bx - ox, by - oy).stroke({ width: Math.max(1, view.scale * 0.06), color: paint, alpha: 0.8 });
           } else {
-            const widthPx = Math.max(2, Math.min(lane.width_m * view.scale * 0.25, 10));
-            graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: widthPx, color: lane.passing_allowed ? (dark ? 0x22c55e : 0x15803d) : dark ? 0x8a8a8a : 0x52525b, alpha: dark ? 0.4 : 0.5 });
+            // schematic: a soft travel band to scale and a hairline centre (green for passing lanes)
+            const bandPx = Math.max(4, Math.min(lane.width_m * view.scale, 30));
+            bandLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: bandPx, color: lane.passing_allowed ? 0x3fa36b : ink(dark), cap: "round" });
+            graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 1.5, color: lane.passing_allowed ? 0x3fa36b : ink(dark), alpha: dark ? 0.4 : 0.45, cap: "round" });
           }
           if (lane.direction === "one_way") {
-            const mx = (ax + bx) / 2;
-            const my = (ay + by) / 2;
+            // open chevrons along the lane (about every 70 px, at least one)
             const ang = Math.atan2(by - ay, bx - ax);
-            const s = 7;
-            graphLayer
-              .poly([mx + Math.cos(ang) * s, my + Math.sin(ang) * s, mx + Math.cos(ang + 2.5) * s, my + Math.sin(ang + 2.5) * s, mx + Math.cos(ang - 2.5) * s, my + Math.sin(ang - 2.5) * s])
-              .fill({ color: ink(dark), alpha: 0.85 });
+            const len = Math.hypot(bx - ax, by - ay);
+            const n = Math.max(1, Math.floor(len / 70));
+            const s = 4.5;
+            for (let k = 0; k < n; k++) {
+              const t = (k + 0.5) / n;
+              const mx = ax + (bx - ax) * t;
+              const my = ay + (by - ay) * t;
+              graphLayer
+                .moveTo(mx + Math.cos(ang + 2.4) * s, my + Math.sin(ang + 2.4) * s)
+                .lineTo(mx + Math.cos(ang) * s * 0.6, my + Math.sin(ang) * s * 0.6)
+                .lineTo(mx + Math.cos(ang - 2.4) * s, my + Math.sin(ang - 2.4) * s);
+            }
+            graphLayer.stroke({ width: 1.5, color: ink(dark), alpha: 0.6, cap: "round", join: "round" });
           }
         }
         const ed = propsRef.current.editor;
@@ -469,8 +528,21 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
           const badNode = ed?.problems?.has(n.id) ?? false;
           const warnNode = !badNode && (ed?.warnings?.has(n.id) ?? false);
           if (badNode || warnNode) graphLayer.circle(sx, sy, r + 6).stroke({ width: 2.5, color: badNode ? PROBLEM_COLOR : WARN_COLOR, alpha: 0.9 });
+          if (!ed) {
+            // Read-only: waypoints are faint dots (only when zoomed in); stations are rounded-square markers.
+            const type = n.type ?? "waypoint";
+            if (type === "waypoint") {
+              if (view.scale >= 26) graphLayer.circle(sx, sy, 2).fill({ color: ink(dark), alpha: 0.35 });
+              continue;
+            }
+            const hue = STATION_HUES[type] ?? 0x8b95a5;
+            const h = Math.max(5, Math.min(8, view.scale * 0.32));
+            graphLayer.roundRect(sx - h, sy - h, h * 2, h * 2, h * 0.45).fill({ color: floorPalette(dark).markerBg }).stroke({ width: 1.5, color: hue });
+            graphLayer.circle(sx, sy, h * 0.38).fill({ color: hue });
+            continue;
+          }
           graphLayer.circle(sx, sy, r).fill({ color: NODE_COLORS[n.type ?? "waypoint"] ?? 0x8b95a5 }).stroke({ width: 1, color: 0x000000, alpha: 0.6 });
-          if (ed && n.heading != null) {
+          if (n.heading != null) {
             graphLayer
               .moveTo(sx, sy)
               .lineTo(sx + Math.cos(n.heading) * (r + 8), sy - Math.sin(n.heading) * (r + 8))
@@ -552,60 +624,102 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
         scan.fill({ color: 0xef4444, alpha: 0.85 });
       }
 
-      // AGVs
+      // AGVs: a status-coloured dot with a white rim, a soft heading beam and a contact shadow; the real footprint
+      // when zoomed in. Names sit in small pills placed so they never overlap (selected first, then by position).
       agvLayer.clear();
+      labelBg.clear();
+      const P2 = floorPalette(dark);
       const seen = new Set<number>();
+      const placed: [number, number, number, number][] = [];
+      const pending: { id: number; cx: number; cy: number; r: number; isSel: boolean; stale: boolean; color: number; name: string }[] = [];
       for (const agv of drawn) {
         seen.add(agv.agv_id);
         const { stale, x, y, theta } = agv;
         const look = statusLook(agv.state, agv.online, stale);
         const color = TONE_CLASS[look.tone].hex;
-        const alpha = stale ? STALE_ALPHA : 0.9;
+        const alpha = stale ? STALE_ALPHA : 1;
         const [cx, cy] = worldToScreen(view, x, y);
         const isSel = agv.agv_id === sel;
-        // State glow ring (pulsing red for E-stop / fault, accent for the selection).
-        const pulse = 0.5 + 0.5 * Math.sin(now / 260);
-        const ringR = Math.max(AGV_LENGTH_M * view.scale * 0.85, MIN_MARKER_PX);
-        if (look.tone === "fault") {
-          agvLayer.circle(cx, cy, ringR + 4 + pulse * 4).fill({ color: 0xef4444, alpha: 0.12 + 0.12 * pulse });
-          agvLayer.circle(cx, cy, ringR + 2).stroke({ width: 2, color: 0xef4444, alpha: 0.5 + 0.4 * pulse });
-        } else if (!stale) {
-          agvLayer.circle(cx, cy, ringR).fill({ color, alpha: 0.10 });
-        }
-        if (isSel) agvLayer.circle(cx, cy, ringR + 6).stroke({ width: 2, color: SELECT_COLOR, alpha: 0.9 });
-        // Real footprint when zoomed in; a fixed-size marker when the AGV would be too small to see.
         const footprintPx = AGV_LENGTH_M * view.scale;
-        if (footprintPx >= MIN_MARKER_PX) {
-          const corners = footprint(x, y, theta).flatMap(([wx, wy]) => worldToScreen(view, wx, wy));
-          agvLayer.poly(corners).fill({ color, alpha }).stroke({ width: isSel ? 3 : 1.5, color: isSel ? 0xffffff : 0x000000, alpha: 0.8 });
-        } else {
-          agvLayer.circle(cx, cy, MIN_MARKER_PX / 2).fill({ color, alpha }).stroke({ width: isSel ? 3 : 1.5, color: isSel ? 0xffffff : 0x000000, alpha: 0.8 });
+        const big = footprintPx >= AGV_DOT_PX * 3;
+        const r = big ? footprintPx * 0.5 : AGV_DOT_PX;
+        const pulse = 0.5 + 0.5 * Math.sin(now / 260);
+        // heading beam
+        if (!stale) {
+          const R = r * 3.2;
+          const sp = 0.42;
+          agvLayer
+            .poly([cx, cy, cx + Math.cos(theta - sp) * R, cy - Math.sin(theta - sp) * R, cx + Math.cos(theta) * R * 1.06, cy - Math.sin(theta) * R * 1.06, cx + Math.cos(theta + sp) * R, cy - Math.sin(theta + sp) * R])
+            .fill({ color, alpha: 0.16 });
         }
-        // heading arrow
-        const arrowPx = Math.max(footprintPx * 0.7, MIN_MARKER_PX * 0.8);
-        const hx = cx + Math.cos(theta) * arrowPx;
-        const hy = cy - Math.sin(theta) * arrowPx;
-        agvLayer.moveTo(cx, cy).lineTo(hx, hy).stroke({ width: 2.5, color: 0xffffff, alpha });
-        let label = labels.get(agv.agv_id);
+        if (look.tone === "fault") {
+          agvLayer.circle(cx, cy, r + 5 + pulse * 5).fill({ color: 0xef4444, alpha: 0.1 + 0.1 * pulse });
+          agvLayer.circle(cx, cy, r + 4).stroke({ width: 1.5, color: 0xef4444, alpha: 0.45 + 0.4 * pulse });
+        }
+        if (isSel) agvLayer.circle(cx, cy, r + 7).fill({ color: SELECT_COLOR, alpha: 0.08 }).stroke({ width: 1.5, color: SELECT_COLOR, alpha: 0.9 });
+        if (big) {
+          const corners = footprint(x, y, theta).flatMap(([wx, wy]) => worldToScreen(view, wx, wy));
+          agvLayer.poly(corners.map((c, i) => c + (i % 2 ? 2 : 1))).fill({ color: 0x000000, alpha: dark ? 0.4 : 0.15 });
+          agvLayer.poly(corners).fill({ color, alpha }).stroke({ width: 1.5, color: 0xffffff, alpha: 0.9 * alpha });
+        } else {
+          agvLayer.circle(cx, cy + 1.5, r + 2.5).fill({ color: 0x000000, alpha: (dark ? 0.45 : 0.16) * alpha });
+          agvLayer.circle(cx, cy, r).fill({ color, alpha }).stroke({ width: 2, color: 0xffffff, alpha: 0.95 * alpha });
+        }
+        // heading tick: a small chevron at the front edge, in the rim colour
+        const tip = r + 4.5;
+        const hx = cx + Math.cos(theta) * tip;
+        const hy = cy - Math.sin(theta) * tip;
+        agvLayer
+          .poly([hx, hy, cx + Math.cos(theta + 0.42) * (r + 0.5), cy - Math.sin(theta + 0.42) * (r + 0.5), cx + Math.cos(theta - 0.42) * (r + 0.5), cy - Math.sin(theta - 0.42) * (r + 0.5)])
+          .fill({ color: 0xffffff, alpha: 0.95 * alpha });
+        pending.push({ id: agv.agv_id, cx, cy, r, isSel, stale, color, name: agv.name });
+      }
+      // label placement: selected first, then top to bottom; above, below, right, left; hidden if all collide
+      pending.sort((p1, p2) => (p1.isSel === p2.isSel ? p1.cy - p2.cy : p1.isSel ? -1 : 1));
+      const overlaps = (q: [number, number, number, number]) => placed.some((o) => q[0] < o[2] && q[2] > o[0] && q[1] < o[3] && q[3] > o[1]);
+      for (const it of pending) {
+        let label = labels.get(it.id);
         if (!label) {
-          label = new Text({ text: agv.name, style: { fontSize: 12, fill: 0xffffff, fontFamily: "Geist Variable, Segoe UI", fontWeight: "600", stroke: { color: 0x000000, width: 3 } } });
+          label = new Text({ text: it.name, style: { fontSize: 11, fill: P2.text, fontFamily: "Geist Variable, Segoe UI", fontWeight: "600", letterSpacing: 0.1 } });
           label.label = "";
-          label.anchor.set(0.5, 1.6);
-          labels.set(agv.agv_id, label);
+          label.anchor.set(0, 0.5);
+          labels.set(it.id, label);
           labelLayer.addChild(label);
         }
-        label.text = agv.name;
-        // Label colours follow the theme: light text with a dark halo on black, dark text with a white halo on white.
+        label.text = it.name;
         const themeKey = dark ? "d" : "l";
         if (label.label !== themeKey) {
           label.label = themeKey;
-          label.style.fill = dark ? 0xf5f5f5 : 0x18181b;
-          label.style.stroke = { color: dark ? 0x000000 : 0xffffff, width: dark ? 3 : 4 };
+          label.style.fill = P2.text;
         }
-        label.position.set(cx, cy);
-        label.alpha = stale ? 0.6 : 1;
-        // The cockpit mini-map (no toolbar) is too small for names: markers only.
-        label.visible = propsRef.current.toolbar;
+        const show = propsRef.current.toolbar; // the cockpit mini-map is too small for names
+        const w = Math.ceil(label.width) + 22;
+        const hh = 19;
+        const gap = it.r + 7;
+        const spots: [number, number][] = [
+          [it.cx - w / 2, it.cy - gap - hh],
+          [it.cx - w / 2, it.cy + gap],
+          [it.cx + gap + 2, it.cy - hh / 2],
+          [it.cx - gap - 2 - w, it.cy - hh / 2],
+        ];
+        let spot: [number, number] | null = null;
+        for (const sp of spots) {
+          const q: [number, number, number, number] = [sp[0] - 2, sp[1] - 2, sp[0] + w + 2, sp[1] + hh + 2];
+          if (!overlaps(q)) {
+            spot = sp;
+            placed.push(q);
+            break;
+          }
+        }
+        if (!spot && it.isSel) spot = spots[0] ?? null;
+        label.visible = show && spot !== null;
+        if (!show || !spot) continue;
+        const [lx, ly] = spot;
+        const a2 = it.stale ? 0.6 : 1;
+        labelBg.roundRect(lx, ly, w, hh, hh / 2).fill({ color: P2.pill, alpha: (dark ? 0.88 : 0.94) * a2 }).stroke({ width: 1, color: P2.pillEdge, alpha: P2.pillEdgeA });
+        labelBg.circle(lx + 9.5, ly + hh / 2, 3).fill({ color: it.color, alpha: a2 });
+        label.position.set(lx + 16, ly + hh / 2);
+        label.alpha = a2;
       }
       for (const [id, label] of labels) {
         if (!seen.has(id)) {
@@ -748,7 +862,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
       }
       initialized = true;
       el.appendChild(app.canvas);
-      world.addChild(factoryLayer, grid, graphLayer, paths, scan, goalLayer, agvLayer, labelLayer);
+      world.addChild(factoryLayer, grid, bandLayer, graphLayer, paths, scan, goalLayer, agvLayer, labelBg, labelLayer);
       app.stage.addChild(world);
       app.canvas.addEventListener("pointerdown", onDown);
       app.canvas.addEventListener("pointermove", onMove);
