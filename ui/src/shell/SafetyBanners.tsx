@@ -29,7 +29,7 @@ function EstopBanner() {
     return { id: Number(id), name: name ?? `AGV ${id}` };
   });
   return (
-    <div role="alert" className="relative z-[55] flex items-center gap-3 border-b border-[#ef4444]/60 bg-[#7f1d1d]/80 px-4 py-2 text-sm text-white backdrop-blur" data-testid="estop-banner">
+    <div role="alert" className="relative z-[55] flex items-center gap-3 border-b border-black/30 bg-[#8a1a1f] px-4 py-2 text-sm text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]" data-testid="estop-banner">
       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#ef4444]">
         <OctagonX className="h-4 w-4" aria-hidden />
       </span>

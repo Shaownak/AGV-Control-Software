@@ -436,7 +436,7 @@ export function Settings() {
         ))}
       </nav>
       <motion.div key={section} className="min-h-0 overflow-y-auto pr-1" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: MOTION.base, ease: MOTION.ease }}>
-        <div className="mx-auto max-w-4xl space-y-4 pb-6">
+        <div className="max-w-4xl space-y-4 pb-6 pl-2">
           <h2 className="text-title font-semibold">{SECTIONS.find((x) => x.id === section)?.label}</h2>
           {section === "general" && <GeneralSection />}
           {section === "appearance" && <AppearanceSection />}

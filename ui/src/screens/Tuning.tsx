@@ -469,7 +469,7 @@ function WizardCard({ agvId, canEdit, onProposal }: {
         )}
         <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="procedure">
           {PROCEDURES.map((p) => (
-            <Button key={p.id} size="sm" variant={procedure === p.id ? "primary" : "default"} onClick={() => setProcedure(p.id)} disabled={!!running} title={p.hint} aria-pressed={procedure === p.id}>
+            <Button key={p.id} size="sm" variant="toggle" onClick={() => setProcedure(p.id)} disabled={!!running} title={p.hint} aria-pressed={procedure === p.id}>
               {p.title}
             </Button>
           ))}

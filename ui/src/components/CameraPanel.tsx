@@ -240,7 +240,7 @@ export function CameraPanel({ agvId, cameras, online }: { agvId: number; cameras
     <div className="space-y-2" data-testid="camera-panel">
       <div className="flex items-center gap-1">
         {cameras.map((c) => (
-          <Button key={c} size="sm" variant={camera === c ? "primary" : "default"} disabled={!online} onClick={() => openCamera(agvId, c)} aria-pressed={camera === c}>
+          <Button key={c} size="sm" variant="toggle" disabled={!online} onClick={() => openCamera(agvId, c)} aria-pressed={camera === c}>
             <Video className="h-4 w-4" aria-hidden /> {c}
           </Button>
         ))}

@@ -244,9 +244,11 @@ export function ManualDrive() {
         </div>
 
         <div className="flex flex-col items-center gap-2">
-          <div className={hud("px-4 pb-2 pt-1")}>
-            <HeadingTape thetaRad={agv?.status?.pose?.theta} />
-          </div>
+          {agv && (
+            <div className={hud("px-4 pb-2 pt-1")}>
+              <HeadingTape thetaRad={agv.status?.pose?.theta} />
+            </div>
+          )}
           <DeadmanPill held={driving} source={active.source} active={session !== null} />
           {session && link !== "open" && <p className="rounded-md bg-[#f59e0b]/20 px-2 py-1 text-sm text-[#fcd34d]">Drive link: {link}</p>}
           {stale && agv && <p className="rounded-md bg-black/50 px-2 py-1 text-sm text-white/80">No live data from this AGV.</p>}
@@ -254,15 +256,16 @@ export function ManualDrive() {
 
         <div className="flex items-center gap-2">
           <div className={hud("flex items-center gap-1 p-1")} role="group" aria-label="Backdrop">
-            <Button size="sm" variant={showCamera ? "primary" : "ghost"} onClick={() => setView("camera")} aria-pressed={view === "camera"} disabled={!cameras.length}>
+            <Button size="sm" variant="toggle" onClick={() => setView("camera")} aria-pressed={view === "camera"} disabled={!cameras.length}>
               <Video className="h-4 w-4" aria-hidden /> <span className={compact ? "sr-only" : undefined}>Camera</span>
             </Button>
-            <Button size="sm" variant={!showCamera ? "primary" : "ghost"} onClick={() => setView("3d")} aria-pressed={view === "3d"} disabled={!gl}>
+            <Button size="sm" variant="toggle" onClick={() => setView("3d")} aria-pressed={view === "3d"} disabled={!gl}>
               <Box className="h-4 w-4" aria-hidden /> <span className={compact ? "sr-only" : undefined}>3D</span>
             </Button>
+            <span className="mx-0.5 h-5 w-px bg-white/15" aria-hidden />
             <Button
               size="sm"
-              variant={floorStyle === "factory" ? "primary" : "ghost"}
+              variant="toggle"
               onClick={() => setFloorStyle(floorStyle === "factory" ? "schematic" : "factory")}
               aria-pressed={floorStyle === "factory"}
               disabled={!gl || showCamera}
@@ -291,7 +294,7 @@ export function ManualDrive() {
         <WheelIndicator steeringRad={agv?.status?.steering_rad} preset={preset} />
         <div className="flex gap-1" role="group" aria-label="Drive preset">
           {PRESETS.map((p) => (
-            <Button key={p.id} size="sm" variant={preset === p.id ? "primary" : "default"} onClick={() => setPreset(p.id)} aria-pressed={preset === p.id}>
+            <Button key={p.id} size="sm" variant="toggle" onClick={() => setPreset(p.id)} aria-pressed={preset === p.id}>
               {p.label}
             </Button>
           ))}

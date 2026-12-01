@@ -13,7 +13,7 @@ export const buttonVariants = cva(
     "transition-[background-color,border-color,color,box-shadow,filter,transform] duration-150 ease-out " +
     "disabled:pointer-events-none [&_svg]:shrink-0 " +
     // Disabled is neutral for every variant (a faded orange or red reads as a warning, not as "unavailable").
-    "disabled:border-transparent! disabled:bg-fg/[0.04]! disabled:text-subtle! disabled:shadow-none! disabled:filter-none!",
+    "disabled:border-transparent! disabled:bg-fg/[0.04]! disabled:bg-none! disabled:text-subtle! disabled:shadow-none! disabled:filter-none! disabled:[&_svg]:text-subtle! disabled:[text-shadow:none]!",
   {
     variants: {
       variant: {
@@ -23,6 +23,9 @@ export const buttonVariants = cva(
         dangerSolid: "btn-solid-danger font-semibold",
         warning: "btn-tint [--tone:#f59e0b] [--tone-text:var(--fcs-st-warning)]",
         success: "btn-tint [--tone:#22c55e] [--tone-text:var(--fcs-st-running)]",
+        // On / off and one-of-many choices (layers, views, presets): the graphite button, sunk and brighter when
+        // aria-pressed is true. Never a white slab, so a pressed toggle cannot be mistaken for the primary action.
+        toggle: "btn-toggle",
         ghost: "text-muted hover:bg-fg/[0.06] hover:text-fg active:bg-fg/[0.09]",
         outline: "border border-[var(--btn-border)] text-fg hover:border-[var(--btn-border-hover)] hover:bg-fg/[0.04]",
       },

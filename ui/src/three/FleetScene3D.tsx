@@ -393,13 +393,13 @@ export function FleetScene3D({ className }: { className?: string }) {
       </Canvas>
 
       <div className="absolute right-3 top-3 flex gap-1.5">
-        <Button size="sm" variant={floor === "factory" ? "primary" : "default"} onClick={() => setFloor(floor === "factory" ? "schematic" : "factory")} aria-pressed={floor === "factory"} title="Realistic factory floor (synthetic when there is no floor map) or the schematic map">
+        <Button size="sm" variant="toggle" onClick={() => setFloor(floor === "factory" ? "schematic" : "factory")} aria-pressed={floor === "factory"} title="Realistic factory floor (synthetic when there is no floor map) or the schematic map">
           <Factory className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">Factory</span>
         </Button>
-        <Button size="sm" variant={showPaths ? "primary" : "default"} onClick={togglePaths} aria-pressed={showPaths}>
+        <Button size="sm" variant="toggle" onClick={togglePaths} aria-pressed={showPaths}>
           <Route className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">Paths</span>
         </Button>
-        <Button size="sm" variant={showScan ? "primary" : "default"} onClick={toggleScan} aria-pressed={showScan} title="LiDAR scan of the selected AGV">
+        <Button size="sm" variant="toggle" onClick={toggleScan} aria-pressed={showScan} title="LiDAR scan of the selected AGV">
           <Radar className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">LiDAR</span>
         </Button>
         <Button size="sm" disabled={selected == null} onClick={() => selected != null && setFollow(follow === selected ? null : selected)} aria-pressed={follow != null} title="Follow the selected AGV (or double-click it)">

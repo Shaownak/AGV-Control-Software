@@ -243,7 +243,10 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
       const gridColor = dark ? 0x1f1f1f : 0xe4e4e7;
 
       // "Factory" floor style (fleet and cockpit views; Map Studio keeps the schematic map for editing).
-      const factory = usePrefs.getState().floorStyle === "factory" && propsRef.current.map === undefined && !propsRef.current.editor;
+      // A synthetic plant needs something to build around (the route graph or the occupancy map): without either it
+      // would place machines where AGVs drive, so the plain map is shown instead.
+      const factory =
+        usePrefs.getState().floorStyle === "factory" && propsRef.current.map === undefined && !propsRef.current.editor && (propsRef.current.graph != null || (mapRects?.length ?? 0) > 0);
       factoryLayer.clear();
       if (factory) {
         const graphNow = propsRef.current.graph;
@@ -778,14 +781,14 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
       {toolbar && (
       <div className="absolute right-2 top-2 flex gap-1">
         {map === undefined && (
-          <Button size="sm" variant={floorStyle === "factory" ? "primary" : "default"} onClick={() => setFloorStyle(floorStyle === "factory" ? "schematic" : "factory")} aria-pressed={floorStyle === "factory"} title="Realistic factory floor (synthetic when there is no floor map) or the schematic map">
+          <Button size="sm" variant="toggle" onClick={() => setFloorStyle(floorStyle === "factory" ? "schematic" : "factory")} aria-pressed={floorStyle === "factory"} title="Realistic factory floor (synthetic when there is no floor map) or the schematic map">
             <Factory className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">Factory</span>
           </Button>
         )}
-        <Button size="sm" variant={showPaths ? "primary" : "default"} onClick={togglePaths} aria-pressed={showPaths}>
+        <Button size="sm" variant="toggle" onClick={togglePaths} aria-pressed={showPaths}>
           <Route className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">Paths</span>
         </Button>
-        <Button size="sm" variant={showScan ? "primary" : "default"} onClick={toggleScan} aria-pressed={showScan} title="LiDAR scan of the selected AGV">
+        <Button size="sm" variant="toggle" onClick={toggleScan} aria-pressed={showScan} title="LiDAR scan of the selected AGV">
           <Radar className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">LiDAR</span>
         </Button>
         <Button

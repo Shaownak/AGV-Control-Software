@@ -430,6 +430,13 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   text); STOP ALL and the hard-safety buttons are a deep top-lit signal red with a dark rim, uppercase tracked label;
   radius 9 px. Unit 119, Playwright 41, lint and typecheck clean; baselines refreshed.
 
+- [x] UI.24 UI audit (all screens, both themes): disabled buttons are flat (no sheen band, neutral icon); new `toggle`
+  button variant for layers / views / presets / wizard choices (sunk graphite when pressed, never a white slab next to
+  the primary action); styled selects (quiet chevron); solid E-stop banner (no washed-out brick in light theme);
+  Replay draws the route graph (and builds the factory floor around it), no duplicate heading, time label never
+  wraps; the synthetic plant is only generated around a route graph or map; cockpit hides the heading tape until an
+  AGV is chosen and separates the Factory toggle; Settings content aligned with its nav. Unit 119, Playwright 41.
+
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
 Control", polished light theme, white-label branding), a new shell (frameless window with Mica, custom title bar,

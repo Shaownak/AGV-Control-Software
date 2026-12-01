@@ -3,7 +3,8 @@
 import { CloudDownload, History, Pause, Play, RotateCcw, SkipBack } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useJournalSync, useReplay } from "../api/queries";
+import { useJournalSync, useReplay, useRouteGraphForMap } from "../api/queries";
+import { useTelemetry } from "../api/telemetry";
 import type { ReplayEventOut } from "../api/types";
 import { StatusBadge } from "../components/StatusBadge";
 import { Button } from "../components/ui/button";
@@ -37,6 +38,9 @@ export function Replay() {
   const [to, setTo] = useState(() => toLocalInput(nowSeconds()));
   const [win, setWin] = useState<{ since: number; until: number } | null>(null);
   const data = useReplay(win?.since ?? null, win?.until ?? null);
+  // The site's route graph under the tracks (also what the factory floor is built around).
+  const mainMap = useTelemetry((st) => Object.values(st.agvs).find((a) => a.status?.map_id)?.status?.map_id ?? null);
+  const graph = useRouteGraphForMap(mainMap);
   const tracks: Track[] = useMemo(
     () => (data.data?.tracks ?? []).map((t) => ({ agv_id: t.agv_id, name: t.name, points: t.points ?? [] })),
     [data.data],
@@ -101,7 +105,6 @@ export function Replay() {
     <div className="flex h-full min-h-0 flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <History className="h-5 w-5 text-muted" aria-hidden />
-        <h2 className="mr-2 text-lg font-semibold">Replay</h2>
         {REPLAY_WINDOWS.map((w) => (
           <Button key={w.id} size="sm" onClick={() => loadPreset(w.id)}>
             Last {w.label}
@@ -122,7 +125,7 @@ export function Replay() {
 
       <div className="flex min-h-0 grow gap-3">
         <div className="flex min-w-0 grow flex-col gap-2">
-          <FleetMap className="min-h-0 grow" replay={frame} toolbar={false} />
+          <FleetMap className="min-h-0 grow" replay={frame} toolbar={false} graph={graph.data ?? null} />
           <div className="flex items-center gap-3 rounded-lg border border-border bg-panel px-3 py-2">
             <Button size="icon" aria-label="Back to start" disabled={!win} onClick={() => win && seek(win.since)}>
               <SkipBack className="h-4 w-4" />
@@ -133,7 +136,7 @@ export function Replay() {
             }}>
               {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
             </Button>
-            <span className="w-20 font-mono text-sm" aria-live="off">{win ? clock(time) : "--:--:--"}</span>
+            <span className="min-w-20 whitespace-nowrap font-mono text-sm tabular-nums" aria-live="off">{win ? clock(time) : "--:--:--"}</span>
             <Slider
               className="grow"
               label="Replay time"
