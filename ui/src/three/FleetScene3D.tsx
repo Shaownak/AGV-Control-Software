@@ -279,8 +279,8 @@ function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, qual
     <>
       <SceneBackground dark={dark} factory={factory} />
       {quality.shadows && <ShadowThrottle every={quality.shadowEvery} />}
-      <CameraRig extent={extent} follow={follow} resetSignal={resetSignal} reduced={!animate} />
-      <hemisphereLight args={[factory ? "#fff6e8" : dark ? "#d4d4d4" : "#ffffff", dark ? "#0a0a0a" : "#d4d4d8", factory ? (dark ? 1.1 : 1.3) : dark ? 0.55 : 1.0]} />
+      <CameraRig extent={layout?.extent ?? extent} follow={follow} resetSignal={resetSignal} reduced={!animate} />
+      <hemisphereLight args={[factory ? "#fff6e8" : dark ? "#d4d4d4" : "#ffffff", factory ? "#6a655c" : dark ? "#0a0a0a" : "#d4d4d8", factory ? (dark ? 1.25 : 1.4) : dark ? 0.55 : 1.0]} />
       <directionalLight
         position={[x1 + 6, 18, -(y0 - 6)]}
         intensity={dark ? 1.6 : 2.2}
@@ -318,7 +318,7 @@ function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, qual
           <Pads graph={graph} dark={dark} />
         </>
       )}
-      <LockZones graph={graph} dark={dark} />
+      <LockZones graph={graph} dark={dark} flat={factory} />
       <PassingCorridors graph={graph} animate={animate} />
       {showPaths && actors.filter((a) => a.tone !== "offline").map((a) => <PathRibbon key={a.id} agvId={a.id} color={accent} />)}
       {scanFor != null && <LidarField agvId={scanFor} animate={animate} />}

@@ -245,7 +245,9 @@ export function Pads({ graph, dark }: { graph: RouteGraph | null; dark: boolean 
 
 // --- lock zones and overtaking ----------------------------------------------------------------------------------------
 
-export function LockZones({ graph, dark = true }: { graph: RouteGraph | null; dark?: boolean }) {
+/** Lock zones: translucent volumes with a label, or (factory style) a quiet painted floor area that turns amber
+ * while an AGV holds it. */
+export function LockZones({ graph, dark = true, flat = false }: { graph: RouteGraph | null; dark?: boolean; flat?: boolean }) {
   const zones = useMemo(() => {
     const lanes = laneGeometry(graph);
     const byZone = new Map<string, { rect: Rect; lanes: Set<string> }>();
@@ -281,8 +283,8 @@ export function LockZones({ graph, dark = true }: { graph: RouteGraph | null; da
         const [x0, y0, x1, y1] = z.rect;
         return (
           <group key={id}>
-            <mesh position={[(x0 + x1) / 2, 0.6, -(y0 + y1) / 2]}>
-              <boxGeometry args={[x1 - x0, 1.2, y1 - y0]} />
+            <mesh position={[(x0 + x1) / 2, flat ? 0.007 : 0.6, -(y0 + y1) / 2]}>
+              <boxGeometry args={[x1 - x0, flat ? 0.002 : 1.2, y1 - y0]} />
               <meshStandardMaterial
                 ref={(m) => {
                   mats.current[i] = m;
@@ -293,7 +295,7 @@ export function LockZones({ graph, dark = true }: { graph: RouteGraph | null; da
                 depthWrite={false}
               />
             </mesh>
-            <TextSprite text={`zone ${id}`} position={[(x0 + x1) / 2, 1.35, -(y0 + y1) / 2]} color={dark ? "#c4b5fd" : "#5b21b6"} bg={dark ? "rgba(18,18,18,0.85)" : "rgba(255,255,255,0.92)"} height={0.022} />
+            {!flat && <TextSprite text={`zone ${id}`} position={[(x0 + x1) / 2, 1.35, -(y0 + y1) / 2]} color={dark ? "#c4b5fd" : "#5b21b6"} bg={dark ? "rgba(18,18,18,0.85)" : "rgba(255,255,255,0.92)"} height={0.022} />}
           </group>
         );
       })}

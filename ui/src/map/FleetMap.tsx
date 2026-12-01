@@ -276,6 +276,66 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
           factoryLayer.moveTo(a1, b1).lineTo(a2, b1);
         }
         factoryLayer.stroke({ width: 1, color: dark ? 0x1f1f1e : 0xa8a6a0, alpha: 0.7 });
+        // zones: epoxy production floors with yellow borders, storage bays with white lines
+        for (const z of L.zones) {
+          const [zx, zy, zw, zh] = rectPx(z.rect);
+          if (z.kind === "production") factoryLayer.rect(zx, zy, zw, zh).fill({ color: dark ? 0x4d5a63 : 0x9fb0ba }).stroke({ width: Math.max(1, view.scale * 0.1), color: 0xf2c230 });
+          else factoryLayer.rect(zx, zy, zw, zh).stroke({ width: Math.max(1, view.scale * 0.05), color: 0xf2f2f0, alpha: 0.8 });
+        }
+        // pedestrian walkway (green, white edges) and zebra crossings
+        for (const w of L.walkways) factoryLayer.rect(...rectPx(w)).fill({ color: 0x2f8a4f }).stroke({ width: 1, color: 0xf2f2f0, alpha: 0.9 });
+        for (const c of L.crossings) {
+          const [x0c, y0c, x1c, y1c] = c.rect;
+          if (c.vertical) for (let x = x0c + 0.15; x + 0.3 <= x1c; x += 0.6) factoryLayer.rect(...rectPx([x, y0c, x + 0.3, y1c])).fill({ color: 0xf2f2f0 });
+          else for (let y = y0c + 0.15; y + 0.3 <= y1c; y += 0.6) factoryLayer.rect(...rectPx([x0c, y, x1c, y + 0.3])).fill({ color: 0xf2f2f0 });
+        }
+        // loading docks: hatched apron, roller door in the wall
+        for (const d of L.docks) {
+          const [ax2, ay2, aw, ah] = rectPx(d.apron);
+          factoryLayer.rect(ax2, ay2, aw, ah).stroke({ width: Math.max(1.5, view.scale * 0.1), color: 0xf2c230 });
+          for (let i = -ah; i < aw; i += Math.max(6, view.scale * 0.6)) {
+            const sx = Math.max(0, i);
+            const ex = Math.min(aw, i + ah);
+            if (ex > sx) factoryLayer.moveTo(ax2 + sx, ay2 + ah - (sx - i)).lineTo(ax2 + ex, ay2 + ah - (ex - i));
+          }
+          factoryLayer.stroke({ width: Math.max(1, view.scale * 0.08), color: 0xf2c230, alpha: 0.85 });
+          factoryLayer.rect(...rectPx(d.door)).fill({ color: 0xa9afb6 });
+        }
+        // office: glass walls, desks
+        if (L.office) {
+          const [ox, oy, ow, oh] = rectPx(L.office);
+          factoryLayer.rect(ox, oy, ow, oh).fill({ color: dark ? 0x6b6f74 : 0xd6d8db }).stroke({ width: Math.max(2, view.scale * 0.1), color: 0x7fb0c8 });
+          const [o0, o1, o2] = L.office;
+          for (let i = 0; i < 3; i++) {
+            const dx = o0 + 1 + i * ((o2 - o0 - 2) / 3);
+            factoryLayer.rect(...rectPx([dx, o1 + 1, dx + 1.6, o1 + 1.8])).fill({ color: 0xe7e2d8 }).stroke({ width: 1, color: 0x6b7078 });
+          }
+        }
+        // machines (top views)
+        for (const m of L.machines) {
+          const [mx0, my0, mx1, my1] = m.rect;
+          const cxm = (mx0 + mx1) / 2;
+          const cym = (my0 + my1) / 2;
+          if (m.kind === "cnc") {
+            const bw = Math.min(3.4, mx1 - mx0 - 1.6);
+            const bd = Math.min(2.2, my1 - my0 - 1.2);
+            factoryLayer.rect(...rectPx([cxm - bw / 2 - 0.4, cym - bd / 2, cxm + bw / 2 - 0.4, cym + bd / 2])).fill({ color: 0xe3e6e9 }).stroke({ width: Math.max(1, view.scale * 0.08), color: 0x3b6ea8 });
+            factoryLayer.rect(...rectPx([cxm + bw / 2 - 0.25, cym - 0.35, cxm + bw / 2 + 0.45, cym + 0.35])).fill({ color: 0x2e3238 });
+          } else if (m.kind === "assembly") {
+            factoryLayer.rect(...rectPx([mx0 + 0.5, my0 + 0.5, mx1 - 0.5, my0 + 1.4])).rect(...rectPx([mx0 + 0.5, my1 - 1.4, mx1 - 0.5, my1 - 0.5])).fill({ color: 0xc9a36d }).stroke({ width: 1, color: 0x4b5563 });
+          } else if (m.kind === "robot") {
+            factoryLayer.rect(...rectPx([mx0 + 0.3, my0 + 0.3, mx1 - 0.3, my1 - 0.3])).stroke({ width: Math.max(1.5, view.scale * 0.08), color: 0xf2c230 });
+            const [rx2, ry2] = worldToScreen(view, cxm, cym);
+            factoryLayer.circle(rx2, ry2, Math.max(3, view.scale * 0.45)).fill({ color: 0xf97316 });
+            factoryLayer.moveTo(rx2, ry2).lineTo(rx2 + view.scale * 1.0, ry2 - view.scale * 0.3).stroke({ width: Math.max(2, view.scale * 0.2), color: 0xf97316 });
+          } else {
+            factoryLayer.rect(...rectPx(m.rect)).fill({ color: 0x1f2328 }).stroke({ width: Math.max(1, view.scale * 0.08), color: 0x9aa1a9 });
+            const along = mx1 - mx0 >= my1 - my0;
+            for (let t = 0.5; t < (along ? mx1 - mx0 : my1 - my0); t += 1.3) factoryLayer.rect(...rectPx(along ? [mx0 + t, cym - 0.22, mx0 + t + 0.5, cym + 0.22] : [cxm - 0.22, my0 + t, cxm + 0.22, my0 + t + 0.5])).fill({ color: 0xb88a55 });
+          }
+        }
+        // floor pallet stacks
+        for (const pr of L.pallets) factoryLayer.rect(...rectPx(pr)).fill({ color: 0xb88a55 }).stroke({ width: 1, color: 0xa07a4f });
         // racks: orange beam frame, blue uprights at the ends, cartons inside
         for (const r of L.racks) {
           const [rx, ry, rw, rh] = rectPx(r);

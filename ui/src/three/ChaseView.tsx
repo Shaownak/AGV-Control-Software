@@ -104,7 +104,7 @@ export function ChaseView({ agvId, className }: { agvId: number; className?: str
     <div className={className}>
       <Canvas dpr={[1, Math.min(settings.dpr, 1.25)]} camera={{ fov: 62, near: 0.05, far: 120, position: [0, 2, 0] }} gl={{ antialias: true }} aria-label="Chase view of the driven AGV" role="img">
         <Background color={factory ? "#141517" : "#0a0a0a"} />
-        <hemisphereLight args={[factory ? "#fff6e8" : "#d4d4d4", "#0a0a0a", factory ? 1.15 : 0.7]} />
+        <hemisphereLight args={[factory ? "#fff6e8" : "#d4d4d4", factory ? "#6a655c" : "#0a0a0a", factory ? 1.3 : 0.7]} />
         <directionalLight position={[10, 15, 5]} intensity={factory ? 1.9 : 1.6} />
         {settings.envLights && <StaticEnvironment intensity={0.5} />}
         {layout ? (
