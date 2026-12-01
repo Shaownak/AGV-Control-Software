@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useAuth } from "../api/auth";
 import { useTelemetry } from "../api/telemetry";
+import { StopAllButton } from "../components/StopAllButton";
 import { BRANDING } from "../branding";
 import { BrandMark } from "./BrandMark";
 import { MOTION } from "../design-system/tokens";
@@ -26,6 +27,7 @@ export function splashDisabled(): boolean {
 
 export function Splash() {
   const markSeen = usePrefs((s) => s.markSplashSeen);
+  const signedIn = useAuth((st) => !!st.token);
   const [steps, setSteps] = useState<BootStep[]>(() => initialSteps(!!useAuth.getState().token));
   const [leaving, setLeaving] = useState(false);
   const done = useRef(false);
@@ -73,7 +75,7 @@ export function Splash() {
     <AnimatePresence>
       {!leaving && (
         <motion.div
-          className="fixed inset-0 z-[75] flex cursor-pointer select-none flex-col items-center justify-center overflow-hidden bg-[#0a0a0a] text-[#ededed]"
+          className="fixed inset-0 z-[90] flex cursor-pointer select-none flex-col items-center justify-center overflow-hidden bg-[#0a0a0a] text-[#ededed]"
           initial={{ opacity: 1 }}
           exit={{ opacity: 0, scale: 1.03, transition: { duration: EXIT_MS / 1000, ease: MOTION.ease } }}
           onClick={finish}
@@ -82,6 +84,13 @@ export function Splash() {
           aria-label="Starting Fleet Control Station"
           data-testid="splash"
         >
+          {/* The splash covers the whole app (the command bar included). STOP ALL stays one click away while signed in. */}
+          {signedIn && (
+            // Same spot as the command bar's STOP ALL (title bar 40 px + centred in the 64 px bar), so it doesn't jump when the splash fades.
+            <div className="absolute right-4 top-[50px] z-10" onClick={(e) => e.stopPropagation()}>
+              <StopAllButton />
+            </div>
+          )}
           {/* Perspective grid floor + soft horizon glow + drifting particles. */}
           <div className="fcs-splash-floor pointer-events-none absolute inset-x-[-20%] bottom-[-10%] h-[60%]" aria-hidden />
           <div className="fcs-particles pointer-events-none absolute inset-0" aria-hidden>
