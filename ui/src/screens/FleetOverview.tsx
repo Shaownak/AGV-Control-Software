@@ -39,7 +39,7 @@ function KpiStrip() {
   const missions = useMissionsToday();
   const uptime = h.seenSeconds > 0 ? (100 * h.upSeconds) / h.seenSeconds : null;
   return (
-    <div className="grid shrink-0 grid-cols-3 gap-3 px-3 pt-3 2xl:grid-cols-6" aria-label="Fleet KPIs" role="group">
+    <div className="grid shrink-0 grid-cols-3 gap-2 px-3 pt-3 lg:grid-cols-6 2xl:gap-3" aria-label="Fleet KPIs" role="group">
       <KpiTile testId="kpi-online" label={`AGVs online / ${c.total}`} value={c.online} icon={<Wifi className="h-5 w-5" />} spark={h.online} />
       <KpiTile testId="kpi-running" label="Running" value={c.running} icon={<Play className="h-5 w-5" />} spark={h.running} tone={STATUS_HEX.running} />
       <KpiTile testId="kpi-charging" label="Charging" value={c.charging} icon={<BatteryCharging className="h-5 w-5" />} spark={h.charging} tone={STATUS_HEX.warning} />
@@ -90,7 +90,7 @@ export function FleetOverview() {
     <div className="flex h-full min-h-0 flex-col">
       <KpiStrip />
       <div className="flex min-h-0 grow gap-3 p-3">
-        <aside className="flex w-[19rem] shrink-0 flex-col gap-2" aria-label="AGVs">
+        <aside className="flex w-[16.5rem] shrink-0 flex-col gap-2 2xl:w-[19rem]" aria-label="AGVs">
           <div className="flex items-center gap-2">
             <label className="relative grow">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" aria-hidden />
@@ -169,7 +169,7 @@ export function FleetOverview() {
           </motion.div>
         </section>
 
-        <aside className="w-[22rem] shrink-0" aria-label="Selected AGV">
+        <aside className="w-[19rem] shrink-0 2xl:w-[22rem]" aria-label="Selected AGV">
           <ContextPanel />
         </aside>
       </div>

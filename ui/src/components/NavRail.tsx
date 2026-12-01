@@ -1,8 +1,10 @@
 import { Activity, Bot, Gamepad2, History, LayoutGrid, ListChecks, Map, Palette, PanelLeftClose, PanelLeftOpen, Settings, SlidersHorizontal } from "lucide-react";
 import { motion } from "motion/react";
+import { useState } from "react";
 
 import { MOTION } from "../design-system/tokens";
 import { cn } from "../lib/utils";
+import { useWide } from "../lib/useViewport";
 import { usePrefs } from "../prefs";
 import { useUi, type Screen } from "../store";
 
@@ -42,8 +44,13 @@ const GROUPS: NavItem["group"][] = ["Operate", "Plan", "Maintain", "System"];
 export function NavRail() {
   const screen = useUi((s) => s.screen);
   const setScreen = useUi((s) => s.setScreen);
-  const expanded = usePrefs((s) => s.railExpanded);
-  const toggle = usePrefs((s) => s.toggleRail);
+  const pref = usePrefs((s) => s.railExpanded);
+  const togglePref = usePrefs((s) => s.toggleRail);
+  // On a laptop-size window the rail starts as icons (more room for the content); opening it there lasts for the session.
+  const wide = useWide();
+  const [narrowOpen, setNarrowOpen] = useState(false);
+  const expanded = wide ? pref : narrowOpen;
+  const toggle = () => (wide ? togglePref() : setNarrowOpen((o) => !o));
   const all = [...ITEMS, ...DEV_ITEMS];
   return (
     <nav

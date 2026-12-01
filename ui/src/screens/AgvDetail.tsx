@@ -263,7 +263,7 @@ export function AgvDetail() {
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-3">
       {/* Hero */}
       <Card className="relative grid shrink-0 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <div className="relative h-[300px]">
+        <div className="relative h-[230px] 2xl:h-[300px]">
           {gl ? (
             <Suspense fallback={<Skeleton className="h-full rounded-none" />}>
               <AgvViewer agvId={selected} hotspot={hotspot} className="h-full" label={`Live 3D model of ${agv.name}`} />

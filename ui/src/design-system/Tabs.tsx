@@ -47,7 +47,7 @@ export function Tabs<T extends string>({ items, value, onChange, label, classNam
             onClick={() => onChange(t.id)}
             onKeyDown={(e) => onKey(e, idx)}
             className={cn(
-              "relative flex items-center justify-center gap-1.5 rounded-[7px] font-medium transition-colors disabled:opacity-40",
+              "relative flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[7px] font-medium transition-colors disabled:opacity-40",
               size === "sm" ? "h-8 px-3 text-[13px]" : "h-9 px-3.5 text-sm",
               active ? "text-fg" : "text-muted hover:text-fg",
             )}

@@ -224,18 +224,18 @@ export function KpiTile({ label, value, icon, spark, tone, suffix, decimals = 0,
   testId?: string;
 }) {
   return (
-    <div className="glass-1 group relative flex min-w-0 items-center gap-3 overflow-hidden rounded-xl px-4 py-3 transition-colors duration-200 hover:border-border-strong" data-testid={testId}>
+    <div className="glass-1 group relative flex min-w-0 items-center gap-3 overflow-hidden rounded-xl px-3 py-2.5 transition-colors duration-200 hover:border-border-strong 2xl:px-4 2xl:py-3" data-testid={testId}>
       {icon && (
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-panel-2 [&_svg]:h-4 [&_svg]:w-4" style={{ color: tone ?? "var(--fcs-muted)" }}>
+        <span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-panel-2 xl:flex [&_svg]:h-4 [&_svg]:w-4" style={{ color: tone ?? "var(--fcs-muted)" }}>
           {icon}
         </span>
       )}
       <div className="min-w-0 grow">
         <div className="truncate text-xs font-medium text-muted" title={label}>{label}</div>
-        <NumberTicker value={value} decimals={decimals} suffix={suffix} className="text-title font-semibold text-fg" />
+        <NumberTicker value={value} decimals={decimals} suffix={suffix} className="text-heading font-semibold text-fg 2xl:text-title" />
       </div>
       {spark && spark.length > 1 && (
-        <span className="pointer-events-none absolute bottom-2 right-3 opacity-80">
+        <span className="pointer-events-none absolute bottom-2 right-3 hidden opacity-80 2xl:block">
           <Sparkline values={spark} width={64} height={22} color={tone ?? "var(--fcs-subtle)"} />
         </span>
       )}

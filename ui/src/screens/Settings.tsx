@@ -415,7 +415,7 @@ export function Settings() {
   const canEdit = useCan("edit_maps");
   const [section, setSection] = useState<Section>("general");
   return (
-    <div className="grid h-full min-h-0 grid-cols-[15rem_minmax(0,1fr)] gap-3 p-3">
+    <div className="grid h-full min-h-0 grid-cols-[13.5rem_minmax(0,1fr)] gap-3 p-3 2xl:grid-cols-[15rem_minmax(0,1fr)]">
       <nav className="glass-1 flex flex-col gap-0.5 rounded-xl p-2" aria-label="Settings sections">
         {SECTIONS.map(({ id, label, icon: Icon }) => (
           <button

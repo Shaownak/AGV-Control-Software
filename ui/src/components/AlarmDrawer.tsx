@@ -8,6 +8,7 @@ import { Tabs } from "../design-system/Tabs";
 import { MOTION } from "../design-system/tokens";
 import { cn } from "../lib/utils";
 import { useUi } from "../store";
+import { useViewport } from "../lib/useViewport";
 import { Button } from "./ui/button";
 import { EmptyState, queryState } from "./ui/state";
 
@@ -27,6 +28,9 @@ export function AlarmDrawer() {
   const open = useUi((s) => s.drawerOpen);
   const setOpen = useUi((s) => s.setDrawer);
   const [tab, setTab] = useState<"alarms" | "events">("alarms");
+  // Laptop screens keep the drawer to ~16 % of the height so the map keeps the room.
+  const { h } = useViewport();
+  const drawerH = Math.round(Math.max(96, Math.min(164, h * 0.16)));
   const alarms = useAlarms(true);
   const ack = useAckAlarm();
   const events = useTelemetry((s) => s.events);
@@ -37,7 +41,7 @@ export function AlarmDrawer() {
 
   return (
     <section className="glass-1 mx-3 mb-3 flex shrink-0 flex-col overflow-hidden rounded-xl" aria-label="Alarms and events">
-      <div className="flex h-12 items-center gap-3 px-3">
+      <div className="flex h-11 items-center gap-3 px-3">
         <button type="button" onClick={() => setOpen(!open)} className="flex h-10 items-center gap-1.5 rounded-md px-2 text-sm font-semibold hover:bg-panel-2" aria-expanded={open}>
           {open ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
           Alarms
@@ -66,7 +70,7 @@ export function AlarmDrawer() {
           <motion.div
             key="body"
             initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 164, opacity: 1 }}
+            animate={{ height: drawerH, opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: MOTION.base, ease: MOTION.ease }}
             className="overflow-y-auto border-t border-border px-3 pb-2"

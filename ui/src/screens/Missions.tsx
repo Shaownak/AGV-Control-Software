@@ -636,7 +636,7 @@ export function Missions() {
   const baseVersion = savedVersion ?? (edits && !loaded ? 0 : (loaded?.version ?? 0));
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[16rem_minmax(0,1fr)_22rem] gap-3 p-3">
+    <div className="grid h-full min-h-0 grid-cols-[14rem_minmax(0,1fr)_19rem] gap-3 p-3 2xl:grid-cols-[16rem_minmax(0,1fr)_22rem]">
       <MissionList
         selected={selected}
         onSelect={(id) => {

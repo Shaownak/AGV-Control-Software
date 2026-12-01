@@ -123,6 +123,23 @@ localization), **Parameters**, **Diagnostics** and **Logs**.
 
 Shortcuts do nothing while you type in a field or while a dialog or the search is open.
 
+### Factory view (2D, 3D and Manual Drive)
+
+The **Factory** button in the map toolbar (and next to Camera / 3D in Manual Drive) shows the floor as a real hall:
+concrete with expansion joints, painted lane markings (yellow edges, white arrows on one-way lanes, dashed centre lines
+on two-way lanes), station / charger / dock boxes, racking, walls and columns. With a floor map, its walls and
+obstacles become building walls and racks. Without a floor map a **synthetic plant** is shown around the route graph,
+marked "No floor map yet: synthetic factory layout": loading docks, a glass office, a green pedestrian walkway with
+zebra crossings, production cells (machines, assembly benches, robot cells, conveyors) inside the AGV loop and storage
+around it. Nothing in it ever stands on an AGV lane. Press **Factory** again for the plain schematic map. Map Studio
+always shows the plain map for editing.
+
+### Smaller screens
+
+On laptop-size windows (narrower than about 1536 px) the left rail shows icons only (hover for the name; the button at
+the bottom opens the labels for the session), side panels are narrower, map toolbar buttons show icons only, the
+alarm drawer is shorter and the Manual Drive cockpit uses compact instruments. STOP ALL is always fully visible.
+
 ## 5. Missions
 
 A mission is a list of steps (go to a station, wait, wait for a signal, dock, charge, loop) that an AGV stores and

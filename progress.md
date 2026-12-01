@@ -411,6 +411,19 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   search field, tab pills and STOP ALL; cockpit gamepad status icon-only. Unit 119, Playwright 32, lint and typecheck
   clean; baselines refreshed.
 
+- [x] UI.21 Synthetic plant (user review): loading docks, glass office, green walkway with zebra crossings, column
+  grid, production cells (CNC, assembly, fenced robot, conveyor) on epoxy inside the AGV loop, storage (racking runs
+  along the walls, rack modules, floor pallet bays) outside it; same layout in 2D and 3D; lock zones as floor areas in
+  factory mode; 3D camera frames the whole hall.
+- [x] UI.22 Laptop screens (user review): layout checked at 1366x768 and 1280x720 (`FCS_REVIEW_SIZE=WxH` review
+  captures). Sidebar becomes the icon rail below 1536 px (session-only expand), narrower side columns in Fleet / Map
+  Studio / Missions / Tuning / Diagnostics / Settings, KPI strip in one row from 1024 px with compact tiles, alarm
+  drawer ~16 % of the height, map / 3D toolbars icon-only in narrow panels (container queries), compact cockpit HUD
+  (smaller sticks, gauge, radar, mini-map without names, icon-only switches, no help texts), no wrapping tabs or Map
+  Studio header, shorter AGV Detail hero. New `e2e/laptop.spec.ts` (no horizontal overflow, STOP ALL fully visible,
+  icon rail at 1280x720). Unit 119, Playwright 41, lint and typecheck clean; baselines refreshed; operator manual
+  (Factory view, smaller screens).
+
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
 Control", polished light theme, white-label branding), a new shell (frameless window with Mica, custom title bar,

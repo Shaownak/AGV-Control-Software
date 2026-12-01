@@ -504,7 +504,7 @@ export function Diagnostics() {
   const needsAgv = tab !== "library";
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[16rem_1fr] gap-3 p-3">
+    <div className="grid h-full min-h-0 grid-cols-[13rem_minmax(0,1fr)] gap-3 p-3 2xl:grid-cols-[16rem_minmax(0,1fr)]">
       <AgvPicker />
       <Card className="flex min-h-0 flex-col">
         <div className="flex items-center gap-2 border-b border-border px-3 py-2">

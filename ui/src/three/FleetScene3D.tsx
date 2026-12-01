@@ -366,7 +366,7 @@ export function FleetScene3D({ className }: { className?: string }) {
   const setFloor = usePrefs((s) => s.setFloorStyle);
 
   return (
-    <div className={cn("glass-1 relative overflow-hidden rounded-xl", className)} data-testid="fleet-3d">
+    <div className={cn("glass-1 @container relative overflow-hidden rounded-xl", className)} data-testid="fleet-3d">
       <Canvas
         shadows={settings.shadows}
         dpr={[1, settings.dpr]}
@@ -394,16 +394,16 @@ export function FleetScene3D({ className }: { className?: string }) {
 
       <div className="absolute right-3 top-3 flex gap-1.5">
         <Button size="sm" variant={floor === "factory" ? "primary" : "default"} onClick={() => setFloor(floor === "factory" ? "schematic" : "factory")} aria-pressed={floor === "factory"} title="Realistic factory floor (synthetic when there is no floor map) or the schematic map">
-          <Factory className="h-4 w-4" aria-hidden /> Factory
+          <Factory className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">Factory</span>
         </Button>
         <Button size="sm" variant={showPaths ? "primary" : "default"} onClick={togglePaths} aria-pressed={showPaths}>
-          <Route className="h-4 w-4" aria-hidden /> Paths
+          <Route className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">Paths</span>
         </Button>
         <Button size="sm" variant={showScan ? "primary" : "default"} onClick={toggleScan} aria-pressed={showScan} title="LiDAR scan of the selected AGV">
-          <Radar className="h-4 w-4" aria-hidden /> LiDAR
+          <Radar className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">LiDAR</span>
         </Button>
         <Button size="sm" disabled={selected == null} onClick={() => selected != null && setFollow(follow === selected ? null : selected)} aria-pressed={follow != null} title="Follow the selected AGV (or double-click it)">
-          <Video className="h-4 w-4" aria-hidden /> Follow
+          <Video className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">Follow</span>
         </Button>
         <Button
           size="sm"
@@ -433,7 +433,7 @@ export function FleetScene3D({ className }: { className?: string }) {
         </div>
       )}
 
-      <ul className="absolute bottom-3 left-3 flex flex-wrap gap-x-3 gap-y-1 rounded-lg border border-border bg-panel-3/80 px-3 py-1.5 text-xs text-muted backdrop-blur" aria-label="Status colours">
+      <ul className="absolute bottom-3 left-3 flex flex-wrap gap-x-3 gap-y-1 rounded-lg border border-border bg-panel-3/80 px-3 py-1.5 text-xs text-muted backdrop-blur @max-[700px]:hidden" aria-label="Status colours">
         {LEGEND.map((l) => (
           <li key={l.tone} className="flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full" style={{ background: STATUS_HEX[l.tone], boxShadow: `0 0 6px ${STATUS_HEX[l.tone]}` }} aria-hidden />
@@ -441,7 +441,7 @@ export function FleetScene3D({ className }: { className?: string }) {
           </li>
         ))}
       </ul>
-      <p className="pointer-events-none absolute left-3 top-14 text-xs text-subtle">Drag to orbit · right-drag to pan · wheel to zoom · double-click an AGV to follow</p>
+      <p className="pointer-events-none absolute left-3 top-14 text-xs text-subtle @max-[900px]:hidden">Drag to orbit · right-drag to pan · wheel to zoom · double-click an AGV to follow</p>
     </div>
   );
 }

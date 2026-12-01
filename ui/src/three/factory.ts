@@ -294,6 +294,31 @@ export function syntheticLayout(graph: RouteGraph | null, points: [number, numbe
       si++;
     }
   };
+  // Racking runs along the walls, just inside the walkway, wherever the wall band is free (warehouse perimeter).
+  const band = wi + WALKWAY_W_M + 0.4;
+  const RUN_M = 5.4;
+  for (let x = x0 + band; x + RUN_M < x1 - band; x += RUN_M + 0.3) {
+    for (const r of [
+      [x, y0 + band, x + RUN_M, y0 + band + RACK_DEPTH_M],
+      [x, y1 - band - RACK_DEPTH_M, x + RUN_M, y1 - band],
+    ] as Rect[]) {
+      if (plan.isFree(r, 0.3)) {
+        out.racks.push(r);
+        plan.use(r);
+      }
+    }
+  }
+  for (let y = y0 + band + RACK_DEPTH_M + 1.2; y + RUN_M < y1 - band - RACK_DEPTH_M - 1.2; y += RUN_M + 0.3) {
+    for (const r of [
+      [x0 + band, y, x0 + band + RACK_DEPTH_M, y + RUN_M],
+      [x1 - band - RACK_DEPTH_M, y, x1 - band, y + RUN_M],
+    ] as Rect[]) {
+      if (plan.isFree(r, 0.3)) {
+        out.racks.push(r);
+        plan.use(r);
+      }
+    }
+  }
   for (const [mod, small] of [
     [MODULE, false],
     [SMALL_MODULE, true],

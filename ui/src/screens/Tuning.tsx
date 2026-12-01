@@ -300,7 +300,7 @@ function WizardSteps({ phase, failed }: { phase: number; failed: boolean }) {
             >
               {done ? <Check className="h-3.5 w-3.5" aria-hidden /> : i + 1}
             </span>
-            <span className={cn("hidden whitespace-nowrap text-xs xl:inline", current ? "text-fg" : "text-muted")}>{label}</span>
+            <span className={cn("whitespace-nowrap text-xs", current ? "text-fg" : "hidden text-muted 2xl:inline")}>{label}</span>
             {i < WIZARD_STEPS.length - 1 && <span className={cn("mx-1 h-px grow", done ? "bg-fg/60" : "bg-border-strong")} aria-hidden />}
           </li>
         );
@@ -547,7 +547,7 @@ export function Tuning() {
   const draft = selected != null ? drafts[selected] ?? {} : {};
   const setDraft = (d: Record<string, number>) => selected != null && setDrafts({ ...drafts, [selected]: d });
   return (
-    <div className="grid h-full min-h-0 grid-cols-[16rem_minmax(0,1fr)_minmax(0,1.1fr)] gap-3 p-3">
+    <div className="grid h-full min-h-0 grid-cols-[13rem_minmax(0,1fr)_minmax(0,1.1fr)] gap-3 p-3 2xl:grid-cols-[16rem_minmax(0,1fr)_minmax(0,1.1fr)]">
       <AgvPicker />
       {selected == null ? (
         <p className="col-span-2 p-3 text-sm text-muted">Select an AGV on the left.</p>

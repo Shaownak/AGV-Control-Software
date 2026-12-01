@@ -29,6 +29,7 @@ import { statusLook } from "../status";
 import { usePrefs } from "../prefs";
 import { toast, useUi } from "../store";
 import { webglAvailable } from "../three/quality";
+import { useViewport } from "../lib/useViewport";
 
 const ChaseView = lazy(() => import("../three/ChaseView").then((m) => ({ default: m.ChaseView })));
 
@@ -48,10 +49,10 @@ function hud(className?: string) {
   return cn("rounded-xl border border-white/10 bg-[#0a0a0a]/80 backdrop-blur-sm", className);
 }
 
-function Proximity({ agvId }: { agvId: number }) {
+function Proximity({ agvId, size }: { agvId: number; size: number }) {
   const scan = useTelemetry((s) => s.scans[agvId]);
   const sonar = useTelemetry((s) => s.sonars[agvId]);
-  return <ProximityRadar sectors={proximitySectors(scan, sonar)} size={170} />;
+  return <ProximityRadar sectors={proximitySectors(scan, sonar)} size={size} />;
 }
 
 export function ManualDrive() {
@@ -68,6 +69,9 @@ export function ManualDrive() {
   const [active, setActive] = useState<{ source: string; deadman: boolean }>({ source: "", deadman: false });
   const [gamepad, setGamepad] = useState(false);
   const [view, setView] = useState<"camera" | "3d">("camera");
+  // Compact HUD on laptop screens: smaller instruments, no help texts, icon-only switches.
+  const vp = useViewport();
+  const compact = vp.w < 1600 || vp.h < 860;
   const floorStyle = usePrefs((s) => s.floorStyle);
   const setFloorStyle = usePrefs((s) => s.setFloorStyle);
 
@@ -251,10 +255,10 @@ export function ManualDrive() {
         <div className="flex items-center gap-2">
           <div className={hud("flex items-center gap-1 p-1")} role="group" aria-label="Backdrop">
             <Button size="sm" variant={showCamera ? "primary" : "ghost"} onClick={() => setView("camera")} aria-pressed={view === "camera"} disabled={!cameras.length}>
-              <Video className="h-4 w-4" aria-hidden /> Camera
+              <Video className="h-4 w-4" aria-hidden /> <span className={compact ? "sr-only" : undefined}>Camera</span>
             </Button>
             <Button size="sm" variant={!showCamera ? "primary" : "ghost"} onClick={() => setView("3d")} aria-pressed={view === "3d"} disabled={!gl}>
-              <Box className="h-4 w-4" aria-hidden /> 3D
+              <Box className="h-4 w-4" aria-hidden /> <span className={compact ? "sr-only" : undefined}>3D</span>
             </Button>
             <Button
               size="sm"
@@ -264,7 +268,7 @@ export function ManualDrive() {
               disabled={!gl || showCamera}
               title="Realistic factory floor in the 3D view (synthetic when there is no floor map)"
             >
-              <Factory className="h-4 w-4" aria-hidden /> Factory
+              <Factory className="h-4 w-4" aria-hidden /> <span className={compact ? "sr-only" : undefined}>Factory</span>
             </Button>
           </div>
           <span
@@ -276,13 +280,13 @@ export function ManualDrive() {
             <Gamepad2 className={cn("h-[18px] w-[18px]", gamepad ? "text-[#4ade80]" : "text-white/45")} aria-hidden />
           </span>
           <Button onClick={() => setScreen("fleet")} aria-label="Exit cockpit" className="border-white/20 bg-black/55 text-white hover:bg-black/75">
-            <LogOut className="h-4 w-4" aria-hidden /> Exit
+            <LogOut className="h-4 w-4" aria-hidden /> <span className={compact ? "sr-only" : undefined}>Exit</span>
           </Button>
         </div>
       </div>
 
       {/* Left: wheels + presets + speed */}
-      <div className={hud("absolute left-4 top-1/2 flex w-60 -translate-y-1/2 flex-col items-center gap-3 p-4")}>
+      <div className={hud(cn("absolute left-4 flex -translate-y-1/2 flex-col items-center gap-3", compact ? "top-[45%] w-48 p-3" : "top-1/2 w-60 p-4"))}>
         <div className="text-xs font-medium text-white/60">Wheels</div>
         <WheelIndicator steeringRad={agv?.status?.steering_rad} preset={preset} />
         <div className="flex gap-1" role="group" aria-label="Drive preset">
@@ -303,23 +307,23 @@ export function ManualDrive() {
 
       {/* Right: proximity */}
       {agv && (
-        <div className={hud("absolute right-4 top-1/2 flex -translate-y-1/2 flex-col items-center gap-2 p-4")}>
+        <div className={hud(cn("absolute right-4 flex -translate-y-1/2 flex-col items-center gap-2", compact ? "top-[45%] p-3" : "top-1/2 p-4"))}>
           <div className="text-xs font-medium text-white/60">Proximity</div>
-          <Proximity agvId={agv.agv_id} />
+          <Proximity agvId={agv.agv_id} size={compact ? 124 : 170} />
         </div>
       )}
 
       {/* Bottom: mini-map, sticks + speed arc, E-STOP */}
       <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-4">
-        <FleetMap className="h-44 w-64 shrink-0 shadow-lg" toolbar={false} />
+        <FleetMap className={cn("shrink-0 shadow-lg", compact ? "h-28 w-44" : "h-44 w-64")} toolbar={false} />
         <div className="flex items-end gap-6">
           <div className="flex flex-col items-center gap-1">
-            <Joystick label="Translate (hold to drive)" onChange={(val) => (stick.current = val)} size={180} />
-            <span className="text-xs text-white/70">Move: hold and drag</span>
+            <Joystick label="Translate (hold to drive)" onChange={(val) => (stick.current = val)} size={compact ? 132 : 180} />
+            {!compact && <span className="text-xs text-white/70">Move: hold and drag</span>}
           </div>
           <div className={hud("flex flex-col items-center px-5 pb-3 pt-2")}>
-            <ArcGauge value={speed} max={LIMITS.manualMaxSpeedMs} limit={(speedPct / 100) * LIMITS.manualMaxSpeedMs} unit="m/s" label="Speed" size={190} />
-            <div className="flex items-center gap-1.5 text-xs text-white/70">
+            <ArcGauge value={speed} max={LIMITS.manualMaxSpeedMs} limit={(speedPct / 100) * LIMITS.manualMaxSpeedMs} unit="m/s" label="Speed" size={compact ? 140 : 190} />
+            <div className={cn("flex items-center gap-1.5 text-xs text-white/70", compact && "hidden")}>
               <Keyboard className="h-3.5 w-3.5" aria-hidden /> <Kbd>W</Kbd>
               <Kbd>A</Kbd>
               <Kbd>S</Kbd>
@@ -328,18 +332,18 @@ export function ManualDrive() {
             </div>
           </div>
           <div className="flex flex-col items-center gap-1">
-            <Joystick label="Rotate (hold to turn)" axis="x" onChange={(val) => (rotateStick.current = val ? val.left : null)} size={180} />
-            <span className="text-xs text-white/70">Rotate: hold and drag left/right</span>
+            <Joystick label="Rotate (hold to turn)" axis="x" onChange={(val) => (rotateStick.current = val ? val.left : null)} size={compact ? 132 : 180} />
+            {!compact && <span className="text-xs text-white/70">Rotate: hold and drag left/right</span>}
           </div>
         </div>
         <div className="flex flex-col items-end gap-2">
-          <p className="max-w-56 text-right text-xs text-white/70">
+          <p className={cn("max-w-56 text-right text-xs text-white/70", compact && "hidden")}>
             Top speed {LIMITS.manualMaxSpeedMs} m/s. Releasing the stick, keys or LB/RB stops the AGV within 300 ms. Esc = E-stop.
           </p>
           <Button
             size="lg"
             variant="dangerSolid"
-            className="h-16 px-8 text-lg font-semibold tracking-[0.06em]"
+            className={compact ? "h-12 px-5 text-base font-semibold tracking-[0.06em]" : "h-16 px-8 text-lg font-semibold tracking-[0.06em]"}
             disabled={!agv?.online}
             onClick={() => agv && void runCommand({ agvId: agv.agv_id, command: "soft_estop" }, `${agv.name}: soft E-stop latched`)}
           >

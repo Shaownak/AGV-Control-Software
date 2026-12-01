@@ -445,21 +445,21 @@ export function MapStudio() {
   }, [editor.mapHooks, editor.graph, errorText, warnText]);
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[18rem_1fr_22rem] gap-3 p-3">
+    <div className="grid h-full min-h-0 grid-cols-[15rem_minmax(0,1fr)_18.5rem] gap-3 p-3 2xl:grid-cols-[18rem_minmax(0,1fr)_22rem]">
       <MapList selected={effective} onSelect={setSelected} />
       <div className="flex min-h-0 flex-col gap-2">
         <div className="flex items-center gap-3 text-sm text-muted">
-          <span className="flex items-center gap-2 rounded-lg border border-border bg-panel-2/60 px-3 py-1.5 font-medium text-fg">
+          <span className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-border bg-panel-2/60 px-3 py-1.5 font-medium text-fg">
             <span className="h-2 w-2 rounded-full bg-fg/70" aria-hidden />
             {meta ? `${meta.name || meta.map_id} · v${meta.version}` : "No map selected"}
           </span>
           {meta && (
-            <span className="font-mono text-xs">
+            <span className="hidden whitespace-nowrap font-mono text-xs 2xl:inline">
               {meta.size_m[0].toFixed(1)} × {meta.size_m[1].toFixed(1)} m · {meta.resolution_m} m/px
             </span>
           )}
           {!editing && graph.data && (
-            <span>
+            <span className="hidden truncate xl:inline">
               Route graph {graph.data.graph_id} v{graph.data.version}
             </span>
           )}

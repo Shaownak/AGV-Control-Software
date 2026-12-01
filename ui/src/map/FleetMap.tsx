@@ -178,9 +178,10 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
     onPick?: (p: MapPick) => void;
     editor?: GraphEditorHooks;
     replay?: () => ReplayAgv[];
-  }>({ map, graph: graph ?? null, goal, onPick, editor, replay });
+    toolbar: boolean;
+  }>({ map, graph: graph ?? null, goal, onPick, editor, replay, toolbar });
   useEffect(() => {
-    propsRef.current = { map, graph: graph ?? null, goal, onPick, editor, replay };
+    propsRef.current = { map, graph: graph ?? null, goal, onPick, editor, replay, toolbar };
   });
   const pointerWorld = useRef<[number, number] | null>(null);
   const viewRef = useRef<View>({ cx: 15, cy: 10, scale: 20, width: 800, height: 600 });
@@ -600,6 +601,8 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
         }
         label.position.set(cx, cy);
         label.alpha = stale ? 0.6 : 1;
+        // The cockpit mini-map (no toolbar) is too small for names: markers only.
+        label.visible = propsRef.current.toolbar;
       }
       for (const [id, label] of labels) {
         if (!seen.has(id)) {
@@ -765,7 +768,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
   }, []);
 
   return (
-    <div className={cn("glass-1 relative overflow-hidden rounded-xl", className)}>
+    <div className={cn("glass-1 @container relative overflow-hidden rounded-xl", className)}>
       <div ref={host} className="absolute inset-0" aria-label="Live fleet map" role="img" />
       {synthetic && toolbar && (
         <div className="absolute bottom-3 left-3 rounded-md border border-border bg-panel-3/90 px-2.5 py-1 text-xs text-muted">
@@ -776,14 +779,14 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
       <div className="absolute right-2 top-2 flex gap-1">
         {map === undefined && (
           <Button size="sm" variant={floorStyle === "factory" ? "primary" : "default"} onClick={() => setFloorStyle(floorStyle === "factory" ? "schematic" : "factory")} aria-pressed={floorStyle === "factory"} title="Realistic factory floor (synthetic when there is no floor map) or the schematic map">
-            <Factory className="h-4 w-4" aria-hidden /> Factory
+            <Factory className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">Factory</span>
           </Button>
         )}
         <Button size="sm" variant={showPaths ? "primary" : "default"} onClick={togglePaths} aria-pressed={showPaths}>
-          <Route className="h-4 w-4" aria-hidden /> Paths
+          <Route className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">Paths</span>
         </Button>
         <Button size="sm" variant={showScan ? "primary" : "default"} onClick={toggleScan} aria-pressed={showScan} title="LiDAR scan of the selected AGV">
-          <Radar className="h-4 w-4" aria-hidden /> LiDAR
+          <Radar className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">LiDAR</span>
         </Button>
         <Button
           size="sm"
