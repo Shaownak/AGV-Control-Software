@@ -28,7 +28,11 @@ export default tseslint.config(
     rules: { "react-hooks/immutability": "off" },
   },
   {
-    files: ["**/*.js"],
+    files: ["e2e/**/*.mjs"],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
+  {
+    files: ["**/*.js", "**/*.mjs"],
     ...tseslint.configs.disableTypeChecked,
   },
 );

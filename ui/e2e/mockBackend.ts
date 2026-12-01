@@ -5,11 +5,11 @@ import { readFileSync } from "node:fs";
 import type { Page, Request } from "@playwright/test";
 
 const fx = (name: string) => new URL(`./fixtures/${name}`, import.meta.url);
-const GRAPH: unknown = JSON.parse(readFileSync(fx("graph.json"), "utf8"));
-const MAP_META: { map_id: string } = JSON.parse(readFileSync(fx("map_meta.json"), "utf8"));
+const GRAPH = JSON.parse(readFileSync(fx("graph.json"), "utf8")) as unknown;
+const MAP_META = JSON.parse(readFileSync(fx("map_meta.json"), "utf8")) as { map_id: string };
 const MAP_PNG = readFileSync(fx("map.png"));
-const MISSIONS: { mission_id: string }[] = JSON.parse(readFileSync(fx("missions.json"), "utf8"));
-const POSES: [number, number, number][] = JSON.parse(readFileSync(fx("poses.json"), "utf8"));
+const MISSIONS = JSON.parse(readFileSync(fx("missions.json"), "utf8")) as { mission_id: string }[];
+const POSES = JSON.parse(readFileSync(fx("poses.json"), "utf8")) as [number, number, number][];
 const NOW_S = 1_800_000_000;
 
 const STATES = ["RUNNING_MISSION", "CHARGING", "ESTOP", "RUNNING_MISSION", "FAULT", "IDLE", "RUNNING_MISSION", "OFFLINE", "PAUSED", "RUNNING_MISSION"] as const;
@@ -83,7 +83,7 @@ export async function mockBackend(page: Page, opts: MockOptions = {}): Promise<M
     const path = url.pathname.replace("/api/v1", "");
     const method = request.method();
     if (method !== "GET") {
-      let body: unknown = null;
+      let body: unknown;
       try {
         body = request.postDataJSON();
       } catch {

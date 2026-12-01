@@ -10,7 +10,7 @@ const SCREENS = ["fleet", "agv", "drive", "map", "missions", "tuning", "diagnost
 for (const theme of ["dark", "light"] as const) {
   test.describe(`${theme} theme`, () => {
     for (const screen of SCREENS) {
-      test(`${screen}`, async ({ page }) => {
+      test(screen, async ({ page }) => {
         await mockBackend(page);
         await prepare(page, theme, screen);
         await page.goto("/?splash=0");
