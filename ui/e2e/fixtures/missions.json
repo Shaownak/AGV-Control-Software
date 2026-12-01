@@ -1,0 +1,164 @@
+[
+ {
+  "format": "fcs.mission",
+  "format_version": 1,
+  "mission_id": "demo_loop_1",
+  "version": 1,
+  "name": "Demo loop SA1 <-> SB3",
+  "route_graph_id": "demo_hall",
+  "checksum": "38b0e82beb811ab2841a33d5f3e147d7af827a3d68d465e382e62fcadfa4f15a",
+  "steps": [
+   {
+    "type": "go_to",
+    "target": "SA1",
+    "value": 0.0,
+    "timeout_s": 0.0,
+    "loaded_after": true
+   },
+   {
+    "type": "wait_s",
+    "target": "",
+    "value": 5.0,
+    "timeout_s": 0.0,
+    "loaded_after": null
+   },
+   {
+    "type": "go_to",
+    "target": "SB3",
+    "value": 0.0,
+    "timeout_s": 0.0,
+    "loaded_after": false
+   },
+   {
+    "type": "wait_s",
+    "target": "",
+    "value": 5.0,
+    "timeout_s": 0.0,
+    "loaded_after": null
+   },
+   {
+    "type": "loop",
+    "target": "",
+    "value": 0.0,
+    "timeout_s": 0.0,
+    "loaded_after": null
+   }
+  ],
+  "rules": [
+   {
+    "type": "charge_below_pct",
+    "value": 25.0,
+    "target": "",
+    "resume_above_pct": 80.0
+   }
+  ]
+ },
+ {
+  "format": "fcs.mission",
+  "format_version": 1,
+  "mission_id": "demo_loop_2",
+  "version": 1,
+  "name": "Demo loop SA2 <-> SB4",
+  "route_graph_id": "demo_hall",
+  "checksum": "4889a5b24d55b202f17cb13babaef4f6143e611e1061145d0d42018d463d60ec",
+  "steps": [
+   {
+    "type": "go_to",
+    "target": "SA2",
+    "value": 0.0,
+    "timeout_s": 0.0,
+    "loaded_after": true
+   },
+   {
+    "type": "wait_s",
+    "target": "",
+    "value": 5.0,
+    "timeout_s": 0.0,
+    "loaded_after": null
+   },
+   {
+    "type": "go_to",
+    "target": "SB4",
+    "value": 0.0,
+    "timeout_s": 0.0,
+    "loaded_after": false
+   },
+   {
+    "type": "wait_s",
+    "target": "",
+    "value": 5.0,
+    "timeout_s": 0.0,
+    "loaded_after": null
+   },
+   {
+    "type": "loop",
+    "target": "",
+    "value": 0.0,
+    "timeout_s": 0.0,
+    "loaded_after": null
+   }
+  ],
+  "rules": [
+   {
+    "type": "charge_below_pct",
+    "value": 25.0,
+    "target": "",
+    "resume_above_pct": 80.0
+   }
+  ]
+ },
+ {
+  "format": "fcs.mission",
+  "format_version": 1,
+  "mission_id": "demo_loop_3",
+  "version": 1,
+  "name": "Demo loop SA3 <-> SB5",
+  "route_graph_id": "demo_hall",
+  "checksum": "7b2c061916c29050c29de1a0850ca3aae7238c96c224ec6cc3ba893c936496f1",
+  "steps": [
+   {
+    "type": "go_to",
+    "target": "SA3",
+    "value": 0.0,
+    "timeout_s": 0.0,
+    "loaded_after": true
+   },
+   {
+    "type": "wait_s",
+    "target": "",
+    "value": 5.0,
+    "timeout_s": 0.0,
+    "loaded_after": null
+   },
+   {
+    "type": "go_to",
+    "target": "SB5",
+    "value": 0.0,
+    "timeout_s": 0.0,
+    "loaded_after": false
+   },
+   {
+    "type": "wait_s",
+    "target": "",
+    "value": 5.0,
+    "timeout_s": 0.0,
+    "loaded_after": null
+   },
+   {
+    "type": "loop",
+    "target": "",
+    "value": 0.0,
+    "timeout_s": 0.0,
+    "loaded_after": null
+   }
+  ],
+  "rules": [
+   {
+    "type": "charge_below_pct",
+    "value": 25.0,
+    "target": "",
+    "resume_above_pct": 80.0
+   }
+  ]
+ }
+]

@@ -1,0 +1,794 @@
+{
+ "format": "fcs.route_graph",
+ "format_version": 1,
+ "graph_id": "demo_hall",
+ "version": 1,
+ "map_id": "demo_hall_map",
+ "checksum": "1e691ed9ebc7f6cc5f15c48505c6e80c37d4d84b0df18386c497ac0085083f84",
+ "nodes": [
+  {
+   "id": "W00",
+   "x": 4.0,
+   "y": 4.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W01",
+   "x": 6.0,
+   "y": 4.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W02",
+   "x": 8.0,
+   "y": 4.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W03",
+   "x": 10.0,
+   "y": 4.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W04",
+   "x": 12.0,
+   "y": 4.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W05",
+   "x": 14.0,
+   "y": 4.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W06",
+   "x": 16.0,
+   "y": 4.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W07",
+   "x": 18.0,
+   "y": 4.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W08",
+   "x": 20.0,
+   "y": 4.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W09",
+   "x": 22.0,
+   "y": 4.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W10",
+   "x": 24.0,
+   "y": 4.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W11",
+   "x": 26.0,
+   "y": 4.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W12",
+   "x": 26.0,
+   "y": 6.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W13",
+   "x": 26.0,
+   "y": 8.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W14",
+   "x": 26.0,
+   "y": 10.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W15",
+   "x": 26.0,
+   "y": 12.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W16",
+   "x": 26.0,
+   "y": 14.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W17",
+   "x": 26.0,
+   "y": 16.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W18",
+   "x": 24.0,
+   "y": 16.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W19",
+   "x": 22.0,
+   "y": 16.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W20",
+   "x": 20.0,
+   "y": 16.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W21",
+   "x": 18.0,
+   "y": 16.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W22",
+   "x": 16.0,
+   "y": 16.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W23",
+   "x": 14.0,
+   "y": 16.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W24",
+   "x": 12.0,
+   "y": 16.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W25",
+   "x": 10.0,
+   "y": 16.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W26",
+   "x": 8.0,
+   "y": 16.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W27",
+   "x": 6.0,
+   "y": 16.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W28",
+   "x": 4.0,
+   "y": 16.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W29",
+   "x": 4.0,
+   "y": 14.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W30",
+   "x": 4.0,
+   "y": 12.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W31",
+   "x": 4.0,
+   "y": 10.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W32",
+   "x": 4.0,
+   "y": 8.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "W33",
+   "x": 4.0,
+   "y": 6.0,
+   "type": "waypoint",
+   "heading": null
+  },
+  {
+   "id": "SA1",
+   "x": 6.0,
+   "y": 2.0,
+   "type": "station",
+   "heading": null
+  },
+  {
+   "id": "SA2",
+   "x": 10.0,
+   "y": 2.0,
+   "type": "station",
+   "heading": null
+  },
+  {
+   "id": "SA3",
+   "x": 14.0,
+   "y": 2.0,
+   "type": "station",
+   "heading": null
+  },
+  {
+   "id": "SA4",
+   "x": 18.0,
+   "y": 2.0,
+   "type": "station",
+   "heading": null
+  },
+  {
+   "id": "SA5",
+   "x": 22.0,
+   "y": 2.0,
+   "type": "station",
+   "heading": null
+  },
+  {
+   "id": "SB1",
+   "x": 24.0,
+   "y": 18.0,
+   "type": "station",
+   "heading": null
+  },
+  {
+   "id": "SB2",
+   "x": 20.0,
+   "y": 18.0,
+   "type": "station",
+   "heading": null
+  },
+  {
+   "id": "SB3",
+   "x": 16.0,
+   "y": 18.0,
+   "type": "station",
+   "heading": null
+  },
+  {
+   "id": "SB4",
+   "x": 12.0,
+   "y": 18.0,
+   "type": "station",
+   "heading": null
+  },
+  {
+   "id": "SB5",
+   "x": 8.0,
+   "y": 18.0,
+   "type": "station",
+   "heading": null
+  },
+  {
+   "id": "C1",
+   "x": 2.0,
+   "y": 14.0,
+   "type": "charger",
+   "heading": null
+  },
+  {
+   "id": "C2",
+   "x": 2.0,
+   "y": 12.0,
+   "type": "charger",
+   "heading": null
+  }
+ ],
+ "lanes": [
+  {
+   "id": "R00",
+   "from_node": "W00",
+   "to_node": "W01",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R01",
+   "from_node": "W01",
+   "to_node": "W02",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R02",
+   "from_node": "W02",
+   "to_node": "W03",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R03",
+   "from_node": "W03",
+   "to_node": "W04",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R04",
+   "from_node": "W04",
+   "to_node": "W05",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R05",
+   "from_node": "W05",
+   "to_node": "W06",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R06",
+   "from_node": "W06",
+   "to_node": "W07",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R07",
+   "from_node": "W07",
+   "to_node": "W08",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R08",
+   "from_node": "W08",
+   "to_node": "W09",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R09",
+   "from_node": "W09",
+   "to_node": "W10",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R10",
+   "from_node": "W10",
+   "to_node": "W11",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R11",
+   "from_node": "W11",
+   "to_node": "W12",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R12",
+   "from_node": "W12",
+   "to_node": "W13",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R13",
+   "from_node": "W13",
+   "to_node": "W14",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R14",
+   "from_node": "W14",
+   "to_node": "W15",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R15",
+   "from_node": "W15",
+   "to_node": "W16",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R16",
+   "from_node": "W16",
+   "to_node": "W17",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R17",
+   "from_node": "W17",
+   "to_node": "W18",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R18",
+   "from_node": "W18",
+   "to_node": "W19",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R19",
+   "from_node": "W19",
+   "to_node": "W20",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R20",
+   "from_node": "W20",
+   "to_node": "W21",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R21",
+   "from_node": "W21",
+   "to_node": "W22",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R22",
+   "from_node": "W22",
+   "to_node": "W23",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R23",
+   "from_node": "W23",
+   "to_node": "W24",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R24",
+   "from_node": "W24",
+   "to_node": "W25",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R25",
+   "from_node": "W25",
+   "to_node": "W26",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R26",
+   "from_node": "W26",
+   "to_node": "W27",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R27",
+   "from_node": "W27",
+   "to_node": "W28",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R28",
+   "from_node": "W28",
+   "to_node": "W29",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R29",
+   "from_node": "W29",
+   "to_node": "W30",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R30",
+   "from_node": "W30",
+   "to_node": "W31",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R31",
+   "from_node": "W31",
+   "to_node": "W32",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R32",
+   "from_node": "W32",
+   "to_node": "W33",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "R33",
+   "from_node": "W33",
+   "to_node": "W00",
+   "width_m": 2.0,
+   "direction": "two_way",
+   "passing_allowed": true,
+   "speed_limit": 0.5,
+   "lock_zone_id": null
+  },
+  {
+   "id": "LSA1",
+   "from_node": "W01",
+   "to_node": "SA1",
+   "width_m": 1.2,
+   "direction": "two_way",
+   "passing_allowed": false,
+   "speed_limit": 0.3,
+   "lock_zone_id": "ZSA1"
+  },
+  {
+   "id": "LSA2",
+   "from_node": "W03",
+   "to_node": "SA2",
+   "width_m": 1.2,
+   "direction": "two_way",
+   "passing_allowed": false,
+   "speed_limit": 0.3,
+   "lock_zone_id": "ZSA2"
+  },
+  {
+   "id": "LSA3",
+   "from_node": "W05",
+   "to_node": "SA3",
+   "width_m": 1.2,
+   "direction": "two_way",
+   "passing_allowed": false,
+   "speed_limit": 0.3,
+   "lock_zone_id": "ZSA3"
+  },
+  {
+   "id": "LSA4",
+   "from_node": "W07",
+   "to_node": "SA4",
+   "width_m": 1.2,
+   "direction": "two_way",
+   "passing_allowed": false,
+   "speed_limit": 0.3,
+   "lock_zone_id": "ZSA4"
+  },
+  {
+   "id": "LSA5",
+   "from_node": "W09",
+   "to_node": "SA5",
+   "width_m": 1.2,
+   "direction": "two_way",
+   "passing_allowed": false,
+   "speed_limit": 0.3,
+   "lock_zone_id": "ZSA5"
+  },
+  {
+   "id": "LSB1",
+   "from_node": "W18",
+   "to_node": "SB1",
+   "width_m": 1.2,
+   "direction": "two_way",
+   "passing_allowed": false,
+   "speed_limit": 0.3,
+   "lock_zone_id": "ZSB1"
+  },
+  {
+   "id": "LSB2",
+   "from_node": "W20",
+   "to_node": "SB2",
+   "width_m": 1.2,
+   "direction": "two_way",
+   "passing_allowed": false,
+   "speed_limit": 0.3,
+   "lock_zone_id": "ZSB2"
+  },
+  {
+   "id": "LSB3",
+   "from_node": "W22",
+   "to_node": "SB3",
+   "width_m": 1.2,
+   "direction": "two_way",
+   "passing_allowed": false,
+   "speed_limit": 0.3,
+   "lock_zone_id": "ZSB3"
+  },
+  {
+   "id": "LSB4",
+   "from_node": "W24",
+   "to_node": "SB4",
+   "width_m": 1.2,
+   "direction": "two_way",
+   "passing_allowed": false,
+   "speed_limit": 0.3,
+   "lock_zone_id": "ZSB4"
+  },
+  {
+   "id": "LSB5",
+   "from_node": "W26",
+   "to_node": "SB5",
+   "width_m": 1.2,
+   "direction": "two_way",
+   "passing_allowed": false,
+   "speed_limit": 0.3,
+   "lock_zone_id": "ZSB5"
+  },
+  {
+   "id": "LC1",
+   "from_node": "W29",
+   "to_node": "C1",
+   "width_m": 1.2,
+   "direction": "two_way",
+   "passing_allowed": false,
+   "speed_limit": 0.3,
+   "lock_zone_id": "ZC1"
+  },
+  {
+   "id": "LC2",
+   "from_node": "W30",
+   "to_node": "C2",
+   "width_m": 1.2,
+   "direction": "two_way",
+   "passing_allowed": false,
+   "speed_limit": 0.3,
+   "lock_zone_id": "ZC2"
+  }
+ ]
+}

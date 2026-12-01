@@ -371,7 +371,7 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
 - [x] UI.12 Diagnostics (health gauge, component list, 3D fault hotspots, fault cards, animated self-test, logs)
 - [x] UI.13 Settings sections incl. Appearance & Branding, Sound, Quality (live previews) + Replay restyle
 - [x] UI.14 Design-system showcase page (dev only, both themes)
-- [ ] UI.15 Playwright: visual screenshots per screen x theme, STOP ALL from every screen
+- [x] UI.15 Playwright: visual screenshots per screen x theme, STOP ALL from every screen
 - [ ] UI.16 Verification: every screen against fake_agv (faults, E-stop, critical alarm, offline/online, overtaking), dark/light, Performance + reduced motion; fps + cold start numbers; tests/lint/typecheck; .msi build
 - [ ] UI.17 Docs: operator manual screenshots + Appearance / Sound / Quality settings; final summary here
 

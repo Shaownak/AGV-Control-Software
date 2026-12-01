@@ -1,0 +1,24 @@
+{
+ "map_id": "demo_hall_map",
+ "version": 1,
+ "name": "Demo hall",
+ "resolution_m": 0.05,
+ "origin": {
+  "x": -0.5,
+  "y": -0.5,
+  "theta": 0
+ },
+ "width": 620,
+ "height": 420,
+ "size_m": [
+  31.0,
+  21.0
+ ],
+ "occupied_thresh": 0.65,
+ "free_thresh": 0.196,
+ "checksum": "c",
+ "source_agv": null,
+ "created_at": 1800000000,
+ "created_by": "admin",
+ "image_bytes": 980
+}
