@@ -424,6 +424,12 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   icon rail at 1280x720). Unit 119, Playwright 41, lint and typecheck clean; baselines refreshed; operator manual
   (Factory view, smaller screens).
 
+- [x] UI.23 Buttons (user review): one machined material for every button - matte surface with a faint top-lit sheen,
+  hairline ring inside the box, 1 px top highlight, contact + ambient shadow, half-pixel press; status actions
+  (Pause / Resume / soft E-stop) are graphite buttons with a coloured icon instead of tinted fills (E-stop keeps red
+  text); STOP ALL and the hard-safety buttons are a deep top-lit signal red with a dark rim, uppercase tracked label;
+  radius 9 px. Unit 119, Playwright 41, lint and typecheck clean; baselines refreshed.
+
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
 Control", polished light theme, white-label branding), a new shell (frameless window with Mica, custom title bar,
