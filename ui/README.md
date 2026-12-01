@@ -6,7 +6,7 @@ the PC it was loaded from).
 
 **Stack:** Vite 8, React 19, TypeScript 5.9 (strict), Tailwind 4 with our own design system (src/design-system:
 Radix + class-variance-authority), Zustand 5, TanStack Query 5, PixiJS 8 (2D map), React Three Fiber 9 + drei +
-postprocessing (3D, lazy), Motion 14 (animation), uPlot (live charts), Inter + JetBrains Mono (bundled, OFL), lucide
+postprocessing (3D, lazy), Motion 14 (animation), uPlot (live charts), Geist + Geist Mono (bundled, OFL), lucide
 icons, Vitest 5, Playwright 1.65, ESLint 10 (typescript-eslint strict type-checked). Tauri 2.12 shell: frameless window
 with Mica / acrylic backdrop (window-vibrancy), tray icon, notifications.
 TypeScript 7 is not used yet: typescript-eslint and openapi-typescript require TS < 6.1.
@@ -119,4 +119,15 @@ leaves the shell (and STOP ALL) working.
 Performance: telemetry is still batched per 50 ms (P4.4); 3D reads the stores in `useFrame` (no React render per
 message), labels re-render on value change only, floor labels are GPU sprites, the shadow map updates every 3rd frame
 in Balanced, the environment map is built once. 3D, charts, editors and most screens are lazy chunks.
+
+### Matte refinement (UI.18)
+Dark theme is matte black (#0a0a0a background, neutral graphite surfaces #121212 / #181818 / #1c1c1c, hairline
+white-alpha borders); light theme is neutral paper white. No gradients, glows or coloured borders anywhere in the
+chrome: solid buttons (primary is monochrome: white on black / black on white), neutral status chips with a coloured
+dot + icon + label, a neutral disabled state for every button variant, 6 / 8 / 10 / 12 px radii, Geist / Geist Mono.
+The default accent is "Graphite" (monochrome); Signal blue, Teal and Copper remain as options. The placeholder mark is
+drawn inline in the text colour (`shell/BrandMark.tsx`; a client logo file is used when `BRANDING.useLogoFile`).
+Light mode: lanes blend normally instead of additively, bloom only runs in the dark theme, and 2D/3D labels, paths
+and lane colours follow the theme. `e2e/review.spec.ts` (`FCS_REVIEW=1`) captures every screen in both themes with
+the 3D views for design review.
 

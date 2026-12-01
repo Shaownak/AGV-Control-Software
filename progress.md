@@ -382,6 +382,15 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
 - [x] UI.17 Docs: operator manual screenshots + Appearance / Sound / Quality settings; final summary here
   - docs/operator_manual.md: start-up screen, sign-in, the new screen (title bar, command bar with Ctrl+K, banners, rail), Fleet screen with KPIs, 2D/3D and AGV detail, Missions timeline, the cockpit, and a new section 10 Appearance / Sound / Quality; 12 screenshots in docs/images/ui/ taken from the live app. docs/engineer_guide.md: appendix on the route editor, Diagnostics health and the calibration wizards. ui/README.md and CLAUDE.md (e2e, design system, live checks).
 
+- [x] UI.18 Matte refinement (user review): matte black dark theme with neutral graphite surfaces, paper-white light
+  theme, all gradients / glows / coloured borders removed (buttons, cards, chips, tabs, switch, slider, KPI tiles,
+  gauges, rail, toasts, drawer, splash, login), monochrome primary buttons and placeholder mark, neutral disabled
+  buttons, tighter radii, Geist / Geist Mono fonts; light-mode legibility (3D lanes no longer additive on the light
+  floor, no bloom in light, theme-aware 2D labels / paths / lanes / walls, 3D zone labels); Showcase rebuilt (stacked
+  theme sections, token backgrounds, 2-column grid); formatting fixes (rail "Maps" label, card titles in sentence
+  case, selection styles); review capture spec; Playwright route-graph fixture fixed (`from` alias). Unit 116,
+  Playwright 32, lint and typecheck clean; baselines and docs screenshots refreshed.
+
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
 Control", polished light theme, white-label branding), a new shell (frameless window with Mica, custom title bar,
@@ -438,6 +447,7 @@ per second of telemetry).
 - [ ] Phase 4 acceptance: fresh PC and Pi set up from the docs alone (docs ready: engineer_guide.md, deploy/README.md, hardware_bringup.md; needs a real PC and Pi); all failure-injection tests pass in simulation (done, P4.1); pilot checklist ready (done, docs/pilot_test_plan.md)
 
 ## Decisions log
+- 2026-12-01 (UI.18): after the user's review the chrome is matte and flat: no gradients, glows or coloured borders; colour is reserved for status (dot + icon + label) and safety (STOP ALL, banners). Primary buttons are monochrome; Geist replaces Inter. Additive glow is used in 3D only in the dark theme.
 - 2026-12-01 (UI Transformation): see "UI Transformation summary" above: one CSS-variable token source with `@theme inline`; STOP ALL above every overlay with no stacking context on #root; synthesized Web Audio sounds with an admin-only alarm floor; lazy procedural 3D with quality presets and no CDN assets; UI-derived KPIs; Playwright visual tests on a mocked backend.
 - 2026-11-30 (P4.4): Telemetry frames are batched in the UI (one store update per 50 ms) instead of changing the backend's per-AGV frames: the backend stays simple and every client is protected. Render budgets and axe checks are unit tests, so a regression fails CI. Status colours are theme variables: one set for fills and text per theme, at least 4.3:1.
 - 2026-11-30 (P4.3): The backend ships as one PyInstaller folder (`fcs-backend` with run/backup/restore/service), the same on Windows and Linux. The MSI registers the service natively with WiX ServiceInstall (no NSSM/WinSW download). Installer-only Tauri settings live in tauri.installer.conf.json, so development builds need no backend build. Service data lives in %ProgramData%\FCS (Linux: /etc/fcs + /var/lib/fcs-server) and is kept on uninstall. The Pi gets Docker CE from Docker's apt repository (bookworm has no compose v2) and a hardware watchdog.

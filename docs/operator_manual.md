@@ -204,8 +204,9 @@ the events of the last two minutes; click an event to jump to it.
 
 These settings belong to this PC (each station keeps its own).
 
-**Appearance & Branding:** dark theme (control room, the default) or light theme (bright factory floor), with a
-live preview; the accent colour (unless the site's branding fixes it); **Reduce motion**, which turns off
+**Appearance & Branding:** dark theme (matte black, for control rooms; the default) or light theme (bright factory
+floor), with a live preview; the accent colour (Graphite by default, or Signal blue, Teal, Copper; unless the site's
+branding fixes it); **Reduce motion**, which turns off
 non-essential animation and the 3D idle animation (the Windows "reduce animations" setting is honoured as well).
 Alarms and E-stop indications stay visible in every case. The product name, logo and colours come from the site's
 branding.
