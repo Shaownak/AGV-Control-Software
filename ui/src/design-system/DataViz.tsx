@@ -82,7 +82,7 @@ export function ProgressRing({ value, size = 44, stroke = 4, color = "var(--fcs-
           strokeLinecap="round"
           strokeDasharray={c}
           strokeDashoffset={c * (1 - v)}
-          style={{ transition: "stroke-dashoffset 400ms cubic-bezier(.22,1,.36,1), stroke 300ms", filter: `drop-shadow(0 0 4px ${color})` }}
+          style={{ transition: "stroke-dashoffset 400ms cubic-bezier(.22,1,.36,1), stroke 300ms" }}
         />
       </svg>
       {children && <span className="absolute inset-0 flex items-center justify-center">{children}</span>}
@@ -111,7 +111,7 @@ export function BatteryRing({ pct, charging = false, size = 48 }: { pct: number 
 }
 
 /** 240-degree arc gauge (speed etc.). `max` is the scale end; `limit` draws a marker. */
-export function ArcGauge({ value, max, limit, unit, label, size = 160, decimals = 2, color = "var(--fcs-accent)" }: {
+export function ArcGauge({ value, max, limit, unit, label, size = 160, decimals = 2, color = "var(--fcs-fg)" }: {
   value: number;
   max: number;
   limit?: number;
@@ -121,7 +121,6 @@ export function ArcGauge({ value, max, limit, unit, label, size = 160, decimals 
   decimals?: number;
   color?: string;
 }) {
-  const gid = useId();
   const sweep = 240;
   const start = 150; // degrees, 0 = +x, clockwise in screen space
   const r = size / 2 - 12;
@@ -140,22 +139,16 @@ export function ArcGauge({ value, max, limit, unit, label, size = 160, decimals 
   return (
     <div className="relative inline-flex flex-col items-center" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={Number(value.toFixed(decimals))}>
       <svg width={size} height={size * 0.82} viewBox={`0 0 ${size} ${size * 0.82}`} aria-hidden>
-        <defs>
-          <linearGradient id={gid} x1="0" x2="1">
-            <stop offset="0" stopColor="var(--fcs-accent-2)" />
-            <stop offset="1" stopColor={color} />
-          </linearGradient>
-        </defs>
-        <path d={arc(start, start + sweep)} fill="none" stroke="var(--fcs-border-strong)" strokeWidth={8} strokeLinecap="round" />
+        <path d={arc(start, start + sweep)} fill="none" stroke="var(--fcs-border-strong)" strokeWidth={6} strokeLinecap="round" />
         <path
           d={arc(start, start + sweep)}
           fill="none"
-          stroke={`url(#${gid})`}
-          strokeWidth={8}
+          stroke={color}
+          strokeWidth={6}
           strokeLinecap="round"
           strokeDasharray={len}
           strokeDashoffset={len * (1 - frac)}
-          style={{ transition: "stroke-dashoffset 250ms ease-out", filter: "drop-shadow(0 0 6px var(--fcs-accent-glow))" }}
+          style={{ transition: "stroke-dashoffset 250ms ease-out" }}
         />
         {ticks.map((d, i) => {
           const [x0, y0] = pt(d, r - 10);
@@ -177,7 +170,7 @@ export function ArcGauge({ value, max, limit, unit, label, size = 160, decimals 
 }
 
 /** Sparkline (SVG). Draws in once, then updates in place. */
-export function Sparkline({ values, width = 96, height = 28, color = "var(--fcs-accent)", className, fill = true }: {
+export function Sparkline({ values, width = 96, height = 28, color = "var(--fcs-muted)", className, fill = false }: {
   values: readonly number[];
   width?: number;
   height?: number;
@@ -201,7 +194,7 @@ export function Sparkline({ values, width = 96, height = 28, color = "var(--fcs-
         </linearGradient>
       </defs>
       {fill && <path d={`${d} L${width},${height} L0,${height} Z`} fill={`url(#${gid})`} />}
-      <path d={d} fill="none" stroke={color} strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round" pathLength={1} className="fcs-draw" />
+      <path d={d} fill="none" stroke={color} strokeWidth={1.4} strokeLinejoin="round" strokeLinecap="round" pathLength={1} className="fcs-draw" />
     </svg>
   );
 }
@@ -231,10 +224,9 @@ export function KpiTile({ label, value, icon, spark, tone, suffix, decimals = 0,
   testId?: string;
 }) {
   return (
-    <div className="glass-1 group relative flex min-w-0 items-center gap-3 overflow-hidden rounded-xl px-4 py-3 transition-transform duration-200 hover:-translate-y-0.5" data-testid={testId}>
-      <span className="pointer-events-none absolute -right-10 -top-10 h-24 w-24 rounded-full opacity-25 blur-2xl" style={{ background: tone ?? "var(--fcs-accent)" }} aria-hidden />
+    <div className="glass-1 group relative flex min-w-0 items-center gap-3 overflow-hidden rounded-xl px-4 py-3 transition-colors duration-200 hover:border-border-strong" data-testid={testId}>
       {icon && (
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-panel-2" style={{ color: tone ?? "var(--fcs-accent)" }}>
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-panel-2 [&_svg]:h-4 [&_svg]:w-4" style={{ color: tone ?? "var(--fcs-muted)" }}>
           {icon}
         </span>
       )}
@@ -244,7 +236,7 @@ export function KpiTile({ label, value, icon, spark, tone, suffix, decimals = 0,
       </div>
       {spark && spark.length > 1 && (
         <span className="pointer-events-none absolute bottom-2 right-3 opacity-80">
-          <Sparkline values={spark} width={64} height={22} color={tone ?? "var(--fcs-accent)"} />
+          <Sparkline values={spark} width={64} height={22} color={tone ?? "var(--fcs-subtle)"} />
         </span>
       )}
     </div>

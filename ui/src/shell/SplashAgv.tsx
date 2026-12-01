@@ -54,16 +54,16 @@ export function SplashAgv({ lit }: { lit: boolean }) {
     <svg viewBox="0 0 400 300" className="fcs-splash-agv h-[300px] w-[400px]" aria-hidden>
       <defs>
         <linearGradient id="sp-top" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#3a4658" />
-          <stop offset="1" stopColor="#252e3b" />
+          <stop offset="0" stopColor="#3a3a3a" />
+          <stop offset="1" stopColor="#262626" />
         </linearGradient>
         <linearGradient id="sp-right" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#2a3442" />
-          <stop offset="1" stopColor="#161c26" />
+          <stop offset="0" stopColor="#2a2a2a" />
+          <stop offset="1" stopColor="#161616" />
         </linearGradient>
         <linearGradient id="sp-left" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#1f2733" />
-          <stop offset="1" stopColor="#10151d" />
+          <stop offset="0" stopColor="#1f1f1f" />
+          <stop offset="1" stopColor="#111111" />
         </linearGradient>
         <pattern id="sp-hazard" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <rect width="5" height="10" fill="#facc15" />
@@ -77,28 +77,28 @@ export function SplashAgv({ lit }: { lit: boolean }) {
           </feMerge>
         </filter>
       </defs>
-      <ellipse cx={shadowX} cy={shadowY + 6} rx="150" ry="52" fill="var(--fcs-accent)" opacity="0.10" className="fcs-sp-fill" />
+      <ellipse cx={shadowX} cy={shadowY + 6} rx="150" ry="52" fill="#000" opacity="0.5" className="fcs-sp-fill" />
       <g className="fcs-sp-fill">
         <polygon points={c.right} fill="url(#sp-right)" />
         <polygon points={c.left} fill="url(#sp-left)" />
-        <polygon points={d.right} fill="#3b4656" />
-        <polygon points={d.left} fill="#2b3442" />
+        <polygon points={d.right} fill="#3d3d3d" />
+        <polygon points={d.left} fill="#2c2c2c" />
         <polygon points={d.top} fill="url(#sp-top)" />
-        <polygon points={m.top} fill="#14181f" />
-        <polygon points={t.right} fill="#2a3442" />
-        <polygon points={t.left} fill="#1d242e" />
-        <ellipse cx={wx} cy={wy - 4} rx="20" ry="26" fill="#0b0d10" stroke="#3b4656" />
-        <ellipse cx={lidarX} cy={lidarY} rx="16" ry="7" fill="#0f1318" stroke="#3b4656" />
+        <polygon points={m.top} fill="#141414" />
+        <polygon points={t.right} fill="#2a2a2a" />
+        <polygon points={t.left} fill="#1d1d1d" />
+        <ellipse cx={wx} cy={wy - 4} rx="20" ry="26" fill="#0b0d10" stroke="#3d3d3d" />
+        <ellipse cx={lidarX} cy={lidarY} rx="16" ry="7" fill="#101010" stroke="#3d3d3d" />
         <path d={hazard} stroke="url(#sp-hazard)" strokeWidth="5" fill="none" />
       </g>
-      <g className="fcs-sp-wire" fill="none" stroke="var(--fcs-accent)" strokeWidth="1.1" strokeLinejoin="round">
+      <g className="fcs-sp-wire" fill="none" stroke="#d4d4d4" strokeWidth="1" strokeLinejoin="round">
         {[c.right, c.left, d.right, d.left, d.top, m.top, t.right, t.left].map((p, i) => (
           <polygon key={i} points={p} pathLength={1} style={{ animationDelay: `${i * 70}ms` }} />
         ))}
       </g>
-      <path d={led} stroke={lit ? "var(--fcs-accent)" : "#1e293b"} strokeWidth="3" fill="none" filter={lit ? "url(#sp-glow)" : undefined} className="transition-[stroke] duration-500" />
-      <ellipse cx={lidarX} cy={lidarY - 2} rx="10" ry="4" fill={lit ? "#ef4444" : "#1e293b"} opacity={lit ? 0.85 : 1} className="fcs-sp-lidar" />
-      <circle cx={towerX} cy={towerY} r="7" fill={lit ? "#22c55e" : "#1e293b"} filter={lit ? "url(#sp-glow)" : undefined} className="transition-[fill] duration-500" />
+      <path d={led} stroke={lit ? "#22c55e" : "#262626"} strokeWidth="3" fill="none" filter={lit ? "url(#sp-glow)" : undefined} className="transition-[stroke] duration-500" />
+      <ellipse cx={lidarX} cy={lidarY - 2} rx="10" ry="4" fill={lit ? "#ef4444" : "#262626"} opacity={lit ? 0.85 : 1} className="fcs-sp-lidar" />
+      <circle cx={towerX} cy={towerY} r="7" fill={lit ? "#22c55e" : "#262626"} filter={lit ? "url(#sp-glow)" : undefined} className="transition-[fill] duration-500" />
     </svg>
   );
 }

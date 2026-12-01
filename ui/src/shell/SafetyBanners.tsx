@@ -30,7 +30,7 @@ function EstopBanner() {
   });
   return (
     <div role="alert" className="relative z-[55] flex items-center gap-3 border-b border-[#ef4444]/60 bg-[#7f1d1d]/80 px-4 py-2 text-sm text-white backdrop-blur" data-testid="estop-banner">
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#ef4444] shadow-[0_0_16px_#ef4444]">
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#ef4444]">
         <OctagonX className="h-4 w-4" aria-hidden />
       </span>
       <span>
@@ -72,7 +72,7 @@ function CriticalAlarmBanner() {
   return (
     <div role="alert" className="relative z-[55] flex items-center gap-3 border-b border-[#ef4444] bg-[#450a0a]/90 px-4 py-2 text-sm text-white animate-alarm" data-testid="critical-banner">
       <BellRing className="h-5 w-5 shrink-0 text-[#fca5a5] motion-safe:animate-[wiggle_1.2s_ease-in-out_infinite]" aria-hidden />
-      <span className="font-semibold uppercase tracking-[0.08em] text-[#fca5a5]">Critical alarm</span>
+      <span className="font-semibold tracking-[0.04em] text-[#fca5a5]">CRITICAL ALARM</span>
       <span className="font-semibold">{names[first.agv_id]?.name ?? `AGV ${first.agv_id}`}</span>
       <span className="font-mono text-xs text-white/80">{first.code}</span>
       <span className="truncate">{first.message}</span>

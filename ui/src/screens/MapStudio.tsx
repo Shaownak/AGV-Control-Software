@@ -30,7 +30,7 @@ import { toast, useUi } from "../store";
 import { RouteEditorPanel, ToolPalette } from "./RouteEditorPanel";
 import { describeGoal, goalBody, ID_PATTERN, readFileBase64, summarizePublish, validateImport, type Goal, type ImportForm } from "./mapStudioLogic";
 
-const field = "h-9 w-full rounded-md border border-border bg-panel-2 px-2 text-sm text-fg outline-none focus:border-st-idle";
+const field = "h-9 w-full rounded-md border border-border bg-panel-2 px-2 text-sm text-fg outline-none focus:border-fg/45";
 
 function errText(err: unknown): string {
   return err instanceof ApiError ? err.detail : String(err);
@@ -61,7 +61,7 @@ function MapList({ selected, onSelect }: { selected: string | null; onSelect: (i
         {list.map((m) => (
           <div
             key={m.map_id}
-            className={cn("flex items-start gap-2 rounded-md border p-2", m.map_id === selected ? "border-st-idle bg-st-idle/10" : "border-border")}
+            className={cn("flex items-start gap-2 rounded-md border p-2", m.map_id === selected ? "border-fg/40 bg-panel-2" : "border-border")}
           >
             <button type="button" className="grow text-left" onClick={() => onSelect(m.map_id)} aria-pressed={m.map_id === selected}>
               <div className="flex items-center gap-1.5 font-medium">
@@ -450,7 +450,7 @@ export function MapStudio() {
       <div className="flex min-h-0 flex-col gap-2">
         <div className="flex items-center gap-3 text-sm text-muted">
           <span className="flex items-center gap-2 rounded-lg border border-border bg-panel-2/60 px-3 py-1.5 font-medium text-fg">
-            <span className="h-2 w-2 rounded-full bg-accent shadow-[0_0_8px_var(--fcs-accent)]" aria-hidden />
+            <span className="h-2 w-2 rounded-full bg-fg/70" aria-hidden />
             {meta ? `${meta.name || meta.map_id} · v${meta.version}` : "No map selected"}
           </span>
           {meta && (

@@ -72,7 +72,7 @@ const LOG_LEVEL_CLS: Record<string, string> = {
   critical: "text-st-fault font-semibold",
 };
 
-const field = "h-9 rounded-md border border-border bg-panel-2 px-2 text-sm text-fg outline-none focus:border-st-idle";
+const field = "h-9 rounded-md border border-border bg-panel-2 px-2 text-sm text-fg outline-none focus:border-fg/45";
 
 function time(ts: number): string {
   return new Date(ts * 1000).toLocaleTimeString();
@@ -221,7 +221,7 @@ export function HealthTab({ agvId }: { agvId: number }) {
           <CardContent className="space-y-2">
             {[0, 1, 2, 3, 4].map((i) => (
               <div key={i} className="flex items-center gap-3">
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent border-t-transparent" aria-hidden />
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-fg/60 border-t-transparent" aria-hidden />
                 <Skeleton className="h-3.5" />
               </div>
             ))}
@@ -262,11 +262,11 @@ function FaultCard({ info, code, source, message }: { info: FaultInfo | null | u
       {info ? (
         <>
           <p className="mt-1 text-sm text-muted">{info.cause}</p>
-          <div className="mt-3 text-xs font-semibold uppercase tracking-[0.08em] text-muted">Suggested fix</div>
+          <div className="mt-3 text-xs font-medium text-muted">Suggested fix</div>
           <ol className="mt-1.5 space-y-1.5 text-sm">
             {(info.fix ?? []).map((step, i) => (
               <li key={step} className="flex gap-2.5">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent/15 font-mono text-xs text-accent-strong">{i + 1}</span>
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-border bg-panel-2 font-mono text-xs text-muted">{i + 1}</span>
                 <span>{step}</span>
               </li>
             ))}
@@ -484,7 +484,7 @@ export function AgvPicker() {
               type="button"
               onClick={() => select(a.agv_id)}
               aria-pressed={a.agv_id === selected}
-              className={cn("flex w-full items-center gap-2 rounded-md border px-2 py-2 text-left text-sm", a.agv_id === selected ? "border-st-idle bg-st-idle/10" : "border-border")}
+              className={cn("flex w-full items-center gap-2 rounded-md border px-2 py-2 text-left text-sm", a.agv_id === selected ? "border-fg/40 bg-panel-2" : "border-border")}
             >
               <span className="grow font-medium">{a.name}</span>
               {faults && <CircleAlert className="h-4 w-4 text-st-fault" aria-label="active alarms" />}

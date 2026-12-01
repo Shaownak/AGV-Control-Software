@@ -18,7 +18,7 @@ export const WALL_H = 0.9;
 const spriteCache = new Map<string, THREE.SpriteMaterial>();
 
 /** Text label drawn into a canvas texture (one draw call, no DOM): for the many static labels of the floor. */
-export function TextSprite({ text, color = "#9aa8bd", bg = "rgba(15,22,33,0.82)", position, height = 0.026 }: {
+export function TextSprite({ text, color = "#9aa8bd", bg = "rgba(18,18,18,0.85)", position, height = 0.026 }: {
   text: string;
   color?: string;
   bg?: string;
@@ -35,7 +35,7 @@ export function TextSprite({ text, color = "#9aa8bd", bg = "rgba(15,22,33,0.82)"
     const pad = 14;
     let w = 160;
     if (g) {
-      g.font = `600 ${font}px "JetBrains Mono Variable", monospace`;
+      g.font = `600 ${font}px "Geist Mono Variable", monospace`;
       w = Math.ceil(g.measureText(text).width) + pad * 2;
     }
     c.width = w;
@@ -45,7 +45,7 @@ export function TextSprite({ text, color = "#9aa8bd", bg = "rgba(15,22,33,0.82)"
       g.beginPath();
       g.roundRect(0, 0, c.width, c.height, 10);
       g.fill();
-      g.font = `600 ${font}px "JetBrains Mono Variable", monospace`;
+      g.font = `600 ${font}px "Geist Mono Variable", monospace`;
       g.fillStyle = color;
       g.textBaseline = "middle";
       g.fillText(text, pad, c.height / 2 + 1);
@@ -82,7 +82,7 @@ export const Walls = memo(function Walls({ grid, dark }: { grid: OccGrid; dark: 
   return (
     <instancedMesh ref={ref} args={[undefined, undefined, rects.length]} castShadow receiveShadow>
       <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial color={dark ? "#2a3646" : "#b8c4d3"} roughness={0.75} metalness={0.15} emissive={dark ? "#0c1624" : "#000000"} />
+      <meshStandardMaterial color={dark ? "#2b2b2b" : "#c8c8cc"} roughness={0.8} metalness={0.1} />
     </instancedMesh>
   );
 });
@@ -93,7 +93,7 @@ export function MapFloor({ extent, dark }: { extent: Rect; dark: boolean }) {
   return (
     <mesh position={[(x0 + x1) / 2, 0.001, -(y0 + y1) / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
       <planeGeometry args={[x1 - x0, y1 - y0]} />
-      <meshStandardMaterial color={dark ? "#0d141f" : "#f1f5f9"} roughness={0.95} metalness={0} />
+      <meshStandardMaterial color={dark ? "#111111" : "#fafafa"} roughness={0.95} metalness={0} />
     </mesh>
   );
 }
@@ -152,7 +152,7 @@ export function laneGeometry(graph: RouteGraph | null): LaneGeo[] {
   });
 }
 
-function LaneRibbon({ g, color, time, opacity }: { g: LaneGeo; color: THREE.Color; time: { value: number }; opacity: number }) {
+function LaneRibbon({ g, color, time, opacity, dark }: { g: LaneGeo; color: THREE.Color; time: { value: number }; opacity: number; dark: boolean }) {
   const mat = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -160,7 +160,8 @@ function LaneRibbon({ g, color, time, opacity }: { g: LaneGeo; color: THREE.Colo
         fragmentShader: laneFragment,
         transparent: true,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
+        // Additive glow reads on black; on a light floor it would vanish, so the light theme blends normally.
+        blending: dark ? THREE.AdditiveBlending : THREE.NormalBlending,
         uniforms: {
           uTime: time,
           uLen: { value: g.len },
@@ -169,7 +170,7 @@ function LaneRibbon({ g, color, time, opacity }: { g: LaneGeo; color: THREE.Colo
           uOpacity: { value: opacity },
         },
       }),
-    [g, color, time, opacity],
+    [g, color, time, opacity, dark],
   );
   const ribbonW = Math.min(0.5, Math.max(0.22, g.lane.width_m * 0.22));
   return (
@@ -177,7 +178,7 @@ function LaneRibbon({ g, color, time, opacity }: { g: LaneGeo; color: THREE.Colo
       {/* faint full lane width band */}
       <mesh rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[g.len, g.lane.width_m]} />
-        <meshBasicMaterial color={color} transparent opacity={0.035} depthWrite={false} />
+        <meshBasicMaterial color={color} transparent opacity={dark ? 0.035 : 0.05} depthWrite={false} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.002, 0]} material={mat}>
         <planeGeometry args={[g.len, ribbonW]} />
@@ -186,18 +187,18 @@ function LaneRibbon({ g, color, time, opacity }: { g: LaneGeo; color: THREE.Colo
   );
 }
 
-export function Lanes({ graph, accent, animate }: { graph: RouteGraph | null; accent: string; animate: boolean }) {
+export function Lanes({ graph, accent, animate, dark = true }: { graph: RouteGraph | null; accent: string; animate: boolean; dark?: boolean }) {
   const lanes = useMemo(() => laneGeometry(graph), [graph]);
   const time = useMemo(() => ({ value: 0 }), []);
   const accentColor = useMemo(() => new THREE.Color(accent), [accent]);
-  const passColor = useMemo(() => new THREE.Color("#22c55e"), []);
+  const passColor = useMemo(() => new THREE.Color(dark ? "#22c55e" : "#15803d"), [dark]);
   useFrame((_, dt) => {
     if (animate) time.value += dt;
   });
   return (
     <group>
       {lanes.map((g) => (
-        <LaneRibbon key={g.lane.id} g={g} time={time} color={g.lane.passing_allowed ? passColor : accentColor} opacity={g.lane.passing_allowed ? 0.75 : 1} />
+        <LaneRibbon key={g.lane.id} g={g} time={time} dark={dark} color={g.lane.passing_allowed ? passColor : accentColor} opacity={g.lane.passing_allowed ? 0.8 : dark ? 1 : 0.9} />
       ))}
     </group>
   );
@@ -234,7 +235,7 @@ export function Pads({ graph, dark }: { graph: RouteGraph | null; dark: boolean 
                 <meshStandardMaterial color="#1f2937" emissive={p.color} emissiveIntensity={0.6} />
               </mesh>
             )}
-            <TextSprite text={n.id} position={[0, 0.25, 0.75]} color={dark ? "#b4c0d0" : "#334155"} bg={dark ? "rgba(15,22,33,0.82)" : "rgba(255,255,255,0.9)"} />
+            <TextSprite text={n.id} position={[0, 0.25, 0.75]} color={dark ? "#b4c0d0" : "#334155"} bg={dark ? "rgba(18,18,18,0.85)" : "rgba(255,255,255,0.92)"} />
           </group>
         );
       })}
@@ -244,7 +245,7 @@ export function Pads({ graph, dark }: { graph: RouteGraph | null; dark: boolean 
 
 // --- lock zones and overtaking ----------------------------------------------------------------------------------------
 
-export function LockZones({ graph }: { graph: RouteGraph | null }) {
+export function LockZones({ graph, dark = true }: { graph: RouteGraph | null; dark?: boolean }) {
   const zones = useMemo(() => {
     const lanes = laneGeometry(graph);
     const byZone = new Map<string, { rect: Rect; lanes: Set<string> }>();
@@ -292,7 +293,7 @@ export function LockZones({ graph }: { graph: RouteGraph | null }) {
                 depthWrite={false}
               />
             </mesh>
-            <TextSprite text={`zone ${id}`} position={[(x0 + x1) / 2, 1.35, -(y0 + y1) / 2]} color="#a5b4fc" height={0.022} />
+            <TextSprite text={`zone ${id}`} position={[(x0 + x1) / 2, 1.35, -(y0 + y1) / 2]} color={dark ? "#c4b5fd" : "#5b21b6"} bg={dark ? "rgba(18,18,18,0.85)" : "rgba(255,255,255,0.92)"} height={0.022} />
           </group>
         );
       })}

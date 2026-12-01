@@ -51,7 +51,7 @@ export function drawDetection(ctx: CanvasRenderingContext2D, r: Rect, color: str
   }
   ctx.stroke();
   ctx.shadowBlur = 0;
-  ctx.font = "600 12px 'JetBrains Mono Variable', ui-monospace, monospace";
+  ctx.font = "600 12px 'Geist Mono Variable', ui-monospace, monospace";
   const tw = ctx.measureText(label).width + 12;
   const ly = Math.max(0, r.y - 22);
   ctx.fillStyle = color;

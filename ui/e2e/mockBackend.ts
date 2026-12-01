@@ -170,7 +170,7 @@ export async function prepare(page: Page, theme: "dark" | "light", screen = "fle
     ([t, s, user]) => {
       sessionStorage.setItem("fcs-auth", JSON.stringify({ state: { token: "e2e-token", user }, version: 0 }));
       localStorage.setItem("fcs-ui", JSON.stringify({ state: { theme: t, screen: s, showPaths: true, showScan: false, showDetections: true, drawerOpen: true }, version: 0 }));
-      localStorage.setItem("fcs-prefs", JSON.stringify({ state: { accent: "cyan", reduceMotion: true, quality: "performance", detectedQuality: "performance", railExpanded: false, fleetView: "2d", sound: { master: 0, volume: { interface: 0, notifications: 0, alarms: 0.35 }, muted: { interface: true, notifications: true } } }, version: 1 }));
+      localStorage.setItem("fcs-prefs", JSON.stringify({ state: { accent: "graphite", reduceMotion: true, quality: "performance", detectedQuality: "performance", railExpanded: false, fleetView: "2d", sound: { master: 0, volume: { interface: 0, notifications: 0, alarms: 0.35 }, muted: { interface: true, notifications: true } } }, version: 1 }));
     },
     [theme, screen, USER] as const,
   );

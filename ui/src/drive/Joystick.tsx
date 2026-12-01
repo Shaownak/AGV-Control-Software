@@ -44,8 +44,8 @@ export function Joystick({ onChange, axis = "both", size = 200, label, className
       aria-valuenow={knob ? Math.round((-knob.y / radius) * 100) : 0}
       tabIndex={0}
       className={cn(
-        "relative touch-none select-none rounded-full border border-white/15 bg-black/35 shadow-[inset_0_0_30px_rgb(0_0_0/0.5)] backdrop-blur-md transition-[border-color,box-shadow] duration-150",
-        knob && "border-[#22c55e]/80 shadow-[inset_0_0_30px_rgb(0_0_0/0.5),0_0_28px_-4px_rgb(34_197_94/0.7)]",
+        "relative touch-none select-none rounded-full border border-white/15 bg-black/55 transition-[border-color] duration-150",
+        knob && "border-[#22c55e]/70",
         className,
       )}
       style={{ width: size, height: axis === "x" ? size / 2.5 : size, borderRadius: axis === "x" ? size : undefined }}
@@ -61,7 +61,7 @@ export function Joystick({ onChange, axis = "both", size = 200, label, className
       <div
         className={cn(
           "absolute left-1/2 top-1/2 h-14 w-14 rounded-full border-2 shadow-[0_6px_18px_rgb(0_0_0/0.5)]",
-          knob ? "border-[#22c55e] bg-[radial-gradient(circle_at_35%_35%,#4ade80,#15803d)]" : "border-white/30 bg-[radial-gradient(circle_at_35%_35%,#475569,#1e293b)]",
+          knob ? "border-[#22c55e] bg-[#16a34a]" : "border-white/25 bg-[#2a2a2a]",
         )}
         style={{ transform: `translate(calc(-50% + ${knob?.x ?? 0}px), calc(-50% + ${knob?.y ?? 0}px))` }}
       />

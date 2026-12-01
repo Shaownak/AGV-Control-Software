@@ -235,7 +235,7 @@ function LinePlot({ series }: { series: Record<string, [number, number][]> }) {
           <line key={f} x1={0} x2={w} y1={h * f} y2={h * f} stroke="var(--fcs-border)" strokeWidth={1} />
         ))}
         {entries.map(([name, s], i) => (
-          <polyline key={name} points={polyline(s, b, w, h)} fill="none" stroke={COLORS[i % COLORS.length]} strokeWidth={2.2} strokeLinejoin="round" style={{ filter: `drop-shadow(0 0 4px ${COLORS[i % COLORS.length]})` }} />
+          <polyline key={name} points={polyline(s, b, w, h)} fill="none" stroke={COLORS[i % COLORS.length]} strokeWidth={2.2} strokeLinejoin="round" />
         ))}
       </svg>
       <figcaption className="mt-1 flex flex-wrap gap-3 text-xs text-muted">
@@ -292,8 +292,8 @@ function WizardSteps({ phase, failed }: { phase: number; failed: boolean }) {
             <span
               className={cn(
                 "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-semibold transition-colors",
-                done && "border-accent bg-accent text-accent-fg",
-                current && !failed && "border-accent text-accent-strong shadow-[0_0_14px_-2px_var(--fcs-accent-glow)]",
+                done && "border-fg bg-fg text-[var(--fcs-bg)]",
+                current && !failed && "border-fg text-fg",
                 current && failed && "border-st-fault text-st-fault",
                 !done && !current && "border-border-strong text-muted",
               )}
@@ -301,7 +301,7 @@ function WizardSteps({ phase, failed }: { phase: number; failed: boolean }) {
               {done ? <Check className="h-3.5 w-3.5" aria-hidden /> : i + 1}
             </span>
             <span className={cn("hidden whitespace-nowrap text-xs xl:inline", current ? "text-fg" : "text-muted")}>{label}</span>
-            {i < WIZARD_STEPS.length - 1 && <span className={cn("mx-1 h-0.5 grow rounded-full", done ? "bg-accent" : "bg-border-strong")} aria-hidden />}
+            {i < WIZARD_STEPS.length - 1 && <span className={cn("mx-1 h-px grow", done ? "bg-fg/60" : "bg-border-strong")} aria-hidden />}
           </li>
         );
       })}

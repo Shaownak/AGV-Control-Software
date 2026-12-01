@@ -36,9 +36,9 @@ export function StopAllButton({ compact = false }: { compact?: boolean }) {
       aria-busy={busy}
       data-testid="stop-all"
       className={cn(
-        "no-drag pointer-events-auto relative z-[100] inline-flex shrink-0 items-center gap-2 overflow-hidden rounded-lg font-bold tracking-[0.08em] text-white",
-        "bg-gradient-to-b from-[#f04444] to-[#c81e1e] shadow-[0_0_0_1px_rgb(255_255_255/0.14)_inset,0_0_0_1px_#7f1d1d,0_8px_24px_-6px_rgb(239_68_68/0.7)]",
-        "transition-[transform,filter] duration-100 hover:brightness-110 active:scale-[0.96]",
+        "no-drag pointer-events-auto relative z-[100] inline-flex shrink-0 items-center gap-2 overflow-hidden rounded-md font-semibold tracking-[0.06em] text-white",
+        "border border-[#b91c1c] bg-[#dc2626] shadow-[0_1px_2px_rgb(0_0_0/0.4)]",
+        "transition-[background-color,transform] duration-100 hover:bg-[#c42020] active:scale-[0.97]",
         compact ? "h-10 px-4 text-sm" : "h-11 px-5 text-base",
       )}
     >

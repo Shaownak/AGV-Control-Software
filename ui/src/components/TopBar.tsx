@@ -43,11 +43,11 @@ function AlarmBell() {
       >
         <Bell className={cn("h-4 w-4", count && critical && "motion-safe:animate-[wiggle_1.2s_ease-in-out_infinite]")} aria-hidden />
         <span className="font-mono font-semibold tabular-nums">{count}</span>
-        {count > 0 && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 animate-pulse rounded-full bg-[#ef4444] shadow-[0_0_8px_#ef4444]" aria-hidden />}
+        {count > 0 && <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#ef4444] ring-2 ring-[var(--fcs-bg)]" aria-hidden />}
       </button>
       <Popover open={open} onClose={() => setOpen(false)} label="Active alarms" className="w-96">
         <div className="flex items-center justify-between px-2 pb-2 pt-1">
-          <span className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Active alarms</span>
+          <span className="text-[13px] font-semibold text-fg">Active alarms</span>
           <span className="font-mono text-xs text-muted">{count}</span>
         </div>
         {list.length === 0 && <p className="px-2 py-4 text-center text-sm text-muted">No active alarms. All clear.</p>}
@@ -99,7 +99,7 @@ function UserMenu() {
         aria-label="User menu"
         aria-expanded={open}
       >
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-accent to-accent-2 text-sm font-bold uppercase text-accent-fg">
+        <span className="flex h-8 w-8 items-center justify-center rounded-full border border-border-strong bg-panel-3 text-sm font-semibold uppercase text-fg">
           {user?.username.slice(0, 1) ?? <UserRound className="h-4 w-4" />}
         </span>
         <span className="hidden text-left leading-tight xl:block">
@@ -138,7 +138,7 @@ export function TopBar() {
   const setPalette = useUi((s) => s.setPalette);
 
   return (
-    <header className="relative z-[80] flex h-16 shrink-0 items-center gap-3 border-b border-border bg-panel/50 px-4 backdrop-blur-xl">
+    <header className="relative z-[80] flex h-16 shrink-0 items-center gap-3 border-b border-border bg-bg px-4">
       <div className="min-w-0">
         <div className="truncate text-heading font-semibold tracking-tight" aria-hidden>
           {screenLabel(screen)}
@@ -148,7 +148,7 @@ export function TopBar() {
       <button
         type="button"
         onClick={() => setPalette(true)}
-        className="mx-auto flex h-10 w-full max-w-md items-center gap-2 rounded-lg border border-border-strong bg-panel-2/70 px-3 text-sm text-muted transition-colors hover:border-accent/50 hover:text-fg"
+        className="mx-auto flex h-10 w-full max-w-md items-center gap-2 rounded-md border border-border bg-panel px-3 text-sm text-muted transition-colors hover:border-border-strong hover:text-fg"
         aria-label="Search and commands (Ctrl+K)"
         data-testid="palette-open"
       >

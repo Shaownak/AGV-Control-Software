@@ -68,13 +68,13 @@ export function ProximityRadar({ sectors, size = 180 }: { sectors: (number | nul
               d={arc(c, c, c * 0.42, c - 8, mid - w / 2 + 0.03, mid + w / 2 - 0.03)}
               fill={col}
               opacity={strength}
-              style={{ filter: r != null && r < CAUTION_M ? `drop-shadow(0 0 6px ${col})` : undefined, transition: "fill 200ms, opacity 200ms" }}
+              style={{ transition: "fill 200ms, opacity 200ms" }}
             />
           );
         })}
         {/* AGV top view, forward up */}
-        <rect x={c - 13} y={c - 17} width={26} height={34} rx={4} fill="#1b2330" stroke="#22d3ee" strokeWidth={1.5} />
-        <path d={`M${c - 6},${c - 10} L${c},${c - 16} L${c + 6},${c - 10}`} fill="none" stroke="#22d3ee" strokeWidth={2} strokeLinecap="round" />
+        <rect x={c - 13} y={c - 17} width={26} height={34} rx={4} fill="#262626" stroke="#e5e5e5" strokeWidth={1.5} />
+        <path d={`M${c - 6},${c - 10} L${c},${c - 16} L${c + 6},${c - 10}`} fill="none" stroke="#e5e5e5" strokeWidth={2} strokeLinecap="round" />
       </svg>
       <div className="font-mono text-sm text-white/85">{nearest == null ? "–" : `${nearest.toFixed(2)} m`}</div>
     </div>
@@ -94,7 +94,7 @@ export function HeadingTape({ thetaRad }: { thetaRad: number | undefined }) {
         <g key={d}>
           <line x1={x} x2={x} y1={norm % 30 === 0 ? 18 : 24} y2={32} stroke="rgba(255,255,255,0.6)" strokeWidth={1} />
           {norm % 30 === 0 && (
-            <text x={x} y={13} textAnchor="middle" fill="rgba(255,255,255,0.75)" fontSize="11" fontFamily="JetBrains Mono Variable, monospace">
+            <text x={x} y={13} textAnchor="middle" fill="rgba(255,255,255,0.75)" fontSize="11" fontFamily="Geist Mono Variable, monospace">
               {norm}
             </text>
           )}
@@ -106,7 +106,7 @@ export function HeadingTape({ thetaRad }: { thetaRad: number | undefined }) {
     <div className="flex flex-col items-center" role="img" aria-label={deg == null ? "Heading unknown" : `Heading ${Math.round(deg)} degrees`}>
       <svg width={300} height={36} viewBox="0 0 300 36" aria-hidden style={{ maskImage: "linear-gradient(90deg, transparent, black 20%, black 80%, transparent)" }}>
         {ticks}
-        <path d="M150,34 L144,26 L156,26 Z" fill="#22d3ee" />
+        <path d="M150,34 L144,26 L156,26 Z" fill="#ffffff" />
       </svg>
       <span className="-mt-0.5 font-mono text-lg font-semibold text-white">{deg == null ? "–" : `${String(Math.round(deg)).padStart(3, "0")}°`}</span>
     </div>
@@ -122,11 +122,11 @@ function Wheel({ live: l, ghost: g, label, spinDir, preset }: { live: number | n
       <svg width={64} height={64} viewBox="-32 -32 64 64" aria-hidden>
         <circle r={29} fill="rgba(0,0,0,0.35)" stroke="rgba(255,255,255,0.12)" />
         <g transform={`rotate(${-g})`} opacity={0.35}>
-          <rect x={-6} y={-18} width={12} height={36} rx={4} fill="none" stroke="#7c8cff" strokeWidth={1.5} strokeDasharray="3 3" />
+          <rect x={-6} y={-18} width={12} height={36} rx={4} fill="none" stroke="#a3a3a3" strokeWidth={1.5} strokeDasharray="3 3" />
         </g>
         <g transform={`rotate(${-(l ?? 0)})`} style={{ transition: "transform 120ms linear" }}>
-          <rect x={-6} y={-18} width={12} height={36} rx={4} fill="#0b0d10" stroke="#22d3ee" strokeWidth={2} />
-          <path d={preset === "spin" ? `M0,${-14 * spinDir} l-4,${5 * spinDir} h8 Z` : "M0,-14 l-4,5 h8 Z"} fill="#22d3ee" />
+          <rect x={-6} y={-18} width={12} height={36} rx={4} fill="#111" stroke="#e5e5e5" strokeWidth={2} />
+          <path d={preset === "spin" ? `M0,${-14 * spinDir} l-4,${5 * spinDir} h8 Z` : "M0,-14 l-4,5 h8 Z"} fill="#e5e5e5" />
         </g>
       </svg>
       <span className="font-mono text-xs text-white/80">
@@ -151,8 +151,8 @@ export function DeadmanPill({ held, source, active }: { held: boolean; source: s
   return (
     <div
       className={cn(
-        "flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold backdrop-blur-md transition-colors",
-        held ? "border-[#22c55e] bg-[#22c55e]/25 text-[#bbf7d0] shadow-[0_0_24px_-4px_#22c55e]" : "border-white/20 bg-black/45 text-white/80",
+        "flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium transition-colors",
+        held ? "border-[#22c55e]/70 bg-[#0f2a18]/85 text-[#bbf7d0]" : "border-white/15 bg-black/60 text-white/80",
       )}
       aria-live="polite"
       data-testid="deadman"

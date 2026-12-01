@@ -47,7 +47,7 @@ export function LiveChart({ title, series, data, refreshMs = 200, height = 180, 
     if (!el || typeof window.matchMedia !== "function") return; // jsdom: no canvas charts
     const grid = cssVar("--fcs-border", "rgba(148,163,184,0.12)");
     const text = cssVar("--fcs-muted", "#9aa8bd");
-    const font = "12px 'Inter Variable', sans-serif";
+    const font = "12px 'Geist Variable', sans-serif";
     const axis: uPlot.Axis = { stroke: text, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid, width: 1 }, font, size: 42 };
     const opts: uPlot.Options = {
       width: el.clientWidth || 400,
@@ -96,7 +96,7 @@ export function LiveChart({ title, series, data, refreshMs = 200, height = 180, 
 
   return (
     <figure className={cn("glass-1 rounded-xl p-4", className)}>
-      <figcaption className="mb-2 text-xs font-semibold uppercase tracking-[0.08em] text-muted">{title}</figcaption>
+      <figcaption className="mb-2 text-[13px] font-semibold text-fg">{title}</figcaption>
       <div ref={host} className="fcs-chart w-full" role="img" aria-label={`${title} chart`} />
     </figure>
   );

@@ -18,7 +18,7 @@ async function session(prefs) {
     ([t, p]) => {
       sessionStorage.setItem("fcs-auth", JSON.stringify({ state: { token: t.access_token, user: t.user }, version: 0 }));
       localStorage.setItem("fcs-ui", JSON.stringify({ state: { theme: "dark", screen: "fleet", showPaths: true, drawerOpen: true }, version: 0 }));
-      localStorage.setItem("fcs-prefs", JSON.stringify({ state: { accent: "cyan", reduceMotion: false, quality: "auto", detectedQuality: null, fleetView: "2d", railExpanded: false, sound: { master: 0, volume: { interface: 0, notifications: 0, alarms: 0.35 }, muted: { interface: true, notifications: true } }, ...p }, version: 1 }));
+      localStorage.setItem("fcs-prefs", JSON.stringify({ state: { accent: "graphite", reduceMotion: false, quality: "auto", detectedQuality: null, fleetView: "2d", railExpanded: false, sound: { master: 0, volume: { interface: 0, notifications: 0, alarms: 0.35 }, muted: { interface: true, notifications: true } }, ...p }, version: 1 }));
     },
     [tok, prefs],
   );

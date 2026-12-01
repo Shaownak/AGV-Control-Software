@@ -10,7 +10,7 @@ export const ITEMS: { screen: Screen; label: string; icon: typeof Map; hint: str
   { screen: "fleet", label: "Fleet", icon: LayoutGrid, hint: "Fleet overview, live map and alarms" },
   { screen: "agv", label: "AGV Detail", short: "AGV", icon: Bot, hint: "Selected AGV: 3D, cameras, telemetry" },
   { screen: "drive", label: "Manual", icon: Gamepad2, hint: "Manual drive cockpit" },
-  { screen: "map", label: "Map Studio", icon: Map, hint: "Maps, SLAM, route graph editor" },
+  { screen: "map", label: "Map Studio", short: "Maps", icon: Map, hint: "Maps, SLAM, route graph editor" },
   { screen: "missions", label: "Missions", icon: ListChecks, hint: "Build, publish and run missions" },
   { screen: "tuning", label: "Tuning", icon: SlidersHorizontal, hint: "Parameters and calibration wizards" },
   { screen: "diagnostics", label: "Diagnostics", icon: Activity, hint: "Health, faults, self-test, logs" },
@@ -36,7 +36,7 @@ export function NavRail() {
   return (
     <nav
       className={cn(
-        "relative flex shrink-0 flex-col gap-1 border-r border-border bg-panel/60 py-3 backdrop-blur-xl transition-[width] duration-200 ease-out",
+        "relative flex shrink-0 flex-col gap-1 border-r border-border bg-bg py-3 transition-[width] duration-200 ease-out",
         expanded ? "w-52" : "w-[76px]",
       )}
       aria-label="Screens"
@@ -62,17 +62,17 @@ export function NavRail() {
               <motion.span
                 layoutId="rail-active"
                 transition={MOTION.spring}
-                className="absolute inset-0 rounded-lg border border-accent/40 bg-accent/10 shadow-[0_0_24px_-8px_var(--fcs-accent-glow)]"
+                className="absolute inset-0 rounded-lg border border-border-strong bg-panel-3"
               />
             )}
             {active && (
               <motion.span
                 layoutId="rail-bar"
                 transition={MOTION.spring}
-                className="absolute -left-2.5 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-accent shadow-[0_0_12px_var(--fcs-accent)]"
+                className="absolute -left-2.5 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-fg"
               />
             )}
-            <Icon className={cn("relative h-5 w-5 transition-transform group-hover:scale-110", active && "text-accent-strong")} aria-hidden />
+            <Icon className={cn("relative h-5 w-5", active && "text-fg")} aria-hidden strokeWidth={active ? 2 : 1.75} />
             <span className={cn("relative font-medium", expanded ? "text-sm" : "text-[12px] leading-none")}>{expanded ? label : (short ?? label)}</span>
           </button>
         );

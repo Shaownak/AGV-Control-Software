@@ -426,11 +426,11 @@ export function Settings() {
             data-sfx="tick"
             className={cn(
               "relative flex h-10 items-center gap-2.5 rounded-lg px-3 text-left text-sm transition-colors",
-              section === id ? "bg-accent/12 font-medium text-fg" : "text-muted hover:bg-panel-2 hover:text-fg",
+              section === id ? "bg-panel-3 font-medium text-fg" : "text-muted hover:bg-panel-2 hover:text-fg",
             )}
           >
             {section === id && <motion.span layoutId="settings-active" className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-accent" transition={MOTION.spring} />}
-            <Icon className={cn("h-4 w-4", section === id && "text-accent-strong")} aria-hidden />
+            <Icon className={cn("h-4 w-4", section === id && "text-fg")} aria-hidden />
             {label}
           </button>
         ))}

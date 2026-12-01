@@ -19,8 +19,11 @@ export interface Branding {
   shortName: string;
   /** Splash wordmark lines (first line large, second the tagline). */
   wordmark: { title: string; tagline: string };
-  /** Logo mark (square SVG, works on dark and light). */
+  /** Logo mark (square SVG). */
   logoUrl: string;
+  /** Show logoUrl as supplied (client logo). False = the built-in monochrome placeholder mark, drawn in the text
+   * colour so it suits both themes. */
+  useLogoFile: boolean;
   /** Default accent id (one of `accents`); users may pick another in Settings > Appearance unless locked. */
   defaultAccent: string;
   /** Lock the accent to the brand colour (hides the picker). */
@@ -36,13 +39,14 @@ export const BRANDING: Branding = {
   shortName: "FCS",
   wordmark: { title: "Fleet Control Station", tagline: "Autonomous fleet operations" },
   logoUrl,
-  defaultAccent: "cyan",
+  useLogoFile: false,
+  defaultAccent: "graphite",
   lockAccent: false,
   accents: {
-    cyan: { dark: "#22d3ee", light: "#0b7f98", secondary: "#7c8cff", label: "Electric cyan" },
-    teal: { dark: "#2dd4bf", light: "#0f766e", secondary: "#7c8cff", label: "Teal" },
-    indigo: { dark: "#8b9bff", light: "#4f46e5", secondary: "#22d3ee", label: "Violet blue" },
-    magenta: { dark: "#e879f9", light: "#a21caf", secondary: "#7c8cff", label: "Magenta" },
+    graphite: { dark: "#f2f2f2", light: "#111111", secondary: "#f2f2f2", label: "Graphite (monochrome)" },
+    blue: { dark: "#6aa6ff", light: "#1d4ed8", secondary: "#6aa6ff", label: "Signal blue" },
+    teal: { dark: "#3cc9b0", light: "#0f766e", secondary: "#3cc9b0", label: "Teal" },
+    copper: { dark: "#d6a26b", light: "#9a5b1e", secondary: "#d6a26b", label: "Copper" },
   },
   siteName: "Main hall",
   vendor: "",

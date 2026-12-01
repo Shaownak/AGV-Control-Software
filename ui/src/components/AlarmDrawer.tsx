@@ -12,10 +12,10 @@ import { Button } from "./ui/button";
 import { EmptyState, queryState } from "./ui/state";
 
 const SEVERITY = {
-  critical: { icon: OctagonX, cls: "text-st-fault", bar: "bg-[#ef4444]", row: "bg-[#ef4444]/8" },
-  error: { icon: CircleAlert, cls: "text-st-fault", bar: "bg-[#ef4444]", row: "" },
-  warning: { icon: TriangleAlert, cls: "text-st-warning", bar: "bg-[#f59e0b]", row: "" },
-  info: { icon: Info, cls: "text-st-idle", bar: "bg-[#3b82f6]", row: "" },
+  critical: { icon: OctagonX, cls: "text-st-fault", row: "bg-[#ef4444]/[0.06]" },
+  error: { icon: CircleAlert, cls: "text-st-fault", row: "" },
+  warning: { icon: TriangleAlert, cls: "text-st-warning", row: "" },
+  info: { icon: Info, cls: "text-st-idle", row: "" },
 } as const;
 
 function time(ts: number): string {
@@ -42,7 +42,7 @@ export function AlarmDrawer() {
           {open ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
           Alarms
         </button>
-        <span className={cn("rounded-full border px-2.5 py-0.5 text-xs font-medium", list.length ? "border-st-fault/40 bg-st-fault/10 text-st-fault" : "border-border bg-panel-2 text-muted")}>
+        <span className={cn("rounded-md border border-border bg-panel-2 px-2 py-0.5 text-xs font-medium", list.length ? "text-st-fault" : "text-muted")}>
           {list.length} active{unacked ? `, ${unacked} unacknowledged` : ""}
         </span>
         <div className="ml-auto">
@@ -94,7 +94,6 @@ export function AlarmDrawer() {
                       return (
                         <tr key={a.id} className={cn("border-b border-border/60 align-top", sev.row, a.acked_by && "opacity-70")}>
                           <td className="relative py-2 pl-3 pr-2">
-                            <span className={cn("absolute inset-y-1.5 left-0 w-1 rounded-full", sev.bar)} aria-hidden />
                             <Icon className={cn("h-4 w-4", sev.cls)} aria-label={a.severity} />
                           </td>
                           <td className="whitespace-nowrap py-2 pr-3 font-mono text-xs text-muted">{time(a.raised_at)}</td>

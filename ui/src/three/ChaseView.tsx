@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { useAuth } from "../api/auth";
 import { useRouteGraphForMap } from "../api/queries";
 import { isStale, useTelemetry } from "../api/telemetry";
-import { currentAccent, STATUS_HEX } from "../design-system/tokens";
+import { STATUS_HEX } from "../design-system/tokens";
 import { fetchOccupancy, mapExtent, type OccGrid } from "../map/mapData";
 import { motionReduced } from "../prefs";
 import { statusLook } from "../status";
@@ -94,13 +94,13 @@ export function ChaseView({ agvId, className }: { agvId: number; className?: str
   return (
     <div className={className}>
       <Canvas dpr={[1, Math.min(settings.dpr, 1.25)]} camera={{ fov: 62, near: 0.05, far: 120, position: [0, 2, 0] }} gl={{ antialias: true }} aria-label="Chase view of the driven AGV" role="img">
-        <Background color="#05080d" />
-        <hemisphereLight args={["#a5b8d6", "#0b1018", 0.7]} />
+        <Background color="#0a0a0a" />
+        <hemisphereLight args={["#d4d4d4", "#0a0a0a", 0.7]} />
         <directionalLight position={[10, 15, 5]} intensity={1.6} />
         {settings.envLights && <StaticEnvironment intensity={0.5} />}
         <MapFloor extent={extent} dark />
         {grid && <Walls grid={grid} dark />}
-        <Lanes graph={graph.data ?? null} accent={currentAccent()} animate={animate} />
+        <Lanes graph={graph.data ?? null} accent="#d4d4d4" animate={animate} />
         <Pads graph={graph.data ?? null} dark />
         {ids &&
           ids.split("|").map((k) => {

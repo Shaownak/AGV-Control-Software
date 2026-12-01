@@ -46,7 +46,7 @@ export function EmptyState({
       {illustration ? (
         <Illustration kind={illustration} />
       ) : Icon ? (
-        <span className="mb-1 flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-panel-2 text-accent-strong">
+        <span className="mb-1 flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-panel-2 text-muted">
           <Icon className="h-5 w-5" aria-hidden />
         </span>
       ) : (

@@ -1,0 +1,32 @@
+// Design review captures (not a regression test): full screenshots of every screen in both themes against the mocked
+// backend, canvases included (3D views real), written to test-results/review/. Run on demand:
+//   npx playwright test e2e/review.spec.ts
+import { test } from "@playwright/test";
+
+import { mockBackend, prepare } from "./mockBackend";
+
+const SCREENS = ["fleet", "agv", "drive", "map", "missions", "tuning", "diagnostics", "replay", "settings", "showcase"] as const;
+
+test.skip(!process.env.FCS_REVIEW, "set FCS_REVIEW=1 to capture design review screenshots");
+
+for (const theme of ["dark", "light"] as const) {
+  for (const screen of SCREENS) {
+    test(`review ${screen} ${theme}`, async ({ page }) => {
+      await mockBackend(page, { critical: false });
+      await prepare(page, theme, screen);
+      await page.goto("/?splash=0");
+      await page.locator("main#main").waitFor();
+      if (screen === "agv" || screen === "tuning" || screen === "diagnostics") await page.getByRole("button", { name: /AGV-02/ }).first().click().catch(() => undefined);
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: `test-results/review/${screen}-${theme}.png`, fullPage: false });
+    });
+  }
+  test(`review fleet3d ${theme}`, async ({ page }) => {
+    await mockBackend(page, { critical: false });
+    await prepare(page, theme, "fleet");
+    await page.goto("/?splash=0");
+    await page.locator("[data-testid=view-3d]").click();
+    await page.waitForTimeout(5000);
+    await page.screenshot({ path: `test-results/review/fleet3d-${theme}.png` });
+  });
+}

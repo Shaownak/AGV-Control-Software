@@ -5,7 +5,7 @@ import type { AgvLive } from "../api/telemetry";
 import { BatteryRing, LOW_BATTERY_PCT, SignalBars } from "../design-system/DataViz";
 import { estimateMinutes, formatMinutes, useKpiHistory } from "../fleet/kpis";
 import { cn, formatAge } from "../lib/utils";
-import { statusLook, TONE_CLASS } from "../status";
+import { statusLook } from "../status";
 import { AgvGlyph } from "./AgvGlyph";
 import { StatusBadge } from "./StatusBadge";
 
@@ -31,8 +31,6 @@ export const AgvCard = memo(function AgvCard({ agv, stale, now, selected, onSele
   const prog = st?.mission ?? null;
   const stepCount = prog?.step_count ?? 0;
   const progress = prog?.mission_id && stepCount ? Math.min(1, ((prog.step ?? 0) + (prog.state === "done" ? 1 : 0.5)) / stepCount) : 0;
-  const tone = TONE_CLASS[look.tone];
-  const fault = look.tone === "fault";
 
   return (
     <button
@@ -41,17 +39,14 @@ export const AgvCard = memo(function AgvCard({ agv, stale, now, selected, onSele
       onDoubleClick={() => onOpen?.(agv.agv_id)}
       aria-pressed={selected}
       className={cn(
-        "group relative w-full overflow-hidden rounded-xl border p-3 text-left transition-[transform,box-shadow,border-color,background-color] duration-200",
-        "bg-panel shadow-[inset_0_1px_0_var(--fcs-highlight)] backdrop-blur-xl hover:-translate-y-0.5",
-        selected ? "border-accent/70 glow-accent" : "border-border hover:border-border-strong hover:shadow-[var(--fcs-shadow)]",
-        fault && !selected && "border-[#ef4444]/60 shadow-[0_0_22px_-8px_rgb(239_68_68/0.8)]",
+        "group relative w-full overflow-hidden rounded-xl border p-3 text-left transition-[border-color,background-color] duration-150",
+        "bg-panel",
+        selected ? "border-fg/40 bg-panel-2" : "border-border hover:border-border-strong hover:bg-panel-2/60",
         stale && "opacity-70",
       )}
       data-testid={`agv-card-${agv.agv_id}`}
     >
-      {/* state-coloured edge */}
-      <span className={cn("absolute inset-y-2 left-0 w-1 rounded-r-full", tone.text)} style={{ background: "currentColor" }} aria-hidden />
-      <div className="flex items-center gap-3 pl-1.5">
+      <div className="flex items-center gap-3">
         <AgvGlyph tone={look.tone} size={40} />
         <div className="min-w-0 grow">
           <div className="truncate font-semibold tracking-tight">{agv.name}</div>
@@ -61,7 +56,7 @@ export const AgvCard = memo(function AgvCard({ agv, stale, now, selected, onSele
         </div>
         <BatteryRing pct={battery} charging={charging} size={42} />
       </div>
-      <div className="mt-2.5 space-y-1.5 pl-1.5 text-xs text-muted">
+      <div className="mt-2.5 space-y-1.5 text-xs text-muted">
         <div className="flex items-center gap-1.5" title="Link">
           <SignalBars rssi={link?.rssi_dbm} wired={link?.type === "wired"} online={agv.online} />
           <LinkIcon className="h-3.5 w-3.5" aria-hidden />
@@ -78,7 +73,7 @@ export const AgvCard = memo(function AgvCard({ agv, stale, now, selected, onSele
         </div>
         {prog?.mission_id && (
           <div className="h-1 overflow-hidden rounded-full bg-panel-2" aria-hidden>
-            <div className="h-full rounded-full bg-gradient-to-r from-accent-2 to-accent transition-[width] duration-500" style={{ width: `${progress * 100}%` }} />
+            <div className="h-full rounded-full bg-fg/60 transition-[width] duration-500" style={{ width: `${progress * 100}%` }} />
           </div>
         )}
         {stale && <span className="block text-st-offline">Last data {formatAge(agv.rx ? (now - agv.rx) / 1000 : null)}</span>}

@@ -94,7 +94,7 @@ function MissionList({ selected, onSelect, onNew }: { selected: string | null; o
             type="button"
             onClick={() => onSelect(m.doc_id)}
             aria-pressed={m.doc_id === selected}
-            className={cn("w-full rounded-md border p-2 text-left", m.doc_id === selected ? "border-st-idle bg-st-idle/10" : "border-border hover:border-muted")}
+            className={cn("w-full rounded-md border p-2 text-left", m.doc_id === selected ? "border-fg/40 bg-panel-2" : "border-border hover:border-muted")}
           >
             <div className="font-medium">{m.doc_id}</div>
             <div className="text-xs text-muted">
@@ -178,7 +178,7 @@ function StepRow({ step, index, count, graph, canEdit, onChange, onMove, onRemov
       >
         <Icon className="h-4 w-4" />
       </span>
-      <div className={cn("space-y-1.5 rounded-xl border border-border bg-panel-2/50 p-2.5 transition-colors", live && "border-accent/60 bg-accent/5")}>
+      <div className={cn("space-y-1.5 rounded-xl border border-border bg-panel-2/50 p-2.5 transition-colors", live && "border-fg/35 bg-panel-3")}>
       <div className="flex items-center gap-1">
         {canEdit && (
           <span
@@ -261,7 +261,7 @@ function StepRow({ step, index, count, graph, canEdit, onChange, onMove, onRemov
       {live && (
         <div className="flex flex-wrap gap-1 pl-7">
           {liveHere.map((name) => (
-            <span key={name} className="rounded-full border border-accent/50 bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent-strong">
+            <span key={name} className="rounded-md border border-border-strong bg-panel-3 px-2 py-0.5 text-xs font-medium text-fg">
               {name} here
             </span>
           ))}

@@ -26,7 +26,7 @@ export const MOTION = {
 };
 
 export function accentDef(id: string): AccentDef {
-  return BRANDING.accents[id] ?? BRANDING.accents[BRANDING.defaultAccent] ?? { dark: "#22d3ee", light: "#0b7f98", secondary: "#7c8cff", label: "Cyan" };
+  return BRANDING.accents[id] ?? BRANDING.accents[BRANDING.defaultAccent] ?? { dark: "#f2f2f2", light: "#111111", secondary: "#f2f2f2", label: "Graphite" };
 }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -48,7 +48,8 @@ export function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** Write the accent CSS variables for the theme (runtime, from branding or Settings > Appearance). */
+/** Write the accent CSS variables for the theme (runtime, from branding or Settings > Appearance). The accent is used
+ * flat (selection, focus, primary buttons): no glow and no gradient. */
 export function applyAccent(id: string, theme: "dark" | "light", root: HTMLElement = document.documentElement): void {
   const a = accentDef(id);
   const main = theme === "dark" ? a.dark : a.light;
@@ -56,14 +57,15 @@ export function applyAccent(id: string, theme: "dark" | "light", root: HTMLEleme
   root.style.setProperty("--fcs-accent", main);
   root.style.setProperty("--fcs-accent-strong", main);
   // Text on an accent fill: whichever of near-black / white reads better.
-  root.style.setProperty("--fcs-accent-fg", contrast(main, "#03161c") >= contrast(main, "#ffffff") ? "#03161c" : "#ffffff");
-  root.style.setProperty("--fcs-accent-2", a.secondary);
-  root.style.setProperty("--fcs-accent-glow", `rgb(${r} ${g} ${b} / ${theme === "dark" ? 0.35 : 0.28})`);
+  root.style.setProperty("--fcs-accent-fg", contrast(main, "#0a0a0a") >= contrast(main, "#ffffff") ? "#0a0a0a" : "#ffffff");
+  root.style.setProperty("--fcs-accent-2", main);
+  root.style.setProperty("--fcs-accent-soft", `rgb(${r} ${g} ${b} / ${theme === "dark" ? 0.1 : 0.08})`);
+  root.style.setProperty("--fcs-accent-glow", "transparent");
 }
 
 /** Current accent as a hex string (for canvas / WebGL). */
 export function currentAccent(): string {
-  if (typeof document === "undefined") return "#22d3ee";
+  if (typeof document === "undefined") return "#f2f2f2";
   const v = getComputedStyle(document.documentElement).getPropertyValue("--fcs-accent").trim();
-  return v.startsWith("#") ? v : "#22d3ee";
+  return v.startsWith("#") ? v : "#f2f2f2";
 }

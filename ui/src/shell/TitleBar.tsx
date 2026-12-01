@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { useTelemetry } from "../api/telemetry";
 import { BRANDING } from "../branding";
+import { BrandMark } from "./BrandMark";
 import { cn } from "../lib/utils";
 import { isTauri, windowAction, windowEffect } from "../native";
 
@@ -16,15 +17,14 @@ export function ConnectionPill({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        "no-drag inline-flex h-7 items-center gap-2 rounded-full border px-3 text-xs font-medium",
-        ok ? "border-st-running/40 bg-st-running/10 text-st-running" : connection === "closed" ? "border-st-fault/50 bg-st-fault/10 text-st-fault" : "border-border-strong bg-panel-2 text-muted",
+        "no-drag inline-flex h-7 items-center gap-2 rounded-md border border-border bg-panel px-2.5 text-xs font-medium",
+        ok ? "text-st-running" : connection === "closed" ? "text-st-fault" : "text-muted",
         className,
       )}
       title="Backend connection"
       data-testid="connection-pill"
     >
       <span className="relative flex h-2 w-2" aria-hidden>
-        {ok && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-60 motion-reduce:hidden" />}
         <span className="relative inline-flex h-2 w-2 rounded-full bg-current" />
       </span>
       {label}
@@ -42,8 +42,8 @@ export function TitleBar() {
     void windowEffect().then((fx) => document.documentElement.classList.toggle("vibrant", fx !== "none"));
   }, [desktop]);
   return (
-    <div className="drag-region relative z-30 flex h-10 shrink-0 items-center gap-3 border-b border-border bg-bg/40 pl-3 backdrop-blur-xl" data-tauri-drag-region>
-      <img src={BRANDING.logoUrl} alt="" className="h-5 w-5" draggable={false} />
+    <div className="drag-region relative z-30 flex h-10 shrink-0 items-center gap-3 border-b border-border bg-bg pl-3" data-tauri-drag-region>
+      <BrandMark className="h-[18px] w-[18px] text-fg" />
       <span className="text-[13px] font-semibold tracking-tight" data-tauri-drag-region>
         {BRANDING.productName}
       </span>

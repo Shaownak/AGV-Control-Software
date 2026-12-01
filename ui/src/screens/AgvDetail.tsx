@@ -182,9 +182,9 @@ function OverviewTab({ agvId }: { agvId: number }) {
                     key={i}
                     className={
                       i < (m.step ?? 0)
-                        ? "h-2 grow rounded-full bg-accent/70"
+                        ? "h-2 grow rounded-full bg-fg/50"
                         : i === (m.step ?? 0)
-                          ? "h-2 grow animate-pulse rounded-full bg-accent shadow-[0_0_10px_var(--fcs-accent-glow)]"
+                          ? "h-2 grow animate-pulse rounded-full bg-fg"
                           : "h-2 grow rounded-full bg-panel-2"
                     }
                     aria-label={`Step ${i + 1}${i === (m.step ?? 0) ? " (current)" : i < (m.step ?? 0) ? " (done)" : ""}`}
@@ -199,7 +199,7 @@ function OverviewTab({ agvId }: { agvId: number }) {
             <EmptyState title="No mission running." className="py-1" />
           )}
           <div>
-            <div className="mb-1 text-xs font-semibold uppercase tracking-[0.08em] text-muted">Active alarms</div>
+            <div className="mb-1 text-xs font-medium text-muted">Active alarms</div>
             {alarms.length === 0 ? (
               <p className="text-sm text-muted">None.</p>
             ) : (
@@ -263,7 +263,6 @@ export function AgvDetail() {
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-3">
       {/* Hero */}
       <Card className="relative grid shrink-0 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(800px_300px_at_20%_50%,var(--fcs-accent-glow),transparent_70%)] opacity-40" aria-hidden />
         <div className="relative h-[300px]">
           {gl ? (
             <Suspense fallback={<Skeleton className="h-full rounded-none" />}>

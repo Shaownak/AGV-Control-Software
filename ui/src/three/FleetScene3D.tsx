@@ -146,7 +146,7 @@ const AgvActor = memo(function AgvActor({ info, selected, onPick, onFollow, anim
     >
       <AgvModel color={color} agvId={info.id} animate={animate} castShadow={quality.shadows} />
       <mesh ref={ring} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]}>
-        <ringGeometry args={[0.46, selected ? 0.58 : 0.52, 56]} />
+        <ringGeometry args={[0.46, selected ? 0.6 : 0.53, 56]} />
         <meshBasicMaterial color={selected ? currentAccent() : color} transparent opacity={0.6} toneMapped={false} depthWrite={false} />
       </mesh>
       {info.tone === "fault" && <pointLight color="#ef4444" intensity={2.5} distance={2.2} position={[0, 0.6, 0]} />}
@@ -240,7 +240,7 @@ function ShadowThrottle({ every }: { every: number }) {
 function SceneBackground({ dark }: { dark: boolean }) {
   const scene = useThree((s) => s.scene);
   useEffect(() => {
-    const c = new THREE.Color(dark ? "#070a0f" : "#e6ecf4");
+    const c = new THREE.Color(dark ? "#0a0a0a" : "#ececed");
     scene.background = c;
     scene.fog = new THREE.Fog(c, 30, 95);
   }, [dark, scene]);
@@ -270,7 +270,7 @@ function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, qual
       <SceneBackground dark={dark} />
       {quality.shadows && <ShadowThrottle every={quality.shadowEvery} />}
       <CameraRig extent={extent} follow={follow} resetSignal={resetSignal} reduced={!animate} />
-      <hemisphereLight args={[dark ? "#9fb4d0" : "#ffffff", dark ? "#0b1018" : "#cbd5e1", dark ? 0.55 : 0.9]} />
+      <hemisphereLight args={[dark ? "#d4d4d4" : "#ffffff", dark ? "#0a0a0a" : "#d4d4d8", dark ? 0.55 : 1.0]} />
       <directionalLight
         position={[x1 + 6, 18, -(y0 - 6)]}
         intensity={dark ? 1.6 : 2.2}
@@ -290,17 +290,17 @@ function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, qual
         sectionSize={5}
         cellThickness={0.6}
         sectionThickness={1}
-        cellColor={dark ? "#132033" : "#cbd5e1"}
-        sectionColor={dark ? "#1e3a52" : "#94a3b8"}
+        cellColor={dark ? "#1a1a1a" : "#dcdce0"}
+        sectionColor={dark ? "#2a2a2a" : "#c4c4ca"}
         fadeDistance={80}
         fadeStrength={1.5}
         infiniteGrid
       />
       <MapFloor extent={extent} dark={dark} />
       {grid && <Walls grid={grid} dark={dark} />}
-      <Lanes graph={graph} accent={accent} animate={animate} />
+      <Lanes graph={graph} accent={dark ? "#d4d4d4" : "#27272a"} animate={animate} dark={dark} />
       <Pads graph={graph} dark={dark} />
-      <LockZones graph={graph} />
+      <LockZones graph={graph} dark={dark} />
       <PassingCorridors graph={graph} animate={animate} />
       {showPaths && actors.filter((a) => a.tone !== "offline").map((a) => <PathRibbon key={a.id} agvId={a.id} color={accent} />)}
       {scanFor != null && <LidarField agvId={scanFor} animate={animate} />}
@@ -309,10 +309,10 @@ function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, qual
       ))}
       {!quality.shadows && <ContactShadows position={[(x0 + x1) / 2, 0.002, -(y0 + y1) / 2]} scale={Math.max(x1 - x0, y1 - y0) * 1.2} opacity={0.4} blur={2} far={1.5} frames={1} />}
       {quality.particles && animate && <Sparkles count={120} scale={[x1 - x0, 4, y1 - y0]} position={[(x0 + x1) / 2, 2, -(y0 + y1) / 2]} size={1.6} speed={0.25} opacity={0.35} color={accent} />}
-      {quality.postprocessing && (
+      {quality.postprocessing && dark && (
         <EffectComposer multisampling={quality.antialias ? 4 : 0}>
           <Bloom mipmapBlur intensity={0.9} luminanceThreshold={0.85} luminanceSmoothing={0.2} resolutionScale={quality.bloomScale} levels={quality.antialias ? 8 : 5} />
-          <Vignette eskil={false} offset={0.25} darkness={dark ? 0.55 : 0.25} />
+          <Vignette eskil={false} offset={0.25} darkness={0.5} />
         </EffectComposer>
       )}
     </>
@@ -395,8 +395,8 @@ export function FleetScene3D({ className }: { className?: string }) {
       </div>
 
       {follow != null && (
-        <div className="absolute left-1/2 top-3 flex -translate-x-1/2 items-center gap-2 rounded-full border border-accent/50 bg-panel-3/90 px-3 py-1.5 text-sm shadow-lg backdrop-blur">
-          <LocateFixed className="h-4 w-4 text-accent-strong" aria-hidden />
+        <div className="absolute left-1/2 top-3 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border-strong bg-panel-3 px-3 py-1.5 text-sm shadow-lg backdrop-blur">
+          <LocateFixed className="h-4 w-4 text-fg" aria-hidden />
           Following <strong>{followName}</strong>
           <button type="button" className="ml-1 rounded-md px-2 text-xs text-muted hover:bg-panel-2 hover:text-fg" onClick={() => setFollow(null)}>
             Stop

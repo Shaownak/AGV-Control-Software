@@ -1,6 +1,6 @@
-// Fonts are bundled (OFL): Inter for the UI, JetBrains Mono for numbers, telemetry and ids. The app works offline.
-import "@fontsource-variable/inter";
-import "@fontsource-variable/jetbrains-mono";
+// Fonts are bundled (OFL): Geist for the UI, Geist Mono for numbers, telemetry and ids. The app works offline.
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./index.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

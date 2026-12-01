@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../api/auth";
 import { useTelemetry } from "../api/telemetry";
 import { BRANDING } from "../branding";
+import { BrandMark } from "../shell/BrandMark";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Kbd } from "../design-system/Field";
@@ -92,17 +93,17 @@ export function GeneralSection() {
 
 function ThemePreview({ dark }: { dark: boolean }) {
   return (
-    <div className={cn("h-24 w-full overflow-hidden rounded-lg border", dark ? "border-white/10 bg-[#070a0f]" : "border-black/10 bg-[#e9eef5]")} aria-hidden>
-      <div className={cn("h-3", dark ? "bg-[#111824]" : "bg-white")} />
+    <div className={cn("h-24 w-full overflow-hidden rounded-lg border", dark ? "border-white/10 bg-[#0a0a0a]" : "border-black/10 bg-[#f3f3f4]")} aria-hidden>
+      <div className={cn("h-3", dark ? "bg-[#121212]" : "bg-white")} />
       <div className="flex gap-1.5 p-2">
-        <div className={cn("h-16 w-4 rounded", dark ? "bg-[#111824]" : "bg-white")} />
+        <div className={cn("h-16 w-4 rounded", dark ? "bg-[#121212]" : "bg-white")} />
         <div className="grid grow grid-cols-3 gap-1.5">
           {[0, 1, 2].map((i) => (
-            <div key={i} className={cn("h-7 rounded", dark ? "bg-[#1b2434]" : "bg-white")}>
-              <div className="m-1 h-1.5 w-6 rounded-full bg-accent" />
+            <div key={i} className={cn("h-7 rounded", dark ? "bg-[#1c1c1c]" : "bg-white")}>
+              <div className={cn("m-1 h-1.5 w-6 rounded-full", dark ? "bg-white/70" : "bg-black/70")} />
             </div>
           ))}
-          <div className={cn("col-span-3 h-7 rounded", dark ? "bg-[#1b2434]" : "bg-white")} />
+          <div className={cn("col-span-3 h-7 rounded", dark ? "bg-[#1c1c1c]" : "bg-white")} />
         </div>
       </div>
     </div>
@@ -130,7 +131,7 @@ export function AppearanceSection() {
               onClick={() => t !== theme && toggleTheme()}
               aria-pressed={theme === t}
               data-sfx="tick"
-              className={cn("rounded-xl border p-3 text-left transition-[border-color,box-shadow]", theme === t ? "border-accent glow-accent" : "border-border hover:border-border-strong")}
+              className={cn("rounded-xl border p-3 text-left transition-[border-color,box-shadow]", theme === t ? "border-fg/50" : "border-border hover:border-border-strong")}
             >
               <ThemePreview dark={t === "dark"} />
               <div className="mt-2 flex items-center gap-2 text-sm font-medium">
@@ -159,9 +160,9 @@ export function AppearanceSection() {
                   aria-checked={accent === id}
                   onClick={() => setAccent(id)}
                   data-sfx="tick"
-                  className={cn("flex items-center gap-2 rounded-xl border px-3 py-2 text-sm", accent === id ? "border-accent glow-accent" : "border-border hover:border-border-strong")}
+                  className={cn("flex items-center gap-2 rounded-xl border px-3 py-2 text-sm", accent === id ? "border-fg/50" : "border-border hover:border-border-strong")}
                 >
-                  <span className="h-6 w-6 rounded-full" style={{ background: `linear-gradient(135deg, ${theme === "dark" ? a.dark : a.light}, ${a.secondary})` }} aria-hidden />
+                  <span className="h-6 w-6 rounded-full" style={{ background: theme === "dark" ? a.dark : a.light }} aria-hidden />
                   {a.label}
                 </button>
               ))}
@@ -172,8 +173,8 @@ export function AppearanceSection() {
               Primary action
             </Button>
             <Button size="sm">Secondary</Button>
-            <span className="h-2 w-24 rounded-full bg-gradient-to-r from-accent-2 to-accent" aria-hidden />
-            <span className="text-sm text-accent-strong">{accentDef(accent).label}</span>
+            <span className="h-1 w-24 rounded-full bg-accent" aria-hidden />
+            <span className="text-sm text-muted">{accentDef(accent).label}</span>
           </div>
         </CardContent>
       </Card>
@@ -193,7 +194,7 @@ export function AppearanceSection() {
           <CardTitle>Branding</CardTitle>
         </CardHeader>
         <CardContent className="flex items-center gap-4 pt-1">
-          <img src={BRANDING.logoUrl} alt="Logo" className="h-14 w-14" />
+          <BrandMark className="h-12 w-12" />
           <div className="text-sm">
             <div className="font-semibold">{BRANDING.wordmark.title}</div>
             <div className="text-muted">{BRANDING.wordmark.tagline}</div>
@@ -341,7 +342,7 @@ export function QualitySection() {
               aria-checked={choice === q}
               onClick={() => setQuality(q)}
               data-sfx="tick"
-              className={cn("rounded-xl border p-4 text-left transition-[border-color,box-shadow]", choice === q ? "border-accent glow-accent" : "border-border hover:border-border-strong")}
+              className={cn("rounded-xl border p-4 text-left transition-[border-color,box-shadow]", choice === q ? "border-fg/50" : "border-border hover:border-border-strong")}
             >
               <div className="flex items-center justify-between">
                 <span className="font-semibold">{QUALITY_TEXT[q].title}</span>

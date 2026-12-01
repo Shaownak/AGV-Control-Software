@@ -31,8 +31,8 @@ def main() -> None:
         "source_agv": None, "created_at": 1_800_000_000, "created_by": "admin", "image_bytes": len(png),
     }
     (OUT / "map_meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
-    (OUT / "graph.json").write_text(json.dumps(graph.model_dump(mode="json"), indent=1), encoding="utf-8")
-    missions = [demo_site.demo_mission(graph, i).model_dump(mode="json") for i in range(3)]
+    (OUT / "graph.json").write_text(json.dumps(graph.model_dump(mode="json", by_alias=True), indent=1), encoding="utf-8")
+    missions = [demo_site.demo_mission(graph, i).model_dump(mode="json", by_alias=True) for i in range(3)]
     (OUT / "missions.json").write_text(json.dumps(missions, indent=1), encoding="utf-8")
     poses = demo_site.spawn_poses(graph, 10)
     (OUT / "poses.json").write_text(json.dumps(poses), encoding="utf-8")

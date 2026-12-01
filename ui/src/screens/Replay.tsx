@@ -29,7 +29,7 @@ import {
   type Track,
 } from "./replayLogic";
 
-const field = "h-9 rounded-md border border-border bg-panel-2 px-2 text-sm text-fg outline-none focus:border-st-idle";
+const field = "h-9 rounded-md border border-border bg-panel-2 px-2 text-sm text-fg outline-none focus:border-fg/45";
 const UI_REFRESH_MS = 100; // labels / slider follow the replay at 10 Hz; the map draws every frame
 
 export function Replay() {

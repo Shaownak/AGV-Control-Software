@@ -26,10 +26,14 @@ export function Switch({ checked, onChange, label, disabled, className, showLabe
       <span
         className={cn(
           "relative flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors duration-200",
-          checked ? "border-accent bg-accent/80 shadow-[0_0_14px_-2px_var(--fcs-accent-glow)]" : "border-border-strong bg-panel-2",
+          checked ? "border-accent bg-accent" : "border-border-strong bg-panel-3",
         )}
       >
-        <motion.span className="h-[18px] w-[18px] rounded-full bg-white shadow" animate={{ x: checked ? 20 : 0 }} transition={MOTION.spring} />
+        <motion.span
+          className={cn("h-[18px] w-[18px] rounded-full shadow-[0_1px_2px_rgb(0_0_0/0.3)]", checked ? "bg-[var(--fcs-accent-fg)]" : "bg-white")}
+          animate={{ x: checked ? 20 : 0 }}
+          transition={MOTION.spring}
+        />
       </span>
       {showLabel && <span className="text-left text-sm">{label}</span>}
     </button>

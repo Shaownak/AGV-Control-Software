@@ -37,10 +37,10 @@ import { allStates, statusLook } from "../status";
 
 const AgvViewer = lazy(() => import("../three/AgvViewer").then((m) => ({ default: m.AgvViewer })));
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children, wide = false }: { title: string; children: ReactNode; wide?: boolean }) {
   return (
-    <Card>
-      <CardHeader>
+    <Card className={wide ? "xl:col-span-2" : undefined}>
+      <CardHeader className="border-b border-border pb-3">
         <CardTitle>{title}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-3">{children}</CardContent>
@@ -55,10 +55,14 @@ function Column({ theme }: { theme: "dark" | "light" }) {
   const [dialog, setDialog] = useState(false);
   const [n, setN] = useState(42);
   return (
-    <div className={`${theme} min-w-0 space-y-4 rounded-2xl p-4 text-fg`} style={{ background: theme === "dark" ? "#070a0f" : "#e9eef5" }} data-testid={`showcase-${theme}`}>
-      <h2 className="text-title font-semibold capitalize">{theme} theme</h2>
-      <Section title="Type scale">
-        <div className="space-y-1">
+    <section className={`${theme} min-w-0 rounded-xl border border-border bg-bg p-6 text-fg`} data-testid={`showcase-${theme}`} aria-label={theme === "dark" ? "Dark theme" : "Light theme"}>
+      <div className="mb-5 flex items-baseline justify-between">
+        <h2 className="text-title font-semibold">{theme === "dark" ? "Dark theme" : "Light theme"}</h2>
+        <span className="font-mono text-xs text-muted">{theme === "dark" ? "matte black · #0a0a0a" : "paper white · #f3f3f4"}</span>
+      </div>
+      <div className="grid gap-4 xl:grid-cols-2">
+      <Section title="Type scale" wide>
+        <div className="grid w-full gap-x-10 gap-y-1 md:grid-cols-2">
           <div className="text-display font-semibold">Display</div>
           <div className="text-title font-semibold">Title</div>
           <div className="text-heading font-semibold">Heading</div>
@@ -90,10 +94,10 @@ function Column({ theme }: { theme: "dark" | "light" }) {
         <StatusChip look={statusLook("RUNNING_MISSION", true, true)} />
       </Section>
       <Section title="Fields">
-        <Field label="Text">
+        <Field label="Text" className="w-56">
           <Input placeholder="Type here" />
         </Field>
-        <Field label="Select">
+        <Field label="Select" className="w-56">
           <Select defaultValue="b">
             <option value="a">Option A</option>
             <option value="b">Option B</option>
@@ -129,22 +133,22 @@ function Column({ theme }: { theme: "dark" | "light" }) {
         </button>
         <ArcGauge value={0.32} max={0.5} limit={0.4} unit="m/s" label={`Speed ${theme}`} size={150} />
       </Section>
-      <Section title="KPI tiles">
-        <div className="grid w-full grid-cols-2 gap-3">
+      <Section title="KPI tiles" wide>
+        <div className="grid w-full grid-cols-2 gap-3 lg:grid-cols-4">
           <KpiTile label="AGVs online" value={9} icon={<Wifi className="h-5 w-5" />} spark={[6, 7, 8, 8, 9, 9]} />
           <KpiTile label="Charging" value={2} icon={<BatteryCharging className="h-5 w-5" />} tone={STATUS_HEX.warning} spark={[1, 2, 2, 3, 2]} />
           <KpiTile label="Fault" value={1} icon={<CircleAlert className="h-5 w-5" />} tone={STATUS_HEX.fault} />
           <KpiTile label="Uptime" value={99.2} decimals={1} suffix=" %" />
         </div>
       </Section>
-      <Section title="Glass elevations">
+      <Section title="Surface elevations">
         {[1, 2, 3].map((e) => (
           <Card key={e} elevation={e as 1 | 2 | 3} className="flex h-20 w-32 items-center justify-center text-sm">
             Level {e}
           </Card>
         ))}
       </Section>
-      <Section title="AGV glyph and illustrations">
+      <Section title="AGV glyph and illustrations" wide>
         {(["running", "idle", "warning", "fault", "offline"] as const).map((t) => (
           <AgvGlyph key={t} tone={t} size={48} theta={0.4} steering={[0.3, 0.3]} />
         ))}
@@ -152,8 +156,8 @@ function Column({ theme }: { theme: "dark" | "light" }) {
           <Illustration key={k} kind={k} className="h-16 w-24" />
         ))}
       </Section>
-      <Section title="States">
-        <div className="grid w-full grid-cols-3 gap-3">
+      <Section title="States" wide>
+        <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-3">
           <LoadingState label="Loading AGVs…" />
           <EmptyState illustration="fleet" title="No AGVs yet" hint="They appear when they connect." />
           <ErrorState error={new Error("timeout")} what="the alarms" onRetry={() => undefined} />
@@ -164,25 +168,26 @@ function Column({ theme }: { theme: "dark" | "light" }) {
         <Button onClick={() => setDialog(true)}>Open confirmation</Button>
         <ConfirmDialog open={dialog} onOpenChange={setDialog} title="Release E-stop on AGV-03?" description="Make sure the area is clear." confirmLabel="Release E-stop" onConfirm={() => undefined} />
       </Section>
-    </div>
+      </div>
+    </section>
   );
 }
 
 export function Showcase() {
   return (
-    <div className="h-full overflow-y-auto p-4">
-      <div className="mb-4 flex items-center gap-4">
+    <div className="h-full overflow-y-auto p-6">
+      <div className="mb-6 flex items-center gap-6">
         <div>
           <h2 className="text-title font-semibold">Design system</h2>
           <p className="text-sm text-muted">Every component of src/design-system in both themes. Development builds only.</p>
         </div>
-        <div className="glass-1 ml-auto h-40 w-72 overflow-hidden rounded-xl">
+        <div className="glass-1 ml-auto h-44 w-80 overflow-hidden rounded-xl">
           <Suspense fallback={<Skeleton className="h-full rounded-none" />}>
             <AgvViewer demo className="h-full" label="Procedural AGV model" />
           </Suspense>
         </div>
       </div>
-      <div className="grid gap-4 2xl:grid-cols-2">
+      <div className="space-y-6">
         <Column theme="dark" />
         <Column theme="light" />
       </div>

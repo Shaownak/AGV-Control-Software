@@ -24,7 +24,6 @@ export function AgvGlyph({ tone, size = 44, theta, steering, className }: {
           <stop offset="1" stopColor={c} stopOpacity="0" />
         </radialGradient>
       </defs>
-      <circle r="34" fill={`url(#glow-${tone})`} />
       <g transform={`rotate(${rot})`} style={{ transition: "transform 200ms linear" }}>
         {/* body 60 x 45 */}
         <rect x="-30" y="-22.5" width="60" height="45" rx="5" fill="#334155" stroke={c} strokeWidth="2.5" />

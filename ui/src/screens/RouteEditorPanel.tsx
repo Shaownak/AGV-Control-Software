@@ -52,7 +52,7 @@ export function ToolPalette({ ed }: { ed: RouteEditor }) {
           data-sfx="tick"
           className={cn(
             "flex h-10 w-10 items-center justify-center rounded-lg transition-colors disabled:opacity-40",
-            ed.tool === tool ? "bg-accent text-accent-fg shadow-[0_0_16px_-4px_var(--fcs-accent-glow)]" : "text-muted hover:bg-panel-3 hover:text-fg",
+            ed.tool === tool ? "bg-accent text-accent-fg" : "text-muted hover:bg-panel-3 hover:text-fg",
           )}
         >
           <Icon className="h-5 w-5" aria-hidden />
@@ -335,7 +335,7 @@ export function RouteEditorPanel({ ed, graphIds }: { ed: RouteEditor; graphIds: 
                     }}
                   />
                   <span className={cn("grow", !a.online && "text-muted")}>{a.name}</span>
-                  {publishing && chosen.has(a.agv_id) && <Loader2 className="h-4 w-4 animate-spin text-accent-strong" aria-label="Publishing" />}
+                  {publishing && chosen.has(a.agv_id) && <Loader2 className="h-4 w-4 animate-spin text-muted" aria-label="Publishing" />}
                   {!publishing && res && (res.ok ? <CircleCheck className="h-4 w-4 text-st-running" aria-label="Published" /> : <CircleAlert className="h-4 w-4 text-st-fault" aria-label="Failed" />)}
                 </label>
               );

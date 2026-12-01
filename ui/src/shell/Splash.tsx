@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../api/auth";
 import { useTelemetry } from "../api/telemetry";
 import { BRANDING } from "../branding";
+import { BrandMark } from "./BrandMark";
 import { MOTION } from "../design-system/tokens";
 import { cn } from "../lib/utils";
 import { motionReduced, usePrefs } from "../prefs";
@@ -72,7 +73,7 @@ export function Splash() {
     <AnimatePresence>
       {!leaving && (
         <motion.div
-          className="fixed inset-0 z-[75] flex cursor-pointer select-none flex-col items-center justify-center overflow-hidden bg-[#05070b] text-[#e8edf5]"
+          className="fixed inset-0 z-[75] flex cursor-pointer select-none flex-col items-center justify-center overflow-hidden bg-[#0a0a0a] text-[#ededed]"
           initial={{ opacity: 1 }}
           exit={{ opacity: 0, scale: 1.03, transition: { duration: EXIT_MS / 1000, ease: MOTION.ease } }}
           onClick={finish}
@@ -83,7 +84,6 @@ export function Splash() {
         >
           {/* Perspective grid floor + soft horizon glow + drifting particles. */}
           <div className="fcs-splash-floor pointer-events-none absolute inset-x-[-20%] bottom-[-10%] h-[60%]" aria-hidden />
-          <div className="pointer-events-none absolute inset-x-0 top-[38%] h-64 bg-[radial-gradient(ellipse_at_center,rgb(34_211_238/0.18),transparent_65%)]" aria-hidden />
           <div className="fcs-particles pointer-events-none absolute inset-0" aria-hidden>
             {Array.from({ length: 24 }, (_, i) => (
               <span key={i} style={{ left: `${(i * 37) % 100}%`, top: `${(i * 53) % 90}%`, animationDelay: `${(i % 8) * 0.4}s` }} />
@@ -93,10 +93,10 @@ export function Splash() {
           <div className="relative flex flex-col items-center">
             <SplashAgv lit={allDone || steps[2]?.state === "done"} />
             <div className="fcs-sweep -mt-2 flex items-center gap-4 px-6 py-2">
-              <img src={BRANDING.logoUrl} alt="" className="fcs-splash-logo h-14 w-14" />
+              <BrandMark className="fcs-splash-logo h-12 w-12 text-[#ededed]" />
               <div>
-                <div className="fcs-splash-word text-[2.6rem] font-semibold leading-none tracking-[-0.035em]">{BRANDING.wordmark.title}</div>
-                <div className="mt-1.5 text-sm uppercase tracking-[0.32em] text-[#8fa1b8]">{BRANDING.wordmark.tagline}</div>
+                <div className="fcs-splash-word text-[2.6rem] font-semibold leading-none tracking-[-0.045em]">{BRANDING.wordmark.title}</div>
+                <div className="mt-2 text-sm tracking-[0.02em] text-[#8a8a8a]">{BRANDING.wordmark.tagline}</div>
               </div>
             </div>
 
@@ -112,9 +112,9 @@ export function Splash() {
                   <span
                     className={cn(
                       "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
-                      s.state === "done" && "border-[#22d3ee] bg-[#22d3ee]/15 text-[#22d3ee] shadow-[0_0_12px_-2px_#22d3ee]",
+                      s.state === "done" && "border-[#ededed] bg-[#ededed] text-[#0a0a0a]",
                       s.state === "warn" && "border-[#f59e0b] text-[#f59e0b]",
-                      s.state === "active" && "border-[#22d3ee]/60 text-[#22d3ee]",
+                      s.state === "active" && "border-white/50 text-white",
                       s.state === "pending" && "border-white/20",
                     )}
                   >
@@ -122,14 +122,14 @@ export function Splash() {
                     {s.state === "warn" && <AlertTriangle className="h-3 w-3" aria-hidden />}
                     {s.state === "active" && <Loader2 className="h-3 w-3 animate-spin" aria-hidden />}
                   </span>
-                  <span className={cn(s.state === "done" ? "text-[#e8edf5]" : "text-[#b4c0d0]")}>{s.label}</span>
-                  {s.detail && <span className="ml-auto text-xs text-[#8fa1b8]">{s.detail}</span>}
+                  <span className={cn(s.state === "done" ? "text-[#ededed]" : "text-[#a3a3a3]")}>{s.label}</span>
+                  {s.detail && <span className="ml-auto text-xs text-[#8a8a8a]">{s.detail}</span>}
                   <span className="sr-only">{s.state === "done" ? "done" : s.state === "warn" ? "warning" : s.state === "active" ? "in progress" : "waiting"}</span>
                 </motion.li>
               ))}
             </ol>
           </div>
-          <div className="absolute bottom-6 text-xs tracking-wide text-[#8fa1b8]">Click or press any key to skip</div>
+          <div className="absolute bottom-6 text-xs text-[#737373]">Click or press any key to skip</div>
         </motion.div>
       )}
     </AnimatePresence>

@@ -44,7 +44,7 @@ interface Session {
 }
 
 function hud(className?: string) {
-  return cn("rounded-2xl border border-white/12 bg-black/45 shadow-[0_8px_32px_rgb(0_0_0/0.45)] backdrop-blur-md", className);
+  return cn("rounded-xl border border-white/10 bg-[#0a0a0a]/80 backdrop-blur-sm", className);
 }
 
 function Proximity({ agvId }: { agvId: number }) {
@@ -200,7 +200,6 @@ export function ManualDrive() {
           </div>
         )}
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_45%,rgb(0_0_0/0.65))]" aria-hidden />
-        <div className="pointer-events-none absolute inset-0 opacity-[0.05] [background:repeating-linear-gradient(0deg,#fff_0_1px,transparent_1px_3px)]" aria-hidden />
       </div>
 
       {/* Top row */}
@@ -267,7 +266,7 @@ export function ManualDrive() {
 
       {/* Left: wheels + presets + speed */}
       <div className={hud("absolute left-4 top-1/2 flex w-60 -translate-y-1/2 flex-col items-center gap-3 p-4")}>
-        <div className="text-xs font-semibold uppercase tracking-[0.12em] text-white/60">Wheels</div>
+        <div className="text-xs font-medium text-white/60">Wheels</div>
         <WheelIndicator steeringRad={agv?.status?.steering_rad} preset={preset} />
         <div className="flex gap-1" role="group" aria-label="Drive preset">
           {PRESETS.map((p) => (
@@ -288,7 +287,7 @@ export function ManualDrive() {
       {/* Right: proximity */}
       {agv && (
         <div className={hud("absolute right-4 top-1/2 flex -translate-y-1/2 flex-col items-center gap-2 p-4")}>
-          <div className="text-xs font-semibold uppercase tracking-[0.12em] text-white/60">Proximity</div>
+          <div className="text-xs font-medium text-white/60">Proximity</div>
           <Proximity agvId={agv.agv_id} />
         </div>
       )}
@@ -323,7 +322,7 @@ export function ManualDrive() {
           <Button
             size="lg"
             variant="danger"
-            className="h-16 px-8 text-lg font-bold tracking-[0.08em]"
+            className="h-16 px-8 text-lg font-semibold tracking-[0.06em]"
             disabled={!agv?.online}
             onClick={() => agv && void runCommand({ agvId: agv.agv_id, command: "soft_estop" }, `${agv.name}: soft E-stop latched`)}
           >

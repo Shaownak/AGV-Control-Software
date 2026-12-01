@@ -40,7 +40,7 @@ const ZOOM_STEP = 1.15;
 const STALE_ALPHA = 0.45;
 const MIN_MARKER_PX = 16;
 const NODE_PICK_PX = 12;
-const NODE_COLORS: Record<string, number> = { waypoint: 0x8b95a5, station: 0x3b82f6, charger: 0xf59e0b, dock: 0xa855f7 };
+const NODE_COLORS: Record<string, number> = { waypoint: 0x8a8a8a, station: 0x3b82f6, charger: 0xf59e0b, dock: 0xa855f7 };
 const GOAL_COLOR = 0xf59e0b;
 
 export interface MapPick {
@@ -104,7 +104,8 @@ const GUIDE_COLOR = 0x7c8cff;
 /** Alignment guides appear when the selected node is this close (m) to another node's x or y. */
 const GUIDE_TOL_M = 0.06;
 
-const SELECT_COLOR = 0x22d3ee;
+/** Selection / path / lane colours follow the theme: near-white on black, near-black on white. */
+const ink = (dark: boolean) => (dark ? 0xe5e5e5 : 0x18181b);
 const TRAIL_COLOR = 0x94a3b8;
 const LANE_PICK_PX = 8;
 
@@ -122,8 +123,8 @@ interface MapMeta {
  * faint veil, walls and obstacles in a crisp light (dark theme) or ink (light theme) colour. */
 export function styleMapPixels(gray: Uint8ClampedArray, dark: boolean, occupiedThresh = 0.65, freeThresh = 0.196): Uint8ClampedArray {
   const out = new Uint8ClampedArray(gray.length);
-  const wall = dark ? [196, 213, 232, 235] : [30, 41, 59, 235];
-  const unknown = dark ? [2, 6, 12, 120] : [148, 163, 184, 70];
+  const wall = dark ? [212, 212, 212, 235] : [39, 39, 42, 235];
+  const unknown = dark ? [0, 0, 0, 120] : [161, 161, 170, 55];
   for (let i = 0; i < gray.length; i += 4) {
     const p = (255 - (gray[i] ?? 0)) / 255; // ROS map_server occupancy probability
     const c = p >= occupiedThresh ? wall : p <= freeThresh ? null : unknown;
@@ -225,7 +226,9 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
             const { x = 0, y = 0, theta = 0 } = st.pose;
             return [{ agv_id: agv.agv_id, name: agv.name, x, y, theta, state: st.state, online: agv.online, stale: isStale(agv, tel.config, now), map_id: st.map_id ?? "" }];
           });
-      const gridColor = isDark() ? 0x1e2a3a : 0xcbd5e1;
+      const dark = isDark();
+      const SELECT_COLOR = ink(dark);
+      const gridColor = dark ? 0x1f1f1f : 0xe4e4e7;
 
       // Map image
       if (mapSprite && mapMeta) {
@@ -273,7 +276,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
             if (i === 0) paths.moveTo(sx, sy);
             else paths.lineTo(sx, sy);
           });
-          paths.stroke({ width: 2.5, color: 0x22d3ee, alpha: 0.75 });
+          paths.stroke({ width: 2.5, color: ink(dark), alpha: dark ? 0.7 : 0.8 });
         }
       }
 
@@ -295,7 +298,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
           if (edNow) {
             // Editor: the lane band drawn to scale (true width), lock zones tinted, passing lanes with green edges.
             const bandPx = Math.max(2, lane.width_m * view.scale);
-            const bandColor = bad ? PROBLEM_COLOR : warn ? WARN_COLOR : lane.lock_zone_id ? LOCK_COLOR : lane.passing_allowed ? PASSING_COLOR : 0x22d3ee;
+            const bandColor = bad ? PROBLEM_COLOR : warn ? WARN_COLOR : lane.lock_zone_id ? LOCK_COLOR : lane.passing_allowed ? PASSING_COLOR : ink(dark);
             graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: bandPx, color: bandColor, alpha: lane.lock_zone_id ? 0.22 : 0.12, cap: "round" });
             if (lane.passing_allowed && bandPx > 8) {
               const nx = -(by - ay);
@@ -305,10 +308,10 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
               const oy = (ny / nl) * (bandPx / 2);
               graphLayer.moveTo(ax + ox, ay + oy).lineTo(bx + ox, by + oy).moveTo(ax - ox, ay - oy).lineTo(bx - ox, by - oy).stroke({ width: 1.5, color: PASSING_COLOR, alpha: 0.7 });
             }
-            graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: bad ? 3 : 2, color: bad ? PROBLEM_COLOR : warn ? WARN_COLOR : 0xe6e9ef, alpha: 0.85 });
+            graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: bad ? 3 : 2, color: bad ? PROBLEM_COLOR : warn ? WARN_COLOR : ink(dark), alpha: 0.85 });
           } else {
             const widthPx = Math.max(2, Math.min(lane.width_m * view.scale * 0.25, 10));
-            graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: widthPx, color: lane.passing_allowed ? 0x22c55e : 0x7c8cff, alpha: 0.35 });
+            graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: widthPx, color: lane.passing_allowed ? (dark ? 0x22c55e : 0x15803d) : dark ? 0x8a8a8a : 0x52525b, alpha: dark ? 0.4 : 0.5 });
           }
           if (lane.direction === "one_way") {
             const mx = (ax + bx) / 2;
@@ -317,7 +320,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
             const s = 7;
             graphLayer
               .poly([mx + Math.cos(ang) * s, my + Math.sin(ang) * s, mx + Math.cos(ang + 2.5) * s, my + Math.sin(ang + 2.5) * s, mx + Math.cos(ang - 2.5) * s, my + Math.sin(ang - 2.5) * s])
-              .fill({ color: 0xe6e9ef, alpha: 0.8 });
+              .fill({ color: ink(dark), alpha: 0.85 });
           }
         }
         const ed = propsRef.current.editor;
@@ -332,7 +335,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
             graphLayer
               .moveTo(sx, sy)
               .lineTo(sx + Math.cos(n.heading) * (r + 8), sy - Math.sin(n.heading) * (r + 8))
-              .stroke({ width: 2, color: 0xe6e9ef, alpha: 0.9 });
+              .stroke({ width: 2, color: ink(dark), alpha: 0.9 });
           }
         }
         if (ed) {
@@ -446,12 +449,20 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
         agvLayer.moveTo(cx, cy).lineTo(hx, hy).stroke({ width: 2.5, color: 0xffffff, alpha });
         let label = labels.get(agv.agv_id);
         if (!label) {
-          label = new Text({ text: agv.name, style: { fontSize: 12, fill: 0xffffff, fontFamily: "Inter Variable, Segoe UI", fontWeight: "600", stroke: { color: 0x000000, width: 3 } } });
+          label = new Text({ text: agv.name, style: { fontSize: 12, fill: 0xffffff, fontFamily: "Geist Variable, Segoe UI", fontWeight: "600", stroke: { color: 0x000000, width: 3 } } });
+          label.label = "";
           label.anchor.set(0.5, 1.6);
           labels.set(agv.agv_id, label);
           labelLayer.addChild(label);
         }
         label.text = agv.name;
+        // Label colours follow the theme: light text with a dark halo on black, dark text with a white halo on white.
+        const themeKey = dark ? "d" : "l";
+        if (label.label !== themeKey) {
+          label.label = themeKey;
+          label.style.fill = dark ? 0xf5f5f5 : 0x18181b;
+          label.style.stroke = { color: dark ? 0x000000 : 0xffffff, width: dark ? 3 : 4 };
+        }
         label.position.set(cx, cy);
         label.alpha = stale ? 0.6 : 1;
       }

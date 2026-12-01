@@ -239,7 +239,7 @@ export function CommandPalette() {
             onKeyDown={onKey}
           >
             <div className="flex items-center gap-3 border-b border-border px-4">
-              <Search className="h-5 w-5 text-accent-strong" aria-hidden />
+              <Search className="h-5 w-5 text-muted" aria-hidden />
               <input
                 ref={input}
                 value={q}
@@ -264,7 +264,7 @@ export function CommandPalette() {
                 const Icon = r.icon;
                 return (
                   <li key={r.id} role="presentation">
-                    {header && <div className="px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-[0.08em] text-subtle">{header}</div>}
+                    {header && <div className="px-3 pb-1 pt-3 text-xs font-medium text-subtle">{header}</div>}
                     <div
                       id={`pal-${r.id}`}
                       role="option"
@@ -273,11 +273,11 @@ export function CommandPalette() {
                       onClick={() => r.run()}
                       className={cn(
                         "flex h-11 cursor-pointer items-center gap-3 rounded-lg px-3 text-sm",
-                        i === active ? "bg-accent/12 text-fg shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--fcs-accent)_40%,transparent)]" : "text-muted",
+                        i === active ? "bg-fg/[0.07] text-fg" : "text-muted",
                         r.danger && "text-st-fault",
                       )}
                     >
-                      <Icon className={cn("h-4 w-4", i === active && !r.danger && "text-accent-strong")} aria-hidden />
+                      <Icon className={cn("h-4 w-4", i === active && !r.danger && "text-fg")} aria-hidden />
                       <span className="font-medium text-fg">{r.label}</span>
                       {r.hint && <span className="truncate text-xs text-muted">{r.hint}</span>}
                       {i === active && <CornerDownLeft className="ml-auto h-4 w-4 text-muted" aria-hidden />}

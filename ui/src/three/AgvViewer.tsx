@@ -44,16 +44,16 @@ export function AgvViewer({ agvId = null, hotspot = null, demo = false, classNam
   return (
     <div className={cn("relative overflow-hidden", className)}>
       <Canvas dpr={[1, settings.dpr]} camera={{ fov: 30, position: [1.75, 1.2, 1.85], near: 0.05, far: 50 }} gl={{ antialias: !settings.postprocessing || settings.antialias, alpha: true }} aria-label={label} role="img">
-        <hemisphereLight args={[dark ? "#a5b8d6" : "#ffffff", dark ? "#0b1018" : "#cbd5e1", dark ? 0.6 : 1]} />
+        <hemisphereLight args={[dark ? "#d4d4d4" : "#ffffff", dark ? "#0a0a0a" : "#d4d4d8", dark ? 0.6 : 1.1]} />
         <directionalLight position={[2, 3, 1.5]} intensity={dark ? 2 : 2.6} />
-        <directionalLight position={[-2, 1.5, -2]} intensity={0.6} color="#7c8cff" />
+        <directionalLight position={[-2, 1.5, -2]} intensity={0.6} color="#ffffff" />
         {settings.envLights && <StaticEnvironment intensity={dark ? 0.7 : 0.9} />}
         <group position={[0, 0, 0]}>
           <AgvModel color={STATUS_HEX[tone]} agvId={agvId ?? undefined} motion={motion} hotspot={hotspot} animate={animate} castShadow={false} />
         </group>
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.001, 0]}>
           <circleGeometry args={[1.1, 64]} />
-          <meshStandardMaterial color={dark ? "#0d141f" : "#e2e8f0"} transparent opacity={0.85} />
+          <meshStandardMaterial color={dark ? "#141414" : "#e4e4e7"} transparent opacity={dark ? 0.9 : 0.55} />
         </mesh>
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, 0]}>
           <ringGeometry args={[0.52, 0.56, 64]} />
@@ -61,7 +61,7 @@ export function AgvViewer({ agvId = null, hotspot = null, demo = false, classNam
         </mesh>
         <ContactShadows position={[0, 0.002, 0]} scale={2.4} opacity={dark ? 0.7 : 0.45} blur={2.2} far={0.8} frames={animate ? Infinity : 1} />
         <OrbitControls makeDefault enablePan={false} minDistance={0.9} maxDistance={4} maxPolarAngle={Math.PI * 0.49} autoRotate={autoRotate && animate && agvId == null} autoRotateSpeed={0.6} target={[0, 0.18, 0]} />
-        {settings.postprocessing && (
+        {settings.postprocessing && dark && (
           <EffectComposer multisampling={settings.antialias ? 4 : 0}>
             <Bloom mipmapBlur intensity={0.8} luminanceThreshold={0.85} resolutionScale={settings.bloomScale} />
           </EffectComposer>

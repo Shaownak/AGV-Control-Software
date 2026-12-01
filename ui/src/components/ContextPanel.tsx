@@ -210,7 +210,7 @@ export function ContextPanel() {
             </div>
 
             <div>
-              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted">
                 <Video className="h-3.5 w-3.5" aria-hidden /> Cameras
               </div>
               <CameraPanel agvId={selected} cameras={agv.info?.cameras ?? []} online={agv.online} />

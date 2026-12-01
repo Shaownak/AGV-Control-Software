@@ -1,14 +1,14 @@
 @import "tailwindcss";
 
-/* "Precision Mission Control" design tokens (UI Transformation, UI.1). One source of truth: the CSS variables below
+/* "Precision Mission Control" design tokens (UI Transformation, UI.1; matte refinement UI.18). One source of truth: the CSS variables below
    (switched per theme and, for the accent, at runtime from src/branding.ts / Settings > Appearance) feed the
    Tailwind theme, the design-system components (src/design-system) and, through src/design-system/tokens.ts,
    the 2D map and the 3D scene. Dark theme is the default ("dark" class on <html>). */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  --font-sans: "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
+  --font-sans: "Geist Variable", "Geist", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", "Cascadia Mono", ui-monospace, monospace;
 
   /* Surfaces and text (existing names kept, so every screen picks up the new look). */
   --color-bg: var(--fcs-bg);
@@ -35,11 +35,11 @@
   --color-st-fault: var(--fcs-st-fault);
   --color-st-offline: var(--fcs-st-offline);
 
-  /* 8-pt grid radii: 10 / 14 / 20 (Tailwind's md / lg / xl, so existing markup follows). */
+  /* Radii: 6 / 8 / 10 / 12 (sm / md / lg / xl): tight, machined corners instead of soft bubbles. */
   --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
 
   /* Type scale. Minimum body size 13 px (text-xs is 13 px here). */
   --text-xs: 0.8125rem;
@@ -56,7 +56,7 @@
   --text-title--letter-spacing: -0.02em;
   --text-display: 2.75rem;
   --text-display--line-height: 1.05;
-  --text-display--letter-spacing: -0.035em;
+  --text-display--letter-spacing: -0.04em;
   --text-data: 1.75rem;
   --text-data--line-height: 1;
 
@@ -86,67 +86,67 @@
   50% { box-shadow: 0 0 0 6px rgb(239 68 68 / 0); }
 }
 
-/* Light theme: bright factory floors. Same token names as dark. ".light" lets an area force the light theme. */
+/* Light theme: bright factory floors. Neutral paper white, no tint. Same token names as dark. ".light" lets an
+   area force the light theme. */
 :root,
 .light {
-  --fcs-bg: #e9eef5;
-  --fcs-bg-2: #f6f8fb;
-  --fcs-bg-glow: rgb(34 211 238 / 0.10);
-  --fcs-surface-1: rgb(255 255 255 / 0.82);
-  --fcs-surface-2: rgb(241 245 250 / 0.92);
-  --fcs-surface-3: rgb(255 255 255 / 0.96);
+  --fcs-bg: #f3f3f4;
+  --fcs-surface-1: #ffffff;
+  --fcs-surface-2: #f6f6f7;
+  --fcs-surface-3: #ffffff;
   --fcs-solid-1: #ffffff;
-  --fcs-border: rgb(15 23 42 / 0.11);
-  --fcs-border-strong: rgb(15 23 42 / 0.22);
-  --fcs-highlight: rgb(255 255 255 / 0.9);
-  --fcs-shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px -8px rgb(15 23 42 / 0.12);
-  --fcs-shadow-3: 0 2px 6px rgb(15 23 42 / 0.08), 0 24px 60px -12px rgb(15 23 42 / 0.25);
-  --fcs-fg: #0b1220;
-  --fcs-muted: #4b5870;
-  --fcs-subtle: #66738a;
-  --fcs-noise-opacity: 0.025;
+  --fcs-border: rgb(0 0 0 / 0.08);
+  --fcs-border-strong: rgb(0 0 0 / 0.14);
+  --fcs-highlight: transparent;
+  --fcs-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --fcs-shadow-3: 0 1px 2px rgb(0 0 0 / 0.06), 0 16px 40px -12px rgb(0 0 0 / 0.18);
+  --fcs-fg: #0a0a0a;
+  --fcs-muted: #52525b;
+  --fcs-subtle: #6b6b73;
+  --fcs-noise-opacity: 0;
   /* accent (overridden at runtime by applyAccent) */
-  --fcs-accent: #0b7f98;
-  --fcs-accent-strong: #0b7f98;
+  --fcs-accent: #111111;
+  --fcs-accent-strong: #111111;
   --fcs-accent-fg: #ffffff;
-  --fcs-accent-2: #5b6cf0;
-  --fcs-accent-glow: rgb(11 127 152 / 0.28);
+  --fcs-accent-2: #111111;
+  --fcs-accent-soft: rgb(17 17 17 / 0.08);
+  --fcs-accent-glow: transparent;
   /* status text colours, >= 4.5:1 on surface-1 and bg */
   --fcs-st-running: #15803d;
   --fcs-st-idle: #1d4ed8;
   --fcs-st-warning: #b45309;
   --fcs-st-fault: #b91c1c;
-  --fcs-st-offline: #475569;
+  --fcs-st-offline: #52525b;
   color-scheme: light;
 }
 
+/* Dark theme: matte black. Neutral graphite surfaces (no blue cast), hairline borders, no glow. */
 .dark {
-  --fcs-bg: #070a0f;
-  --fcs-bg-2: #0b1018;
-  --fcs-bg-glow: rgb(34 211 238 / 0.07);
-  --fcs-surface-1: rgb(17 24 36 / 0.72);
-  --fcs-surface-2: rgb(27 36 52 / 0.78);
-  --fcs-surface-3: rgb(31 41 59 / 0.94);
-  --fcs-solid-1: #111824;
-  --fcs-border: rgb(148 163 184 / 0.12);
-  --fcs-border-strong: rgb(148 163 184 / 0.24);
-  --fcs-highlight: rgb(255 255 255 / 0.06);
-  --fcs-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -12px rgb(0 0 0 / 0.6);
-  --fcs-shadow-3: 0 2px 8px rgb(0 0 0 / 0.5), 0 32px 80px -16px rgb(0 0 0 / 0.75);
-  --fcs-fg: #e8edf5;
-  --fcs-muted: #9aa8bd;
-  --fcs-subtle: #7d8ba1;
-  --fcs-noise-opacity: 0.045;
-  --fcs-accent: #22d3ee;
-  --fcs-accent-strong: #22d3ee;
-  --fcs-accent-fg: #03161c;
-  --fcs-accent-2: #7c8cff;
-  --fcs-accent-glow: rgb(34 211 238 / 0.35);
+  --fcs-bg: #0a0a0a;
+  --fcs-surface-1: #121212;
+  --fcs-surface-2: #181818;
+  --fcs-surface-3: #1c1c1c;
+  --fcs-solid-1: #121212;
+  --fcs-border: rgb(255 255 255 / 0.07);
+  --fcs-border-strong: rgb(255 255 255 / 0.12);
+  --fcs-highlight: transparent;
+  --fcs-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+  --fcs-shadow-3: 0 1px 2px rgb(0 0 0 / 0.6), 0 24px 64px -16px rgb(0 0 0 / 0.9);
+  --fcs-fg: #ededed;
+  --fcs-muted: #a3a3a3;
+  --fcs-subtle: #8a8a8a;
+  --fcs-noise-opacity: 0.022;
+  --fcs-accent: #f2f2f2;
+  --fcs-accent-strong: #f2f2f2;
+  --fcs-accent-fg: #0a0a0a;
+  --fcs-accent-2: #f2f2f2;
+  --fcs-accent-soft: rgb(255 255 255 / 0.08);
+  --fcs-accent-glow: transparent;
   --fcs-st-running: #22c55e;
-  --fcs-st-idle: #5b9bff;
+  --fcs-st-idle: #60a5fa;
   --fcs-st-warning: #f59e0b;
   --fcs-st-fault: #f05252;
-  --fcs-st-offline: #94a3b8;
+  --fcs-st-offline: #a1a1aa;
   color-scheme: dark;
 }
 
@@ -158,22 +158,18 @@ body,
 
 body {
   margin: 0;
-  background:
-    radial-gradient(1200px 700px at 78% -10%, var(--fcs-bg-glow), transparent 60%),
-    radial-gradient(900px 600px at -10% 110%, rgb(124 140 255 / 0.06), transparent 60%),
-    linear-gradient(180deg, var(--fcs-bg-2), var(--fcs-bg));
-  background-attachment: fixed;
+  background: var(--fcs-bg);
   color: var(--fcs-fg);
   font-family: var(--font-sans);
   font-size: 0.875rem;
   line-height: 1.45;
-  font-feature-settings: "cv11", "ss01";
+  letter-spacing: -0.006em;
   -webkit-font-smoothing: antialiased;
   user-select: none;
   overflow: hidden;
 }
 
-/* Fine film-grain noise for depth (inline SVG, works offline and under the CSP). */
+/* A barely visible grain gives the black a matte, printed feel (inline SVG, offline-safe). */
 body::before {
   content: "";
   position: fixed;
@@ -213,11 +209,11 @@ kbd {
   transition: border-color 150ms, box-shadow 150ms;
 }
 :where(input, select, textarea):hover {
-  border-color: color-mix(in srgb, var(--fcs-accent) 35%, var(--fcs-border-strong));
+  border-color: color-mix(in srgb, var(--fcs-fg) 22%, transparent);
 }
 :where(input, select, textarea):focus {
-  border-color: var(--fcs-accent);
-  box-shadow: 0 0 0 3px var(--fcs-accent-glow);
+  border-color: color-mix(in srgb, var(--fcs-fg) 45%, transparent);
+  box-shadow: 0 0 0 3px var(--fcs-accent-soft);
   outline: none;
 }
 select option {
@@ -230,15 +226,14 @@ select option {
   height: 1rem;
 }
 
-/* Keyboard focus is always visible: an accent ring with a soft glow. */
+/* Keyboard focus is always visible: a crisp 2 px ring. */
 :focus-visible {
   outline: 2px solid var(--fcs-accent);
   outline-offset: 2px;
-  box-shadow: 0 0 0 5px var(--fcs-accent-glow);
 }
 
 ::selection {
-  background: var(--fcs-accent-glow);
+  background: color-mix(in srgb, var(--fcs-st-idle) 35%, transparent);
 }
 
 /* Scrollbars that belong to the product. */
@@ -247,39 +242,36 @@ select option {
   scrollbar-color: var(--fcs-border-strong) transparent;
 }
 
-/* Glass surfaces, three elevations (used by Panel/Card and overlays). */
+/* Surfaces, three elevations (Panel/Card and overlays): solid matte, hairline border. Only level 3 (overlays)
+   keeps a light blur so the content behind a dialog reads as "behind". */
 @utility glass-1 {
   background: var(--fcs-surface-1);
-  backdrop-filter: blur(18px) saturate(140%);
   border: 1px solid var(--fcs-border);
-  box-shadow: inset 0 1px 0 var(--fcs-highlight), var(--fcs-shadow);
+  box-shadow: var(--fcs-shadow);
 }
 @utility glass-2 {
   background: var(--fcs-surface-2);
-  backdrop-filter: blur(22px) saturate(150%);
-  border: 1px solid var(--fcs-border-strong);
-  box-shadow: inset 0 1px 0 var(--fcs-highlight), var(--fcs-shadow);
+  border: 1px solid var(--fcs-border);
+  box-shadow: var(--fcs-shadow);
 }
 @utility glass-3 {
   background: var(--fcs-surface-3);
-  backdrop-filter: blur(28px) saturate(160%);
+  backdrop-filter: blur(12px);
   border: 1px solid var(--fcs-border-strong);
-  box-shadow: inset 0 1px 0 var(--fcs-highlight), var(--fcs-shadow-3);
+  box-shadow: var(--fcs-shadow-3);
 }
+/* Selected item: a precise 1 px outline, no glow. */
 @utility glow-accent {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fcs-accent) 55%, transparent), 0 0 24px -4px var(--fcs-accent-glow);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fcs-fg) 55%, transparent);
 }
 @utility text-gradient {
-  background: linear-gradient(100deg, var(--fcs-fg) 20%, var(--fcs-accent) 60%, var(--fcs-accent-2));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--fcs-fg);
 }
 @utility skeleton {
   background: linear-gradient(90deg, var(--fcs-surface-2) 0%, color-mix(in srgb, var(--fcs-fg) 9%, var(--fcs-surface-2)) 50%, var(--fcs-surface-2) 100%);
   background-size: 200% 100%;
   animation: var(--animate-shimmer);
-  border-radius: 10px;
+  border-radius: 8px;
 }
 @utility drag-region {
   -webkit-app-region: drag;
@@ -335,7 +327,7 @@ html.reduce-motion ::after {
   position: absolute;
   inset: 0;
   width: 40%;
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.18), transparent);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.06), transparent);
   animation: var(--animate-sweep);
   pointer-events: none;
 }
@@ -343,12 +335,11 @@ html.reduce-motion ::after {
 /* STOP ALL feedback: a white flash ring that expands after the command is already on its way. */
 .fcs-stop-ripple {
   animation: fcs-stop-ripple 650ms ease-out forwards;
-  box-shadow: 0 0 0 0 rgb(255 255 255 / 0.7) inset;
-  background: radial-gradient(circle, rgb(255 255 255 / 0.45), transparent 70%);
+  background: rgb(255 255 255 / 0.28);
 }
 @keyframes fcs-stop-ripple {
-  from { opacity: 1; transform: scale(0.6); }
-  to { opacity: 0; transform: scale(1.6); }
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 
 @keyframes wiggle {
@@ -360,8 +351,8 @@ html.reduce-motion ::after {
 /* --- Boot splash ---------------------------------------------------------------------------------------------- */
 .fcs-splash-floor {
   background-image:
-    linear-gradient(rgb(34 211 238 / 0.22) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(34 211 238 / 0.22) 1px, transparent 1px);
+    linear-gradient(rgb(255 255 255 / 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 0.07) 1px, transparent 1px);
   background-size: 64px 64px;
   transform: perspective(520px) rotateX(64deg);
   transform-origin: 50% 0%;
@@ -376,8 +367,7 @@ html.reduce-motion ::after {
   width: 2px;
   height: 2px;
   border-radius: 9999px;
-  background: rgb(34 211 238 / 0.7);
-  box-shadow: 0 0 6px rgb(34 211 238 / 0.9);
+  background: rgb(255 255 255 / 0.35);
   animation: fcs-float 6s ease-in-out infinite;
 }
 @keyframes fcs-float {
@@ -400,18 +390,14 @@ html.reduce-motion ::after {
 .fcs-splash-agv { animation: fcs-agv-in 1.1s var(--ease-out-soft) both; }
 @keyframes fcs-agv-in { from { transform: translateX(-60px); opacity: 0; } }
 .fcs-splash-word {
-  background: linear-gradient(100deg, #e8edf5 30%, #22d3ee 55%, #7c8cff 80%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: fcs-word 1.4s var(--ease-out-soft) 0.3s both;
+  color: #ededed;
+  animation: fcs-word 1.2s var(--ease-out-soft) 0.3s both;
 }
 @keyframes fcs-word {
-  from { opacity: 0; letter-spacing: 0.02em; background-position: 100% 0; }
-  to { opacity: 1; background-position: 0 0; }
+  from { opacity: 0; letter-spacing: 0.01em; }
+  to { opacity: 1; }
 }
-.fcs-splash-logo { animation: fcs-logo 900ms var(--ease-out-soft) both; filter: drop-shadow(0 0 14px rgb(34 211 238 / 0.55)); }
+.fcs-splash-logo { animation: fcs-logo 900ms var(--ease-out-soft) both; }
 @keyframes fcs-logo { from { opacity: 0; transform: scale(0.7) rotate(-20deg); } }
 
 /* --- Login ambient backdrop ------------------------------------------------------------------------------------ */
@@ -428,8 +414,8 @@ html.reduce-motion ::after {
 }
 .fcs-login-grid {
   background-image:
-    linear-gradient(color-mix(in srgb, var(--fcs-accent) 18%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--fcs-accent) 18%, transparent) 1px, transparent 1px);
+    linear-gradient(color-mix(in srgb, var(--fcs-fg) 6%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--fcs-fg) 6%, transparent) 1px, transparent 1px);
   background-size: 72px 72px;
   transform: perspective(600px) rotateX(66deg);
   transform-origin: 50% 0%;
@@ -440,9 +426,7 @@ html.reduce-motion ::after {
 
 /* Native backdrop (Mica / acrylic) applied by the desktop shell: let it show through the page background. */
 html.vibrant body {
-  background:
-    radial-gradient(1200px 700px at 78% -10%, var(--fcs-bg-glow), transparent 60%),
-    color-mix(in srgb, var(--fcs-bg) 78%, transparent);
+  background: color-mix(in srgb, var(--fcs-bg) 88%, transparent);
 }
 
 /* uPlot charts in the design-system style. */
