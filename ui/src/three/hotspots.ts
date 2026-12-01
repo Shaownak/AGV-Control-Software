@@ -11,6 +11,7 @@ const RULES: [RegExp, Hotspot][] = [
   [/BATTERY|CHARG|POWER|VOLT/, "battery"],
   [/CAMERA|VIDEO/, "camera"],
   [/ESTOP|E-STOP/, "estop"],
+  [/IMU|GYRO/, "imu"],
 ];
 
 export function hotspotFor(code: string): Hotspot | null {
@@ -36,4 +37,5 @@ export const HOTSPOT_LABEL: Record<Hotspot, string> = {
   camera: "Cameras",
   steering: "Steering module",
   estop: "E-stop buttons",
+  imu: "IMU (inside the chassis)",
 };

@@ -40,7 +40,7 @@ const SONARS: [number, number, number][] = [
   [-0.3, -0.12, Math.PI],
 ];
 
-export type Hotspot = "wheel" | "lidar" | "sonar" | "bumper" | "battery" | "camera" | "steering" | "estop";
+export type Hotspot = "wheel" | "lidar" | "sonar" | "bumper" | "battery" | "camera" | "steering" | "estop" | "imu";
 
 /** Live inputs for the moving parts (read every frame; no React re-render). */
 export interface AgvMotion {
@@ -270,7 +270,7 @@ export const AgvModel = memo(function AgvModel({ color, agvId, motion, hotspot =
   return (
     <group>
       {/* Lower chassis with recessed side and end panels */}
-      <mesh geometry={S.g.chassis} material={S.frame} position={[0, (CHASSIS_Y0 + CHASSIS_Y1) / 2, 0]} {...shadow} />
+      <mesh geometry={S.g.chassis} material={m("imu", S.frame)} position={[0, (CHASSIS_Y0 + CHASSIS_Y1) / 2, 0]} {...shadow} />
       <mesh geometry={S.g.sidePanel} material={S.panel} position={[0, 0.19, -(BODY_W / 2 - 0.016)]} />
       <mesh geometry={S.g.sidePanel} material={S.panel} position={[0, 0.19, BODY_W / 2 - 0.016]} />
       <mesh geometry={S.g.endPanel} material={S.panel} position={[-(BODY_L / 2 - 0.016), 0.19, 0]} />

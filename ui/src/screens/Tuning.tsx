@@ -2,8 +2,9 @@
 // (step by step, live plots, proposal -> draft -> save as a new version). Viewing needs any role; saving,
 // rolling back and calibrating need engineer (the backend and the AGV check again).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, History, Lock, LockOpen, Play, RotateCcw, Save, SkipForward, Square, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Check, CircleCheck, History, Lock, LockOpen, Play, RotateCcw, Save, SkipForward, Square, Undo2 } from "lucide-react";
+import { motion } from "motion/react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { useCan } from "../api/permissions";
 import { ApiError, api } from "../api/client";
@@ -14,8 +15,14 @@ import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { queryState } from "../components/ui/state";
 import type { components } from "../generated/api";
+import { Skeleton } from "../design-system/Skeleton";
 import { cn } from "../lib/utils";
 import { toast, useUi } from "../store";
+import type { Hotspot } from "../three/AgvModel";
+import { HOTSPOT_LABEL } from "../three/hotspots";
+import { webglAvailable } from "../three/quality";
+
+const AgvViewer = lazy(() => import("../three/AgvViewer").then((m) => ({ default: m.AgvViewer })));
 import { AgvPicker } from "./Diagnostics";
 import {
   bounds,
@@ -218,14 +225,17 @@ export function ParamsCard({ agvId, canEdit, draft, setDraft }: {
 function LinePlot({ series }: { series: Record<string, [number, number][]> }) {
   const entries = Object.entries(series).filter(([, s]) => s.length > 1);
   if (!entries.length) return null;
-  const w = 480;
-  const h = 160;
+  const w = 640;
+  const h = 240;
   const b = bounds(entries.map(([, s]) => s));
   return (
     <figure aria-label="live plot">
-      <svg viewBox={`0 0 ${w} ${h}`} className="h-40 w-full rounded-md border border-border bg-panel-2">
+      <svg viewBox={`0 0 ${w} ${h}`} className="h-64 w-full rounded-xl border border-border bg-panel-2/60">
+        {[0.25, 0.5, 0.75].map((f) => (
+          <line key={f} x1={0} x2={w} y1={h * f} y2={h * f} stroke="var(--fcs-border)" strokeWidth={1} />
+        ))}
         {entries.map(([name, s], i) => (
-          <polyline key={name} points={polyline(s, b, w, h)} fill="none" stroke={COLORS[i % COLORS.length]} strokeWidth={1.5} />
+          <polyline key={name} points={polyline(s, b, w, h)} fill="none" stroke={COLORS[i % COLORS.length]} strokeWidth={2.2} strokeLinejoin="round" style={{ filter: `drop-shadow(0 0 4px ${COLORS[i % COLORS.length]})` }} />
         ))}
       </svg>
       <figcaption className="mt-1 flex flex-wrap gap-3 text-xs text-muted">
@@ -247,7 +257,7 @@ function WallPlot({ points, line }: { points: [number, number][]; line: [number,
   const [a, b2] = line;
   // plot with +x up (ahead) and +y left, like looking down on the AGV
   return (
-    <svg viewBox={`0 0 ${n} ${n}`} className="h-60 w-60 rounded-md border border-border bg-panel-2" aria-label="wall points">
+    <svg viewBox={`0 0 ${n} ${n}`} className="h-64 w-64 rounded-xl border border-border bg-panel-2/60" aria-label="wall points">
       {points.map(([x, y], i) => <circle key={i} cx={n - py(y)} cy={n - px(x)} r={1.5} fill={COLORS[0]} />)}
       {a && b2 && (
         <line x1={n - py(a[1])} y1={n - px(a[0])} x2={n - py(b2[1])} y2={n - px(b2[0])} stroke={COLORS[1]} strokeWidth={2} />
@@ -257,6 +267,47 @@ function WallPlot({ points, line }: { points: [number, number][]; line: [number,
 }
 
 // ------------------------------------------------------------------ wizards
+
+/** Which part of the AGV each wizard calibrates (3D illustration). */
+const PROCEDURE_PART: Record<string, Hotspot> = {
+  imu_bias: "imu",
+  odometry_linear: "wheel",
+  odometry_angular: "wheel",
+  lidar_offset: "lidar",
+  steering_zero: "steering",
+  motor_step: "wheel",
+  camera_intrinsics: "camera",
+};
+
+const WIZARD_STEPS = ["Take control", "Choose", "Run", "Measure", "Result"];
+
+function WizardSteps({ phase, failed }: { phase: number; failed: boolean }) {
+  return (
+    <ol className="flex items-center gap-1" aria-label="Wizard progress">
+      {WIZARD_STEPS.map((label, i) => {
+        const done = i < phase;
+        const current = i === phase;
+        return (
+          <li key={label} className="flex grow items-center gap-1" aria-current={current ? "step" : undefined}>
+            <span
+              className={cn(
+                "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-semibold transition-colors",
+                done && "border-accent bg-accent text-accent-fg",
+                current && !failed && "border-accent text-accent-strong shadow-[0_0_14px_-2px_var(--fcs-accent-glow)]",
+                current && failed && "border-st-fault text-st-fault",
+                !done && !current && "border-border-strong text-muted",
+              )}
+            >
+              {done ? <Check className="h-3.5 w-3.5" aria-hidden /> : i + 1}
+            </span>
+            <span className={cn("hidden whitespace-nowrap text-xs xl:inline", current ? "text-fg" : "text-muted")}>{label}</span>
+            {i < WIZARD_STEPS.length - 1 && <span className={cn("mx-1 h-0.5 grow rounded-full", done ? "bg-accent" : "bg-border-strong")} aria-hidden />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 function InputsForm({ specs, values, setValues }: {
   specs: InputSpec[];
@@ -294,6 +345,7 @@ function WizardCard({ agvId, canEdit, onProposal }: {
   const [status, setStatus] = useState<CalibrationStatus | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const gl = useMemo(() => webglAvailable(), []);
   const state = useTelemetry((s) => s.agvs[agvId]?.status?.state);
   const sessionRef = useRef(session);
   useEffect(() => {
@@ -382,6 +434,32 @@ function WizardCard({ agvId, canEdit, onProposal }: {
         )}
       </CardHeader>
       <CardContent className="min-h-0 space-y-3 overflow-y-auto text-sm">
+        <WizardSteps phase={!session ? 0 : !status || status.phase === "cancelled" ? 1 : status.phase === "running" || status.phase === "ready" ? 2 : status.phase === "input" ? 3 : status.phase === "done" ? 4 : 2} failed={status?.phase === "failed"} />
+        <div className="relative h-52 overflow-hidden rounded-xl border border-border bg-panel-2/40">
+          {gl ? (
+            <Suspense fallback={<Skeleton className="h-full rounded-none" />}>
+              <AgvViewer agvId={agvId} hotspot={PROCEDURE_PART[procedure] ?? null} className="h-full" label="Part being calibrated" autoRotate={false} />
+            </Suspense>
+          ) : null}
+          <div className="absolute left-3 top-3 rounded-lg border border-border bg-panel-3/85 px-2.5 py-1 text-xs backdrop-blur">
+            Calibrating: <strong>{PROCEDURE_PART[procedure] ? HOTSPOT_LABEL[PROCEDURE_PART[procedure]] : "–"}</strong> · {PROCEDURES.find((p) => p.id === procedure)?.hint}
+          </div>
+        </div>
+        {status?.phase === "done" && (
+          <motion.div
+            className="flex items-center gap-3 rounded-xl border border-st-running/50 bg-st-running/10 p-3 text-st-running"
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ type: "spring", stiffness: 320, damping: 24 }}
+            role="status"
+          >
+            <CircleCheck className="h-8 w-8 shrink-0" aria-hidden />
+            <div>
+              <div className="font-semibold">Calibration complete</div>
+              <div className="text-xs text-muted">Review the proposed values, copy them into the draft, then save a parameter version (rollback stays available).</div>
+            </div>
+          </motion.div>
+        )}
         {!canEdit && <p className="text-muted">Calibration needs the engineer role.</p>}
         {canEdit && !session && (
           <p className="text-muted">
