@@ -317,6 +317,9 @@ export function AgvDetail() {
             ))}
           </div>
           <div className="mt-auto flex flex-wrap gap-2">
+            <Button variant="primary" disabled={disabled} onClick={() => setScreen("drive")}>
+              <Gamepad2 aria-hidden /> Drive manually
+            </Button>
             {st?.state === "PAUSED" ? (
               <Button variant="success" disabled={disabled} onClick={() => void runCommand({ agvId: selected, command: "resume" }, `${agv.name}: resumed`)}>
                 <Play className="h-4 w-4" aria-hidden /> Resume
@@ -326,9 +329,6 @@ export function AgvDetail() {
                 <Pause className="h-4 w-4" aria-hidden /> Pause
               </Button>
             )}
-            <Button variant="primary" disabled={disabled} onClick={() => setScreen("drive")}>
-              <Gamepad2 className="h-4 w-4" aria-hidden /> Drive manually
-            </Button>
             <Button variant="danger" disabled={disabled} onClick={() => void runCommand({ agvId: selected, command: "soft_estop" }, `${agv.name}: soft E-stop latched`)}>
               <OctagonX className="h-4 w-4" aria-hidden /> Soft E-stop
             </Button>

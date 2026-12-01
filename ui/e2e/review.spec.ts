@@ -17,6 +17,7 @@ for (const theme of ["dark", "light"] as const) {
       await page.goto("/?splash=0");
       await page.locator("main#main").waitFor();
       if (screen === "agv" || screen === "tuning" || screen === "diagnostics") await page.getByRole("button", { name: /AGV-02/ }).first().click().catch(() => undefined);
+      if (screen === "fleet") await page.getByTestId("agv-card-1").click();
       await page.waitForTimeout(2500);
       await page.screenshot({ path: `test-results/review/${screen}-${theme}.png`, fullPage: false });
     });

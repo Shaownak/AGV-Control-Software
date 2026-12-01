@@ -16,6 +16,7 @@ import { useUi } from "../store";
 import { AgvGlyph } from "./AgvGlyph";
 import { CameraPanel } from "./CameraPanel";
 import { StatusBadge } from "./StatusBadge";
+import { ActionRow } from "../design-system/Button";
 import { Button } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
 import { ConfirmDialog } from "./ui/dialog";
@@ -111,8 +112,28 @@ export function ContextPanel() {
           </div>
 
           <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                {paused ? (
+                  <Button variant="success" disabled={disabled || estop} onClick={() => cmd("resume")}>
+                    <Play aria-hidden /> Resume
+                  </Button>
+                ) : (
+                  <Button variant="warning" disabled={disabled || st?.state !== "RUNNING_MISSION"} onClick={() => cmd("pause")}>
+                    <Pause aria-hidden /> Pause
+                  </Button>
+                )}
+                <Button variant="danger" disabled={disabled} onClick={() => cmd("soft_estop", {}, `${agv.name}: soft E-stop latched`)}>
+                  <OctagonX aria-hidden /> E-stop
+                </Button>
+              </div>
+              <Button variant="primary" className="w-full" disabled={disabled} onClick={() => setScreen("drive")}>
+                <Gamepad2 aria-hidden /> Manual drive
+              </Button>
+            </div>
+
             <div className="flex items-center justify-center">
-              <ArcGauge value={speed} max={LIMITS.maxSpeedMs} limit={limit} unit="m/s" label="Speed" size={176} />
+              <ArcGauge value={speed} max={LIMITS.maxSpeedMs} limit={limit} unit="m/s" label="Speed" size={150} />
             </div>
             <div className="space-y-1.5 rounded-lg border border-border bg-panel-2/50 p-3">
               <Row label="Mode" value={st?.state === "MANUAL" ? "manual" : st?.mission?.mission_id ? `mission ${st.mission.mission_id}` : (st?.state.toLowerCase().replace("_", " ") ?? "–")} />
@@ -123,45 +144,29 @@ export function ContextPanel() {
               <Row label="Lane / node" value={`${st?.current_lane || "–"} / ${st?.current_node || "–"}`} />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              {paused ? (
-                <Button variant="success" disabled={disabled || estop} onClick={() => cmd("resume")}>
-                  <Play className="h-4 w-4" aria-hidden /> Resume
-                </Button>
-              ) : (
-                <Button variant="warning" disabled={disabled || st?.state !== "RUNNING_MISSION"} onClick={() => cmd("pause")}>
-                  <Pause className="h-4 w-4" aria-hidden /> Pause
-                </Button>
-              )}
-              <Button variant="danger" disabled={disabled} onClick={() => cmd("soft_estop", {}, `${agv.name}: soft E-stop latched`)}>
-                <OctagonX className="h-4 w-4" aria-hidden /> E-stop
-              </Button>
-              <Button
+            <div className="overflow-hidden rounded-lg border border-border divide-y divide-border" role="group" aria-label="More actions">
+              <ActionRow
+                icon={<BatteryCharging aria-hidden />}
+                label="Go to charger"
+                hint={charger ?? "no charger"}
                 disabled={disabled || estop || !charger}
                 title={charger ? `Drive to the nearest charger (${charger})` : "No charger in this AGV's route graph"}
                 onClick={() => charger && cmd("goto_node", { node_id: charger }, `${agv.name}: going to charger ${charger}`)}
-              >
-                <BatteryCharging className="h-4 w-4" aria-hidden /> Go to charger
-              </Button>
-              <Button variant="primary" disabled={disabled} onClick={() => setScreen("drive")}>
-                <Gamepad2 className="h-4 w-4" aria-hidden /> Manual drive
-              </Button>
+              />
               {st?.motion_enabled ? (
-                <Button disabled={disabled} onClick={() => cmd("disable_motion")}>
-                  <PowerOff className="h-4 w-4" aria-hidden /> Disable motion
-                </Button>
+                <ActionRow icon={<PowerOff aria-hidden />} label="Disable motion" disabled={disabled} onClick={() => cmd("disable_motion")} />
               ) : (
-                <Button disabled={disabled || estop} onClick={() => cmd("enable_motion")}>
-                  <Power className="h-4 w-4" aria-hidden /> Enable motion
-                </Button>
+                <ActionRow icon={<Power aria-hidden />} label="Enable motion" disabled={disabled || estop} onClick={() => cmd("enable_motion")} />
               )}
-              <Button
+              <ActionRow
+                icon={<ShieldCheck aria-hidden />}
+                label="Release E-stop"
+                hint={canRelease ? "asks to confirm" : "engineer"}
+                tone={estop && canRelease ? "fault" : undefined}
                 disabled={disabled || !estop || !canRelease}
                 title={canRelease ? "Release the latched E-stop" : "Releasing an E-stop needs an engineer or admin"}
                 onClick={() => setConfirmRelease(true)}
-              >
-                <ShieldCheck className="h-4 w-4" aria-hidden /> Release E-stop
-              </Button>
+              />
             </div>
 
             {(st?.state === "FAULT" || st?.state === "HOMING" || estop) && (

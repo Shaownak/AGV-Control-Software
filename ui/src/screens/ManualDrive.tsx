@@ -321,7 +321,7 @@ export function ManualDrive() {
           </p>
           <Button
             size="lg"
-            variant="danger"
+            variant="dangerSolid"
             className="h-16 px-8 text-lg font-semibold tracking-[0.06em]"
             disabled={!agv?.online}
             onClick={() => agv && void runCommand({ agvId: agv.agv_id, command: "soft_estop" }, `${agv.name}: soft E-stop latched`)}

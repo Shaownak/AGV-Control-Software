@@ -29,7 +29,7 @@ export function ConfirmDialog({ open, title, description, confirmLabel, danger =
               <Button>Cancel</Button>
             </DialogPrimitive.Close>
             <Button
-              variant={danger ? "danger" : "primary"}
+              variant={danger ? "dangerSolid" : "primary"}
               onClick={() => {
                 onConfirm();
                 onOpenChange(false);

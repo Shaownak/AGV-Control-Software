@@ -13,7 +13,7 @@ export function Card({ className, elevation = 1, ...props }: HTMLAttributes<HTML
 export const Panel = Card;
 
 export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex min-h-11 items-center justify-between gap-2 px-4 pt-3", className)} {...props} />;
+  return <div className={cn("flex min-h-12 items-center justify-between gap-3 px-5 pt-4", className)} {...props} />;
 }
 
 export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
@@ -22,7 +22,7 @@ export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingEle
 }
 
 export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("p-4", className)} {...props} />;
+  return <div className={cn("p-5", className)} {...props} />;
 }
 
 /** A thin 1 px divider. */

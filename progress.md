@@ -391,6 +391,15 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   case, selection styles); review capture spec; Playwright route-graph fixture fixed (`from` alias). Unit 116,
   Playwright 32, lint and typecheck clean; baselines and docs screenshots refreshed.
 
+- [x] UI.19 Buttons, sidebar, card layout (user review): one button language - a single monochrome primary per view,
+  neutral secondary buttons (hairline border, 1 px shadow), tinted status actions (pause / resume / soft E-stop: tone
+  text on a faint tone fill), solid red only for hard safety actions (cockpit E-STOP, dangerous confirmations, STOP
+  ALL); consistent icon sizes; `ActionRow` list for secondary card actions. Sidebar rebuilt: grouped sections (Operate,
+  Plan, Maintain, System), icon + label rows (expanded by default, prefs v2 migration), icon-only rail with tooltips
+  when collapsed, quiet filled active pill. Fleet side panel: primary actions first (Pause / E-stop, Manual drive), then
+  speed and facts, then a "More actions" list; AGV Detail hero leads with the primary action. Cards: 20 px padding.
+  Unit 116, Playwright 32, lint and typecheck clean; baselines refreshed.
+
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
 Control", polished light theme, white-label branding), a new shell (frameless window with Mica, custom title bar,

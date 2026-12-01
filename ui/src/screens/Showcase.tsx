@@ -80,7 +80,8 @@ function Column({ theme }: { theme: "dark" | "light" }) {
           <Play className="h-4 w-4" aria-hidden /> Resume
         </Button>
         <Button variant="warning">Pause</Button>
-        <Button variant="danger">E-stop</Button>
+        <Button variant="danger">Soft E-stop</Button>
+        <Button variant="dangerSolid">E-STOP</Button>
         <Button disabled>Disabled</Button>
         <Button size="sm">Small</Button>
         <Button size="lg" variant="primary">

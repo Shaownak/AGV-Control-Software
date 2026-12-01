@@ -60,7 +60,7 @@ export const usePrefs = create<PrefsState>()(
       quality: "auto",
       detectedQuality: null,
       sound: DEFAULT_SOUND,
-      railExpanded: false,
+      railExpanded: true,
       fleetView: "2d",
       splashSeen: false,
       setAccent: (accent) => set({ accent: BRANDING.lockAccent ? BRANDING.defaultAccent : accent }),
@@ -79,7 +79,13 @@ export const usePrefs = create<PrefsState>()(
     }),
     {
       name: "fcs-prefs",
-      version: 1,
+      version: 2,
+      // v2 (UI.19): the sidebar shows labels by default.
+      migrate: (state, version) => {
+        const s = (state ?? {}) as Record<string, unknown>;
+        if (version < 2) s.railExpanded = true;
+        return s as unknown as PrefsState;
+      },
       partialize: (s) => ({
         accent: s.accent,
         reduceMotion: s.reduceMotion,
