@@ -1,5 +1,5 @@
 // Side panel of the Map Studio route editor: tools, properties of the selection, validation, save, publish, versions.
-import { CircleDot, FilePlus2, History as HistoryIcon, MousePointer2, Redo2, Save, Send, Spline, Trash2, Undo2 } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleDot, FilePlus2, History as HistoryIcon, Loader2, MousePointer2, Redo2, Save, Send, Spline, Trash2, TriangleAlert, Undo2 } from "lucide-react";
 import { useState } from "react";
 
 import { useCan } from "../api/permissions";
@@ -33,7 +33,41 @@ const TOOLS: { tool: Tool; label: string; icon: typeof MousePointer2; hint: stri
   { tool: "lane", label: "Lane", icon: Spline, hint: "Click node, then node: a lane (keeps going from the last node; Esc stops)" },
 ];
 
-const input = "h-8 w-full rounded-md border border-border bg-panel-2 px-2 text-sm";
+const input = "h-9 w-full rounded-md border px-2 text-sm";
+
+/** Floating tool palette over the map (design-tool style): tools, node type, undo / redo. */
+export function ToolPalette({ ed }: { ed: RouteEditor }) {
+  const canEdit = useCan("edit_maps");
+  return (
+    <div className="glass-2 absolute left-3 top-3 z-10 flex flex-col items-center gap-1 rounded-xl p-1.5" role="toolbar" aria-label="Route editor tools" aria-orientation="vertical">
+      {TOOLS.map(({ tool, label, icon: Icon, hint }) => (
+        <button
+          key={tool}
+          type="button"
+          onClick={() => ed.setTool(tool)}
+          title={`${label}: ${hint}`}
+          aria-label={label}
+          aria-pressed={ed.tool === tool}
+          disabled={!canEdit}
+          data-sfx="tick"
+          className={cn(
+            "flex h-10 w-10 items-center justify-center rounded-lg transition-colors disabled:opacity-40",
+            ed.tool === tool ? "bg-accent text-accent-fg shadow-[0_0_16px_-4px_var(--fcs-accent-glow)]" : "text-muted hover:bg-panel-3 hover:text-fg",
+          )}
+        >
+          <Icon className="h-5 w-5" aria-hidden />
+        </button>
+      ))}
+      <span className="my-1 h-px w-7 bg-border" aria-hidden />
+      <button type="button" onClick={ed.undo} disabled={!ed.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo" className="flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-panel-3 hover:text-fg disabled:opacity-30">
+        <Undo2 className="h-5 w-5" aria-hidden />
+      </button>
+      <button type="button" onClick={ed.redo} disabled={!ed.canRedo} title="Redo (Ctrl+Y)" aria-label="Redo" className="flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-panel-3 hover:text-fg disabled:opacity-30">
+        <Redo2 className="h-5 w-5" aria-hidden />
+      </button>
+    </div>
+  );
+}
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -237,20 +271,6 @@ export function RouteEditorPanel({ ed, graphIds }: { ed: RouteEditor; graphIds: 
           <CardTitle>Edit</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
-          <div className="flex gap-1">
-            {TOOLS.map(({ tool, label, icon: Icon, hint }) => (
-              <Button key={tool} size="sm" variant={ed.tool === tool ? "primary" : "default"} onClick={() => ed.setTool(tool)} title={hint} aria-pressed={ed.tool === tool} disabled={!canEdit}>
-                <Icon className="h-4 w-4" aria-hidden /> {label}
-              </Button>
-            ))}
-            <span className="flex-1" />
-            <Button size="sm" variant="ghost" onClick={ed.undo} disabled={!ed.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
-              <Undo2 className="h-4 w-4" aria-hidden />
-            </Button>
-            <Button size="sm" variant="ghost" onClick={ed.redo} disabled={!ed.canRedo} title="Redo (Ctrl+Y)" aria-label="Redo">
-              <Redo2 className="h-4 w-4" aria-hidden />
-            </Button>
-          </div>
           {ed.tool === "node" && (
             <Field label="New nodes">
               <select className={input} value={ed.nodeType} onChange={(e) => ed.setNodeType(e.target.value as NodeType)}>
@@ -275,50 +295,62 @@ export function RouteEditorPanel({ ed, graphIds }: { ed: RouteEditor; graphIds: 
           <CardTitle>Check, save, publish</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
-          <ul className="space-y-1 text-xs" aria-label="Validation">
+          <ul className="space-y-1.5 text-xs" aria-label="Validation">
             {[...ed.local, ...serverErrors.filter((e) => !ed.local.includes(e))].map((e) => (
-              <li key={e} className="text-red-400">
-                ✗ {e}
+              <li key={e} className="flex gap-2 rounded-lg border border-st-fault/40 bg-st-fault/10 p-2 text-fg">
+                <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-st-fault" aria-label="Error" />
+                <span>{e}</span>
               </li>
             ))}
             {(ed.server?.warnings ?? []).map((w) => (
-              <li key={w} className="text-st-warning">
-                ! {w}
+              <li key={w} className="flex gap-2 rounded-lg border border-st-warning/40 bg-st-warning/10 p-2 text-fg">
+                <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-st-warning" aria-label="Warning" />
+                <span>{w}</span>
               </li>
             ))}
-            {valid && ed.server && <li className="text-st-running">✓ valid{(ed.graph.nodes?.length ?? 0) === 0 ? " (empty)" : ""}</li>}
+            {valid && ed.server && (
+              <li className="flex items-center gap-2 rounded-lg border border-st-running/40 bg-st-running/10 p-2 text-st-running">
+                <CircleCheck className="h-4 w-4" aria-hidden /> Route graph is valid{(ed.graph.nodes?.length ?? 0) === 0 ? " (empty)" : ""}: ready to save and publish.
+              </li>
+            )}
           </ul>
           <Button className="w-full" variant="primary" disabled={!canEdit || ed.saving || !ed.dirty} onClick={() => void ed.save()}>
             <Save className="h-4 w-4" aria-hidden /> {ed.saving ? "Saving…" : `Save as v${ed.baseVersion + 1}`}
           </Button>
           <div className="space-y-1 border-t border-border pt-2">
             <div className="text-xs text-muted">Publish v{ed.baseVersion || "–"} to:</div>
-            {agvList.map((a) => (
-              <label key={a.agv_id} className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={chosen.has(a.agv_id)}
-                  disabled={!a.online}
-                  onChange={(e) => {
-                    const next = new Set(chosen);
-                    if (e.target.checked) next.add(a.agv_id);
-                    else next.delete(a.agv_id);
-                    setChosen(next);
-                  }}
-                />
-                <span className={cn(!a.online && "text-muted")}>{a.name}</span>
-              </label>
-            ))}
+            {agvList.map((a) => {
+              const res = results.find((r) => r.agvId === a.agv_id);
+              return (
+                <label key={a.agv_id} className="flex min-h-9 items-center gap-2 rounded-md px-1 hover:bg-panel-2/60">
+                  <input
+                    type="checkbox"
+                    checked={chosen.has(a.agv_id)}
+                    disabled={!a.online}
+                    onChange={(e) => {
+                      const next = new Set(chosen);
+                      if (e.target.checked) next.add(a.agv_id);
+                      else next.delete(a.agv_id);
+                      setChosen(next);
+                    }}
+                  />
+                  <span className={cn("grow", !a.online && "text-muted")}>{a.name}</span>
+                  {publishing && chosen.has(a.agv_id) && <Loader2 className="h-4 w-4 animate-spin text-accent-strong" aria-label="Publishing" />}
+                  {!publishing && res && (res.ok ? <CircleCheck className="h-4 w-4 text-st-running" aria-label="Published" /> : <CircleAlert className="h-4 w-4 text-st-fault" aria-label="Failed" />)}
+                </label>
+              );
+            })}
             <Button
               className="w-full"
+              variant="primary"
               disabled={!canEdit || publishing || ed.dirty || !ed.baseVersion || !valid || chosen.size === 0}
               onClick={() => void doPublish()}
               title={ed.dirty ? "Save first" : !valid ? "Fix the errors first" : undefined}
             >
-              <Send className="h-4 w-4" aria-hidden /> Publish to {chosen.size} AGV(s)
+              {publishing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />} {publishing ? "Publishing…" : `Publish to ${chosen.size} AGV(s)`}
             </Button>
             {results.map((r) => (
-              <div key={r.agvId} className={cn("text-xs", r.ok ? "text-st-running" : "text-red-400")}>
+              <div key={r.agvId} className={cn("text-xs", r.ok ? "text-st-running" : "text-st-fault")}>
                 {r.text}
               </div>
             ))}

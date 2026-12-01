@@ -90,7 +90,19 @@ export interface GraphEditorHooks {
   onNodeDrag: (id: string, x: number, y: number, done: boolean) => void;
   /** Click (no drag) on the map: what is under the pointer. */
   onClick: (pick: { x: number; y: number; nodeId: string | null; laneId: string | null }) => void;
+  /** Node / lane ids named by validation problems: drawn in red. */
+  problems?: ReadonlySet<string>;
+  /** Ids named by validation warnings: drawn in amber. */
+  warnings?: ReadonlySet<string>;
 }
+const WARN_COLOR = 0xf59e0b;
+
+const PROBLEM_COLOR = 0xef4444;
+const LOCK_COLOR = 0xa78bfa;
+const PASSING_COLOR = 0x22c55e;
+const GUIDE_COLOR = 0x7c8cff;
+/** Alignment guides appear when the selected node is this close (m) to another node's x or y. */
+const GUIDE_TOL_M = 0.06;
 
 const SELECT_COLOR = 0x22d3ee;
 const TRAIL_COLOR = 0x94a3b8;
@@ -277,8 +289,27 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
           if (!a || !b) continue;
           const [ax, ay] = worldToScreen(view, a.x, a.y);
           const [bx, by] = worldToScreen(view, b.x, b.y);
-          const widthPx = Math.max(2, Math.min(lane.width_m * view.scale * 0.25, 10));
-          graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: widthPx, color: lane.passing_allowed ? 0x22c55e : 0x7c8cff, alpha: 0.35 });
+          const edNow = propsRef.current.editor;
+          const bad = edNow?.problems?.has(lane.id) ?? false;
+          const warn = !bad && (edNow?.warnings?.has(lane.id) ?? false);
+          if (edNow) {
+            // Editor: the lane band drawn to scale (true width), lock zones tinted, passing lanes with green edges.
+            const bandPx = Math.max(2, lane.width_m * view.scale);
+            const bandColor = bad ? PROBLEM_COLOR : warn ? WARN_COLOR : lane.lock_zone_id ? LOCK_COLOR : lane.passing_allowed ? PASSING_COLOR : 0x22d3ee;
+            graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: bandPx, color: bandColor, alpha: lane.lock_zone_id ? 0.22 : 0.12, cap: "round" });
+            if (lane.passing_allowed && bandPx > 8) {
+              const nx = -(by - ay);
+              const ny = bx - ax;
+              const nl = Math.hypot(nx, ny) || 1;
+              const ox = (nx / nl) * (bandPx / 2);
+              const oy = (ny / nl) * (bandPx / 2);
+              graphLayer.moveTo(ax + ox, ay + oy).lineTo(bx + ox, by + oy).moveTo(ax - ox, ay - oy).lineTo(bx - ox, by - oy).stroke({ width: 1.5, color: PASSING_COLOR, alpha: 0.7 });
+            }
+            graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: bad ? 3 : 2, color: bad ? PROBLEM_COLOR : warn ? WARN_COLOR : 0xe6e9ef, alpha: 0.85 });
+          } else {
+            const widthPx = Math.max(2, Math.min(lane.width_m * view.scale * 0.25, 10));
+            graphLayer.moveTo(ax, ay).lineTo(bx, by).stroke({ width: widthPx, color: lane.passing_allowed ? 0x22c55e : 0x7c8cff, alpha: 0.35 });
+          }
           if (lane.direction === "one_way") {
             const mx = (ax + bx) / 2;
             const my = (ay + by) / 2;
@@ -293,6 +324,9 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
         for (const n of gNodes) {
           const [sx, sy] = worldToScreen(view, n.x, n.y);
           const r = n.type === "waypoint" ? (ed ? 5 : 3) : ed ? 8 : 6;
+          const badNode = ed?.problems?.has(n.id) ?? false;
+          const warnNode = !badNode && (ed?.warnings?.has(n.id) ?? false);
+          if (badNode || warnNode) graphLayer.circle(sx, sy, r + 6).stroke({ width: 2.5, color: badNode ? PROBLEM_COLOR : WARN_COLOR, alpha: 0.9 });
           graphLayer.circle(sx, sy, r).fill({ color: NODE_COLORS[n.type ?? "waypoint"] ?? 0x8b95a5 }).stroke({ width: 1, color: 0x000000, alpha: 0.6 });
           if (ed && n.heading != null) {
             graphLayer
@@ -308,6 +342,21 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
           if (ring) {
             const [sx, sy] = worldToScreen(view, ring.x, ring.y);
             graphLayer.circle(sx, sy, 12).stroke({ width: 2.5, color: SELECT_COLOR });
+            // Snapping guides: dashed lines to every node aligned with the selected one.
+            for (const o of gNodes) {
+              if (o.id === ring.id) continue;
+              const [ox, oy] = worldToScreen(view, o.x, o.y);
+              const dashed = (x0: number, y0: number, x1: number, y1: number) => {
+                const len = Math.hypot(x1 - x0, y1 - y0);
+                for (let t = 0; t < len; t += 10) {
+                  const t2 = Math.min(len, t + 5);
+                  graphLayer.moveTo(x0 + ((x1 - x0) * t) / len, y0 + ((y1 - y0) * t) / len).lineTo(x0 + ((x1 - x0) * t2) / len, y0 + ((y1 - y0) * t2) / len);
+                }
+              };
+              if (Math.abs(o.x - ring.x) < GUIDE_TOL_M) dashed(sx, sy, ox, oy);
+              if (Math.abs(o.y - ring.y) < GUIDE_TOL_M) dashed(sx, sy, ox, oy);
+            }
+            graphLayer.stroke({ width: 1.2, color: GUIDE_COLOR, alpha: 0.85 });
           }
           if (sel?.kind === "lane") {
             const lane = (g.lanes ?? []).find((l) => l.id === sel.id);

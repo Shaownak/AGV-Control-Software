@@ -21,12 +21,13 @@ import type { MapMeta } from "../api/types";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { EmptyState, queryState } from "../components/ui/state";
+import { Tabs } from "../design-system/Tabs";
 import { ConfirmDialog } from "../components/ui/dialog";
 import { cn } from "../lib/utils";
 import { FleetMap, type MapPick } from "../map/FleetMap";
 import { useRouteEditor } from "../map/useRouteEditor";
 import { toast, useUi } from "../store";
-import { RouteEditorPanel } from "./RouteEditorPanel";
+import { RouteEditorPanel, ToolPalette } from "./RouteEditorPanel";
 import { describeGoal, goalBody, ID_PATTERN, readFileBase64, summarizePublish, validateImport, type Goal, type ImportForm } from "./mapStudioLogic";
 
 const field = "h-9 w-full rounded-md border border-border bg-panel-2 px-2 text-sm text-fg outline-none focus:border-st-idle";
@@ -429,37 +430,72 @@ export function MapStudio() {
   const mapGraphId = (graphs.data ?? []).find((g) => g.ref_id === effective)?.doc_id ?? null;
   const editor = useRouteEditor(mode === "routes" ? effective : null, mode === "routes" ? mapGraphId : null);
   const editing = mode === "routes" && !!effective;
+  // Ids of nodes / lanes named in validation messages: errors red, warnings amber on the map.
+  const errorText = [...editor.local, ...(editor.server?.errors ?? [])].join(" ");
+  const warnText = (editor.server?.warnings ?? []).join(" ");
+  const editorHooks = useMemo(() => {
+    const idsIn = (text: string) => {
+      const tokens = new Set(text.split(/[^A-Za-z0-9_.-]+/).filter(Boolean));
+      const ids = new Set<string>();
+      for (const n of editor.graph.nodes ?? []) if (tokens.has(n.id)) ids.add(n.id);
+      for (const l of editor.graph.lanes ?? []) if (tokens.has(l.id)) ids.add(l.id);
+      return ids;
+    };
+    return { ...editor.mapHooks, problems: idsIn(errorText), warnings: idsIn(warnText) };
+  }, [editor.mapHooks, editor.graph, errorText, warnText]);
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[19rem_1fr_21rem] gap-3 p-3">
+    <div className="grid h-full min-h-0 grid-cols-[18rem_1fr_22rem] gap-3 p-3">
       <MapList selected={effective} onSelect={setSelected} />
       <div className="flex min-h-0 flex-col gap-2">
         <div className="flex items-center gap-3 text-sm text-muted">
-          <span className="font-medium text-fg">{meta ? `${meta.name || meta.map_id} · v${meta.version}` : "No map selected"}</span>
+          <span className="flex items-center gap-2 rounded-lg border border-border bg-panel-2/60 px-3 py-1.5 font-medium text-fg">
+            <span className="h-2 w-2 rounded-full bg-accent shadow-[0_0_8px_var(--fcs-accent)]" aria-hidden />
+            {meta ? `${meta.name || meta.map_id} · v${meta.version}` : "No map selected"}
+          </span>
+          {meta && (
+            <span className="font-mono text-xs">
+              {meta.size_m[0].toFixed(1)} × {meta.size_m[1].toFixed(1)} m · {meta.resolution_m} m/px
+            </span>
+          )}
           {!editing && graph.data && (
             <span>
               Route graph {graph.data.graph_id} v{graph.data.version}
             </span>
           )}
           <span className="flex-1" />
-          <div className="flex gap-1" role="tablist" aria-label="Map Studio mode">
-            <Button size="sm" role="tab" variant={mode === "maps" ? "primary" : "default"} onClick={() => setMode("maps")} aria-selected={mode === "maps"}>
-              Maps &amp; goals
-            </Button>
-            <Button size="sm" role="tab" variant={mode === "routes" ? "primary" : "default"} onClick={() => setMode("routes")} aria-selected={mode === "routes"} disabled={!effective}>
-              Route editor
-            </Button>
-          </div>
+          <Tabs
+            size="sm"
+            label="Map Studio mode"
+            value={mode}
+            onChange={setMode}
+            items={[
+              { id: "maps", label: "Maps & goals" },
+              { id: "routes", label: "Route editor", disabled: !effective },
+            ]}
+          />
         </div>
-        <FleetMap
-          className="min-h-0 grow"
-          map={effective ? { id: effective, version: meta?.version } : null}
-          graph={editing ? editor.graph : (graph.data ?? null)}
-          goal={editing ? null : goal}
-          onPick={editing ? undefined : (p: MapPick) => setGoal({ x: p.x, y: p.y, theta: p.theta, nodeId: p.nodeId })}
-          editor={editing ? editor.mapHooks : undefined}
-          toolbar={false}
-        />
+        <div className="relative min-h-0 grow">
+          <FleetMap
+            className="h-full"
+            map={effective ? { id: effective, version: meta?.version } : null}
+            graph={editing ? editor.graph : (graph.data ?? null)}
+            goal={editing ? null : goal}
+            onPick={editing ? undefined : (p: MapPick) => setGoal({ x: p.x, y: p.y, theta: p.theta, nodeId: p.nodeId })}
+            editor={editing ? editorHooks : undefined}
+            toolbar={false}
+          />
+          {editing && <ToolPalette ed={editor} />}
+          {editing && (
+            <div className="glass-2 pointer-events-none absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-full px-4 py-1.5 text-xs text-muted">
+              <span>Wheel: zoom</span>
+              <span>Shift-drag: pan</span>
+              <span>0.05 m snap</span>
+              <span className="flex items-center gap-1"><span className="h-1.5 w-4 rounded bg-[#a78bfa]" aria-hidden /> lock zone</span>
+              <span className="flex items-center gap-1"><span className="h-1.5 w-4 rounded border border-[#22c55e]" aria-hidden /> passing</span>
+            </div>
+          )}
+        </div>
       </div>
       {editing ? (
         <RouteEditorPanel ed={editor} graphIds={graphIds} />

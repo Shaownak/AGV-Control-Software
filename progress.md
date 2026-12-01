@@ -365,7 +365,7 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
 - [x] UI.6 3D digital twin: procedural AGV model (live steering/wheels), fleet scene (occupancy floor, lanes with chevrons, pads, lock zones, interpolated AGVs, path ribbons, labels, LiDAR), 2D/3D toggle, fly-to/follow/reset, quality presets with GPU auto-detect, WebGL fallback
 - [x] UI.7 AGV Detail screen: hero 3D, tabs Overview / Cameras / Telemetry (uPlot live charts) / Parameters / Diagnostics / Logs
 - [x] UI.8 Manual Drive cockpit HUD
-- [ ] UI.9 Map Studio editor feel (floating tool palette, validation cards, publish progress)
+- [x] UI.9 Map Studio editor feel (floating tool palette, validation cards, publish progress)
 - [ ] UI.10 Missions visual step timeline (drag and drop, icons, live progress)
 - [ ] UI.11 Tuning wizard (step bar, 3D part highlight, large plots, versions)
 - [ ] UI.12 Diagnostics (health gauge, component list, 3D fault hotspots, fault cards, animated self-test, logs)

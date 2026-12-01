@@ -29,9 +29,14 @@ if (["agv", "drive", "map", "missions", "tuning", "diagnostics", "replay", "sett
   await page.click(`[data-testid=nav-${screen}]`);
   await page.waitForTimeout(3500);
   const tab = process.argv[5];
+  const button = process.argv[6];
   if (tab) {
     await page.getByRole("tab", { name: tab }).click();
     await page.waitForTimeout(3000);
+  }
+  if (button) {
+    await page.getByRole("button", { name: button }).first().click();
+    await page.waitForTimeout(2000);
   }
 }
 await page.screenshot({ path: `${out}/${screen}-${theme}${process.argv[5] ? '-' + process.argv[5] : ''}.png` });
