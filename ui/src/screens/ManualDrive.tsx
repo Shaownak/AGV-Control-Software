@@ -3,7 +3,7 @@
 // sonar, mini-map, dead-man indicator and gamepad status. The control logic is unchanged from P1.6: control lock,
 // 20 Hz teleop, nothing sent without a held dead-man, the AGV stops 300 ms after the last message. STOP ALL stays
 // in the command bar above the cockpit; Exit is always visible.
-import { Box, Factory, Gamepad2, Keyboard, Lock, LockOpen, LogOut, OctagonX, Video } from "lucide-react";
+import { Box, Factory, Gamepad2, Keyboard, Lock, LockOpen, LogOut, OctagonX, Power, Video } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { useAuth } from "../api/auth";
@@ -176,6 +176,10 @@ export function ManualDrive() {
   const v = agv?.status?.velocity;
   const speed = v ? Math.hypot(v.vx ?? 0, v.vy ?? 0) : 0;
   const driving = session !== null && link === "open" && active.deadman;
+  // Motion stays disabled after an E-stop release until someone enables it deliberately (never auto-resumes);
+  // until then the AGV ignores the drive input, so the cockpit says why and offers the switch.
+  const st = agv?.status;
+  const motionOff = !!agv?.online && st?.motion_enabled === false && !st.estop_latched && st.state !== "ESTOP" && st.state !== "FAULT";
   const cameras = agv?.info?.cameras ?? [];
   const gl = webglAvailable();
   const showCamera = view === "camera" && cameras.length > 0 && !!agv?.online;
@@ -249,7 +253,19 @@ export function ManualDrive() {
               <HeadingTape thetaRad={agv.status?.pose?.theta} />
             </div>
           )}
-          <DeadmanPill held={driving} source={active.source} active={session !== null} />
+          <DeadmanPill held={driving} source={active.source} active={session !== null} motionOff={motionOff} />
+          {motionOff && (
+            <div className={hud("flex items-center gap-3 py-1.5 pl-3 pr-1.5")} data-testid="motion-off">
+              <span className="whitespace-nowrap text-sm text-white/85">Motion is off (it stays off after an E-stop release).</span>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => void runCommand({ agvId: agv.agv_id, command: "enable_motion" }, `${agv.name}: motion enabled`)}
+              >
+                <Power className="h-4 w-4" aria-hidden /> Enable motion
+              </Button>
+            </div>
+          )}
           {session && link !== "open" && <p className="rounded-md bg-[#f59e0b]/20 px-2 py-1 text-sm text-[#fcd34d]">Drive link: {link}</p>}
           {stale && agv && <p className="rounded-md bg-black/50 px-2 py-1 text-sm text-white/80">No live data from this AGV.</p>}
         </div>

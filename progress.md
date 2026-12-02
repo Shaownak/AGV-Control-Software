@@ -462,6 +462,13 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   test_control_locks, test_control_integration (server 64 passed); checked live against fake_agv with the on-screen
   stick (re-take after an unclean exit, AGV drove at the 0.15 m/s preset, auto-release back to IDLE).
 
+- [x] FIX.2 Manual drive after an E-stop release (user report: AGV did not move, pill said "Dead-man released"):
+  releasing the E-stop leaves motion disabled by design (never auto-resumes), so the AGV ignored the stick, and
+  Manual Drive did not say why. The cockpit now shows "Motion disabled: enable motion to drive" in the dead-man
+  pill and an "Enable motion" button (deliberate, audited `enable_motion`) while the AGV is online with motion off
+  and no E-stop/fault. No backend or AGV behaviour changed. Unit 120, Playwright 43; checked live against fake_agv
+  (E-stop, release, take control, stick ignored, Enable motion, stick drives).
+
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
 Control", polished light theme, white-label branding), a new shell (frameless window with Mica, custom title bar,

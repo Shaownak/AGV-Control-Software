@@ -147,18 +147,31 @@ export function WheelIndicator({ steeringRad, preset }: { steeringRad: readonly 
   );
 }
 
-export function DeadmanPill({ held, source, active }: { held: boolean; source: string; active: boolean }) {
+/** Dead-man state of the driver. `motionOff`: the AGV has motion disabled (e.g. after an E-stop release), so it
+ * does not move whatever the dead-man does; the pill says so instead of looking like a driver mistake. */
+export function DeadmanPill({ held, source, active, motionOff = false }: { held: boolean; source: string; active: boolean; motionOff?: boolean }) {
+  const blocked = active && motionOff;
   return (
     <div
       className={cn(
         "flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium transition-colors",
-        held ? "border-[#22c55e]/70 bg-[#0f2a18]/85 text-[#bbf7d0]" : "border-white/15 bg-black/60 text-white/80",
+        blocked
+          ? "border-[#f59e0b]/70 bg-[#2a1d06]/85 text-[#fcd34d]"
+          : held
+            ? "border-[#22c55e]/70 bg-[#0f2a18]/85 text-[#bbf7d0]"
+            : "border-white/15 bg-black/60 text-white/80",
       )}
       aria-live="polite"
       data-testid="deadman"
     >
       <Hand className="h-4 w-4" aria-hidden />
-      {!active ? "No control: take control to drive" : held ? `Dead-man held (${source})` : "Dead-man released: AGV stopped"}
+      {!active
+        ? "No control: take control to drive"
+        : blocked
+          ? "Motion disabled: enable motion to drive"
+          : held
+            ? `Dead-man held (${source})`
+            : "Dead-man released: AGV stopped"}
     </div>
   );
 }
