@@ -2481,6 +2481,7 @@
         "summary": "Release Control"
       },
       "post": {
+        "description": "Take the exclusive control lock (safety rule 5: one controller per AGV).\n\nA lock in use (drive socket open, or another user's lock that is not abandoned) is refused. A dead session\nleft on the AGV by an app that closed, reloaded or crashed while driving is released first (audited), so\ncontrol can be taken again; otherwise the AGV would stay in MANUAL, locked to a session nobody holds.",
         "operationId": "acquire_control_api_v1_agvs__agv_id__control_post",
         "parameters": [
           {

@@ -183,12 +183,37 @@ def video(agv_id: int, body: VideoBody, p: UserDep, st: StateDep) -> VideoReply:
 
 @router.post("/agvs/{agv_id}/control", response_model=ControlOut)
 def acquire_control(agv_id: int, p: UserDep, st: StateDep) -> ControlOut:
+    """Take the exclusive control lock (safety rule 5: one controller per AGV).
+
+    A lock in use (drive socket open, or another user's lock that is not abandoned) is refused. A dead session
+    left on the AGV by an app that closed, reloaded or crashed while driving is released first (audited), so
+    control can be taken again; otherwise the AGV would stay in MANUAL, locked to a session nobody holds.
+    """
     held = st.control.holder(agv_id)
     view = st.registry.view(agv_id)
     agv_session = (view or {}).get("status", {}) or {}
-    agv_holder = agv_session.get("control_session", "")
-    if held is not None and held.username != p.username and agv_holder == held.session_id:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"control is held by {held.username}")
+    agv_holder = str(agv_session.get("control_session", "") or "")
+    if held is not None and agv_holder == held.session_id:
+        if st.control.is_live(agv_id):
+            who = "you in another window" if held.username == p.username else held.username
+            raise HTTPException(status.HTTP_409_CONFLICT, f"control is in use by {who}")
+        if held.username != p.username and not st.control.is_abandoned(agv_id, held.session_id):
+            raise HTTPException(status.HTTP_409_CONFLICT, f"control is held by {held.username}")
+    if agv_holder:
+        # Not in use (checked above), or unknown to this backend (e.g. it restarted): a dead session.
+        previous = held.username if held is not None and held.session_id == agv_holder else ""
+        st.store.audit(
+            p.username,
+            p.role.value,
+            "control_takeover",
+            agv_id,
+            {"previous_user": previous, "reason": "session not in use"},
+        )
+        released = run_command(st, p, agv_id, CommandName.RELEASE_CONTROL, {"session_id": agv_holder})
+        if not released.ok:
+            raise HTTPException(status.HTTP_409_CONFLICT, released.message)
+        if held is not None:
+            st.control.clear(agv_id, held.session_id)
     session_id = st.control.new_session_id()
     reply = run_command(st, p, agv_id, CommandName.ACQUIRE_CONTROL, {"session_id": session_id})
     if not reply.ok:

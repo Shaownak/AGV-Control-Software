@@ -124,7 +124,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Acquire Control */
+        /**
+         * Acquire Control
+         * @description Take the exclusive control lock (safety rule 5: one controller per AGV).
+         *
+         *     A lock in use (drive socket open, or another user's lock that is not abandoned) is refused. A dead session
+         *     left on the AGV by an app that closed, reloaded or crashed while driving is released first (audited), so
+         *     control can be taken again; otherwise the AGV would stay in MANUAL, locked to a session nobody holds.
+         */
         post: operations["acquire_control_api_v1_agvs__agv_id__control_post"];
         /** Release Control */
         delete: operations["release_control_api_v1_agvs__agv_id__control_delete"];

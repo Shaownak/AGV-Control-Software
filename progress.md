@@ -453,6 +453,15 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   brand panel (fleet plan with AGVs travelling the loop, three facts) and a left-aligned form (Caps Lock hint, inline
   validation, single focus ring on fields). Desktop window checked by the user on the 1280x800 @150 % laptop (2026-12-02).
 
+- [x] FIX.1 Manual control could not be taken again (user report): when the app closed, reloaded or crashed while
+  driving, the AGV stayed in MANUAL locked to the dead session and every new Take control got 409, even for the same
+  user. Backend now tracks open drive sockets per control lock: a lock in use (socket open, or another user's lock
+  idle < `control_idle_release_s` = 10 s) is still refused (rule 5); a dead session on the AGV (own, abandoned or
+  unknown after a backend restart) is released first (audit `control_takeover`); a lock left without a drive socket
+  for 10 s is released by the backend (audit `control_auto_release`) so the AGV returns to IDLE. Tests:
+  test_control_locks, test_control_integration (server 64 passed); checked live against fake_agv with the on-screen
+  stick (re-take after an unclean exit, AGV drove at the 0.15 m/s preset, auto-release back to IDLE).
+
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
 Control", polished light theme, white-label branding), a new shell (frameless window with Mica, custom title bar,

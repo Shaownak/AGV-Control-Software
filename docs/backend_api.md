@@ -33,7 +33,7 @@ the same table (`ui/src/api/permissions.ts`).
 | `PATCH /agvs/{id}` · `DELETE /agvs/{id}` | rename / deregister (admin) |
 | `POST /agvs/{id}/commands` `{command, params}` | forwards a fleet API command (§3 of fleet_api.md), returns `CommandReply` |
 | `POST /fleet/stop-all` | soft E-stop for every AGV (fleet broadcast + per-AGV command) |
-| `POST /agvs/{id}/control` · `DELETE /agvs/{id}/control` | acquire / release the manual-control lock → `session_id` |
+| `POST /agvs/{id}/control` · `DELETE /agvs/{id}/control` | acquire / release the manual-control lock → `session_id`. 409 while the holder has a drive socket open, or another user's lock is less than `control_idle_release_s` (10 s) idle. A session left on the AGV by an app that closed, reloaded or crashed is released first (audit `control_takeover`); a lock with no drive socket for `control_idle_release_s` is released by the backend (audit `control_auto_release`), so the AGV leaves MANUAL |
 | `GET /maps` · `GET /maps/{id}[?version]` · `GET /maps/{id}/versions` · `GET /maps/{id}/image` (PNG) · `POST /maps/import` (base64 image + resolution/origin) · `DELETE /maps/{id}` · `POST /maps/{id}/publish` `{agv_ids, version?, force?, activate=true}` | maps (P1.7) |
 | `POST /agvs/{id}/mapping/start` · `POST /agvs/{id}/mapping/stop` `{map_id, name}` | SLAM on an AGV; stop downloads the saved map and stores it as a new PC version |
 | `GET /route-graphs` · `GET /route-graphs/{id}[?version]` · `GET /route-graphs/{id}/versions` · `POST /route-graphs/validate` `{doc}` · `PUT /route-graphs/{id}` `{doc, base_version?}` · `DELETE /route-graphs/{id}` · `POST /route-graphs/{id}/publish` | route graphs (validated incl. free-space check against the referenced map) |

@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import math
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from fleet_api.limits import clamp_velocity
-from fleet_api.models import AgvState, TeleopMsg
+from fleet_api.models import AgvState, CommandName, TeleopMsg
 
 from ..security import Principal
 from ..state import AppState
+from .agvs import run_command
 from .deps import principal_from_token
 
 log = logging.getLogger(__name__)
@@ -20,6 +22,9 @@ router = APIRouter()
 WS_POLICY_VIOLATION = 1008
 WS_UNAUTHORIZED = 4401
 WS_FORBIDDEN = 4403
+IDLE_CHECK_MARGIN_S = 0.5  # wait a little past the idle limit before checking the lock again
+
+_release_tasks: set[asyncio.Task[None]] = set()  # strong references until each task finishes
 
 
 def _state(ws: WebSocket) -> AppState:
@@ -77,6 +82,7 @@ async def teleop(ws: WebSocket, agv_id: int) -> None:
         await ws.close(code=WS_FORBIDDEN, reason="you do not hold the control lock for this AGV")
         return
     st.store.audit(p.username, p.role.value, "teleop_start", agv_id, {"session_id": session_id})
+    st.control.attach(agv_id, session_id)
     lim = st.limits
     seq = 0
     try:
@@ -87,6 +93,7 @@ async def teleop(ws: WebSocket, agv_id: int) -> None:
             if not st.control.check(agv_id, session_id, p.username):
                 await ws.close(code=WS_FORBIDDEN, reason="control lock lost")
                 break
+            st.control.touch(agv_id, session_id)
             view = st.registry.view(agv_id) or {}
             status = view.get("status") or {}
             if (
@@ -126,3 +133,23 @@ async def teleop(ws: WebSocket, agv_id: int) -> None:
         st.store.audit(
             p.username, p.role.value, "teleop_end", agv_id, {"session_id": session_id, "messages": seq}
         )
+        st.control.detach(agv_id, session_id)
+        task = asyncio.create_task(_release_if_abandoned(st, p, agv_id, session_id))
+        _release_tasks.add(task)
+        task.add_done_callback(_release_tasks.discard)
+
+
+async def _release_if_abandoned(st: AppState, p: Principal, agv_id: int, session_id: str) -> None:
+    """After the last drive socket closed: if the holder neither reconnected nor released within the idle
+    limit (app closed, reloaded or crashed), release the lock so the AGV leaves MANUAL (audited as holder).
+    """
+    await asyncio.sleep(st.control.idle_release_s + IDLE_CHECK_MARGIN_S)
+    if not st.control.is_abandoned(agv_id, session_id):
+        return
+    st.store.audit(p.username, p.role.value, "control_auto_release", agv_id, {"session_id": session_id})
+    try:
+        params = {"session_id": session_id}
+        await asyncio.to_thread(run_command, st, p, agv_id, CommandName.RELEASE_CONTROL, params)
+    except HTTPException as exc:  # AGV offline or did not answer; the lock is dropped either way
+        log.warning("auto-release of AGV %s control failed: %s", agv_id, exc.detail)
+    st.control.clear(agv_id, session_id)

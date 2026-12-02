@@ -48,7 +48,7 @@ def build_state(settings: Settings) -> AppState:
         hub=hub,
         fleet=fleet,
         tokens=tokens,
-        control=ControlLocks(),
+        control=ControlLocks(settings.control_idle_release_s),
         limits=SafetyLimits(),
         maps=maps,
         docs=DocStore(db, maps),

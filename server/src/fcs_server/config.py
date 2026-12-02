@@ -53,6 +53,9 @@ class Settings(BaseModel):
     offline_timeout_s: float = Field(default=3.0, gt=0)  # no status for this long = OFFLINE
     ws_event_queue: int = Field(default=1000, ge=10)  # per WebSocket client, oldest dropped first
     pc_heartbeat_hz: float = Field(default=1.0, gt=0, le=10)
+    # Manual control: a control lock with no open drive socket for this long (app closed, reloaded or crashed
+    # without releasing) is released, so the AGV returns to IDLE and can be taken again (rule 5 still holds).
+    control_idle_release_s: float = Field(default=10.0, gt=0, le=300)
 
     # AGV journal upload and sync (P4.2)
     journal_sync_s: float = Field(
