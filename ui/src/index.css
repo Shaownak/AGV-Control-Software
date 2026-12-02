@@ -216,6 +216,10 @@ kbd {
   box-shadow: 0 0 0 3px var(--fcs-accent-soft);
   outline: none;
 }
+/* Fields already show focus (border + soft ring): no second outline on top. */
+:where(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea):focus-visible {
+  outline: none;
+}
 /* Selects: the native arrow replaced by a quiet chevron, same height rhythm as the fields. */
 :where(select:not([multiple])) {
   appearance: none;
@@ -372,6 +376,10 @@ html.reduce-motion ::after {
 @keyframes fcs-floor {
   to { background-position: 0 64px, 0 64px; }
 }
+.fcs-splash-vignette {
+  background: radial-gradient(ellipse 60% 50% at 50% 42%, rgb(255 255 255 / 0.045), transparent 70%),
+    radial-gradient(ellipse at center, transparent 55%, rgb(0 0 0 / 0.6));
+}
 .fcs-particles span {
   position: absolute;
   width: 2px;
@@ -433,6 +441,17 @@ html.reduce-motion ::after {
   animation: fcs-floor-slow 9s linear infinite;
 }
 @keyframes fcs-floor-slow { to { background-position: 0 72px, 0 72px; } }
+
+/* Login brand panel: a small plan with AGVs travelling the loop (CSS offset-path, no WebGL before sign-in). */
+.fcs-loop-agv {
+  offset-path: path("M70,52 H350 Q370,52 370,72 V188 Q370,208 350,208 H70 Q50,208 50,188 V72 Q50,52 70,52 Z");
+  offset-rotate: auto;
+  offset-distance: var(--o, 0%);
+  animation: fcs-loop 22s linear infinite;
+}
+/* Starts at each AGV's own spot on the loop (closed path: distances past 100 % wrap around). */
+@keyframes fcs-loop { from { offset-distance: var(--o, 0%); } to { offset-distance: calc(var(--o, 0%) + 100%); } }
+@media (prefers-reduced-motion: reduce) { .fcs-loop-agv { animation: none; } }
 
 /* Native backdrop (Mica / acrylic) applied by the desktop shell: let it show through the page background. */
 html.vibrant body {

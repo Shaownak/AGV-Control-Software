@@ -1,7 +1,6 @@
 // Cinematic boot splash (UI.4). Plays once per app start (cold start), shows REAL startup progress (bootSteps.ts),
 // can be skipped with a click or any key, and never waits longer than the work (plus a short minimum so the reveal
 // reads). A critical alarm ends it at once so it can never hide one.
-import { AlertTriangle, Check, Loader2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
@@ -71,6 +70,10 @@ export function Splash() {
   }, [critical]);
 
   const allDone = steps.every((s) => s.state === "done" || s.state === "warn");
+  const finished = steps.filter((s) => s.state === "done" || s.state === "warn").length;
+  const pct = Math.round((100 * finished) / Math.max(1, steps.length));
+  const current = steps.find((s) => s.state === "active");
+  const warn = steps.find((s) => s.state === "warn");
   return (
     <AnimatePresence>
       {!leaving && (
@@ -93,15 +96,11 @@ export function Splash() {
           )}
           {/* Perspective grid floor + soft horizon glow + drifting particles. */}
           <div className="fcs-splash-floor pointer-events-none absolute inset-x-[-20%] bottom-[-10%] h-[60%]" aria-hidden />
-          <div className="fcs-particles pointer-events-none absolute inset-0" aria-hidden>
-            {Array.from({ length: 24 }, (_, i) => (
-              <span key={i} style={{ left: `${(i * 37) % 100}%`, top: `${(i * 53) % 90}%`, animationDelay: `${(i % 8) * 0.4}s` }} />
-            ))}
-          </div>
+          <div className="fcs-splash-vignette pointer-events-none absolute inset-0" aria-hidden />
 
           <div className="relative flex flex-col items-center">
             <SplashAgv lit={allDone || steps[2]?.state === "done"} />
-            <div className="fcs-sweep -mt-2 flex items-center gap-4 px-6 py-2">
+            <div className="fcs-sweep mt-2 flex items-center gap-4 px-6 py-2">
               <BrandMark className="fcs-splash-logo h-12 w-12 text-[#ededed]" />
               <div>
                 <div className="fcs-splash-word text-[2.6rem] font-semibold leading-none tracking-[-0.045em]">{BRANDING.wordmark.title}</div>
@@ -109,36 +108,29 @@ export function Splash() {
               </div>
             </div>
 
-            <ol className="mt-10 w-80 space-y-2.5" aria-label="Startup progress">
-              {steps.map((s, i) => (
-                <motion.li
-                  key={s.id}
-                  className="flex items-center gap-3 text-sm"
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: s.state === "pending" ? 0.4 : 1, x: 0 }}
-                  transition={{ delay: 0.5 + i * 0.08, duration: MOTION.base }}
-                >
-                  <span
-                    className={cn(
-                      "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
-                      s.state === "done" && "border-[#ededed] bg-[#ededed] text-[#0a0a0a]",
-                      s.state === "warn" && "border-[#f59e0b] text-[#f59e0b]",
-                      s.state === "active" && "border-white/50 text-white",
-                      s.state === "pending" && "border-white/20",
-                    )}
-                  >
-                    {s.state === "done" && <Check className="h-3 w-3" aria-hidden />}
-                    {s.state === "warn" && <AlertTriangle className="h-3 w-3" aria-hidden />}
-                    {s.state === "active" && <Loader2 className="h-3 w-3 animate-spin" aria-hidden />}
-                  </span>
-                  <span className={cn(s.state === "done" ? "text-[#ededed]" : "text-[#a3a3a3]")}>{s.label}</span>
-                  {s.detail && <span className="ml-auto text-xs text-[#8a8a8a]">{s.detail}</span>}
-                  <span className="sr-only">{s.state === "done" ? "done" : s.state === "warn" ? "warning" : s.state === "active" ? "in progress" : "waiting"}</span>
-                </motion.li>
+            {/* One fine progress line with the current step, instead of a checklist. */}
+            <div className="mt-12 w-[18rem]">
+              <div className="flex items-baseline justify-between text-[12.5px]">
+                <span className={cn("truncate", warn ? "text-[#f5b14c]" : "text-[#9a9a9a]")}>{warn ? `${warn.label}: ${warn.detail ?? "check"}` : current ? current.label : "Ready"}</span>
+                <span className="font-mono tabular-nums text-[#6f6f6f]">{pct}%</span>
+              </div>
+              <div className="mt-2.5 h-[2px] overflow-hidden rounded-full bg-white/[0.07]">
+                <motion.div className="h-full rounded-full bg-[#ededed]" initial={{ width: "4%" }} animate={{ width: `${Math.max(4, pct)}%` }} transition={{ duration: 0.5, ease: MOTION.ease }} />
+              </div>
+            </div>
+            <ol className="sr-only" aria-label="Startup progress">
+              {steps.map((s) => (
+                <li key={s.id}>
+                  {s.label}: {s.state === "done" ? "done" : s.state === "warn" ? "warning" : s.state === "active" ? "in progress" : "waiting"}
+                  {s.detail ? ` (${s.detail})` : ""}
+                </li>
               ))}
             </ol>
           </div>
-          <div className="absolute bottom-6 text-xs text-[#737373]">Click or press any key to skip</div>
+          <div className="absolute inset-x-0 bottom-6 flex items-center justify-between px-8 text-[11.5px] text-[#5f5f5f]">
+            <span>{BRANDING.siteName}</span>
+            <span>Click or press any key to skip</span>
+          </div>
         </motion.div>
       )}
     </AnimatePresence>

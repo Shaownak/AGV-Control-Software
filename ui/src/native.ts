@@ -58,3 +58,14 @@ export async function windowEffect(): Promise<WindowEffect> {
     return "none";
   }
 }
+
+/** Tell the desktop shell the first frame is painted: it shows the (initially hidden) window. No-op in a browser. */
+export async function appReady(): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("app_ready");
+  } catch {
+    /* the shell shows the window by itself after a few seconds */
+  }
+}

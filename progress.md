@@ -445,6 +445,14 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   status dots with a white rim, heading beam, chevron and contact shadow (real footprint when zoomed in); names in
   pills with a status dot, placed without overlap (selected first). Unit 119, Playwright 43.
 
+- [x] UI.28 Startup window and sign-in (user review): the desktop window starts hidden, is sized to the monitor's work
+  area (1600x960 centred when it fits with margin, else maximized; was 1600x960 always, hanging over a 1280x800 @150 %
+  screen) and is shown once the first frame has painted (`app_ready`, 4 s fallback). Splash: AGV illustration scaled
+  to the screen and no longer clipped by its box, one fine progress line with the current step (checklist kept for
+  screen readers), vignette instead of particles, site and skip hint in the footer. Sign-in: split layout with a dark
+  brand panel (fleet plan with AGVs travelling the loop, three facts) and a left-aligned form (Caps Lock hint, inline
+  validation, single focus ring on fields). Needs a check on the real desktop window.
+
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
 Control", polished light theme, white-label branding), a new shell (frameless window with Mica, custom title bar,

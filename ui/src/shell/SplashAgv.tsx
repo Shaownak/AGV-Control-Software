@@ -51,7 +51,12 @@ export function SplashAgv({ lit }: { lit: boolean }) {
   const [towerX, towerY] = iso(36, 36, 450);
   const [shadowX, shadowY] = iso(300, 225, 0);
   return (
-    <svg viewBox="0 0 400 300" className="fcs-splash-agv h-[300px] w-[400px]" aria-hidden>
+    <svg
+      viewBox="-50 -80 500 440"
+      overflow="visible"
+      className="fcs-splash-agv aspect-[500/440] h-[clamp(170px,30vh,250px)]"
+      aria-hidden
+    >
       <defs>
         <linearGradient id="sp-top" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#3a3a3a" />

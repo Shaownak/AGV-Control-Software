@@ -6,10 +6,18 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use std::sync::Mutex;
 
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, LogicalSize, Manager, WebviewWindow};
 
 const MAIN_WINDOW: &str = "main";
 const KIOSK_FLAG: &str = "--kiosk";
+/// Preferred window size (logical px) on a screen with room for it; smaller screens get a maximized window.
+const PREFERRED_W: f64 = 1600.0;
+const PREFERRED_H: f64 = 960.0;
+/// Free space (logical px) the preferred size must leave around it, else the window is maximized.
+const SCREEN_MARGIN: f64 = 48.0;
+/// The window starts hidden and is shown once the page has painted (`app_ready`); this is the fallback (ms) in case
+/// the page never reports, so the window can never stay invisible.
+const SHOW_FALLBACK_MS: u64 = 4000;
 
 /// Which native backdrop was applied: "mica", "acrylic" or "none" (the UI makes its background translucent only when
 /// one was applied, so the window never ends up see-through).
@@ -37,6 +45,37 @@ fn apply_backdrop(_w: &WebviewWindow) -> &'static str {
     "none"
 }
 
+/// Size the window for the monitor it opens on (work area, i.e. without the taskbar): the preferred size centred when
+/// it fits, otherwise maximized, so the window never hangs over the screen edges (e.g. 1280x800 at 150 % scaling).
+fn fit_to_monitor(w: &WebviewWindow) {
+    let monitor = match w.current_monitor() {
+        Ok(Some(m)) => Some(m),
+        _ => w.primary_monitor().ok().flatten(),
+    };
+    let Some(m) = monitor else { return };
+    let scale = m.scale_factor();
+    let work = m.work_area();
+    let (ww, wh) = (f64::from(work.size.width) / scale, f64::from(work.size.height) / scale);
+    if ww < PREFERRED_W + SCREEN_MARGIN || wh < PREFERRED_H + SCREEN_MARGIN {
+        let _ = w.maximize();
+    } else {
+        let _ = w.set_size(LogicalSize::new(PREFERRED_W, PREFERRED_H));
+        let _ = w.center();
+    }
+}
+
+/// The page has painted its first frame (the boot splash): show the window now, so no blank or see-through frame
+/// ever appears on screen.
+#[tauri::command]
+fn app_ready(app: AppHandle) {
+    if let Some(w) = app.get_webview_window(MAIN_WINDOW) {
+        if !w.is_visible().unwrap_or(true) {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(MAIN_WINDOW) {
         let _ = w.show();
@@ -49,9 +88,15 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(WindowEffect(Mutex::new("none")))
-        .invoke_handler(tauri::generate_handler![window_effect])
+        .invoke_handler(tauri::generate_handler![window_effect, app_ready])
         .setup(|app| {
             if let Some(w) = app.get_webview_window(MAIN_WINDOW) {
+                fit_to_monitor(&w);
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(SHOW_FALLBACK_MS));
+                    app_ready(handle);
+                });
                 let fx = apply_backdrop(&w);
                 if let Ok(mut g) = app.state::<WindowEffect>().0.lock() {
                     *g = fx;

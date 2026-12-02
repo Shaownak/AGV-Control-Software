@@ -19,6 +19,7 @@
         "minWidth": 1200,
         "minHeight": 720,
         "center": true,
+        "visible": false,
         "decorations": false,
         "transparent": true,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
