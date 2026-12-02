@@ -451,7 +451,7 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   to the screen and no longer clipped by its box, one fine progress line with the current step (checklist kept for
   screen readers), vignette instead of particles, site and skip hint in the footer. Sign-in: split layout with a dark
   brand panel (fleet plan with AGVs travelling the loop, three facts) and a left-aligned form (Caps Lock hint, inline
-  validation, single focus ring on fields). Needs a check on the real desktop window.
+  validation, single focus ring on fields). Desktop window checked by the user on the 1280x800 @150 % laptop (2026-12-02).
 
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
