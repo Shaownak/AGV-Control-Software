@@ -20,6 +20,14 @@ def _setup(context: LaunchContext) -> list:
         value = LaunchConfiguration(key).perform(context)
         if value:
             params[key] = value
+    for key in ("cameras", "devices"):  # comma separated; empty = node defaults (the AGV's two C260)
+        items = [v.strip() for v in LaunchConfiguration(key).perform(context).split(",") if v.strip()]
+        if items:
+            params[key] = items
+    for key in ("width", "height"):
+        value = LaunchConfiguration(key).perform(context)
+        if value:
+            params[key] = int(value)
     actions: list = []
     if LaunchConfiguration("mediamtx").perform(context).lower() == "true":
         actions.append(ExecuteProcess(cmd=["mediamtx", os.path.join(share, "config", "mediamtx.yml")],
@@ -38,6 +46,10 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("mediamtx", default_value="true", description="start the MediaMTX video server"),
         DeclareLaunchArgument("detector", default_value="", description="auto | hailo | cpu | none (default auto)"),
         DeclareLaunchArgument("hailo_model", default_value="", description="HEF path (default /data/models/...)"),
+        DeclareLaunchArgument("cameras", default_value="", description="camera names 'front,rear' (default both)"),
+        DeclareLaunchArgument("devices", default_value="", description="V4L2 devices, one per camera"),
+        DeclareLaunchArgument("width", default_value="", description="capture width (default 1280)"),
+        DeclareLaunchArgument("height", default_value="", description="capture height (default 720)"),
         DeclareLaunchArgument("cpu_model", default_value="", description="ONNX path (default /data/models/...)"),
         OpaqueFunction(function=_setup),
     ])

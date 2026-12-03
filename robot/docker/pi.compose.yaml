@@ -1,6 +1,6 @@
 # AGV stack on the Raspberry Pi 5 (copy to the Pi with the image; see deploy/pi/README.md).
 #   docker compose -f pi.compose.yaml up -d
-# Site values go in a .env file next to this file: AGV_ID, NAV_MODE, MAP_YAML, FLEET_API_LISTEN.
+# Site values go in a .env file next to this file: AGV_ID, ROBOT_TYPE, NAV_MODE, MAP_YAML, FLEET_API_LISTEN.
 name: fcs-agv
 
 services:
@@ -11,6 +11,7 @@ services:
     ipc: host
     environment:
       AGV_ID: ${AGV_ID:-1}
+      ROBOT_TYPE: ${ROBOT_TYPE:-agv}  # agv | testbot (skid-steer test bot, docs/testbot.md)
       NAV_MODE: ${NAV_MODE:-localization}
       MAP_YAML: ${MAP_YAML:-}
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}

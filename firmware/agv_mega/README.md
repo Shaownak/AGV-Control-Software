@@ -36,6 +36,14 @@ Native tests need a host GCC. On Windows: `winget install --id BrechtSanders.Win
 (portable, no admin), then open a new terminal. `.\scripts\test.ps1` runs format check, native tests and the
 Mega build together.
 
+## Test bot build (`env:testbot`)
+
+`pio run -e testbot -t upload` builds `src/testbot/main.cpp` instead of `src/main.cpp`: a small skid-steer bot with
+two IBT-2 (BTS7960) H-bridges (pins in `include/pins_testbot.h`), 115200 baud. It reuses the protocol, the
+safety monitor (heartbeat watchdog, latching faults, MOTION_ENABLE) and the config store; the bridges' enable pins
+take the contactor's place, and `lib/fcs_logic/fcs_drive` (native-tested) turns `WHEEL_DUTY` into PWM with a
+200 ms command timeout. No steering, sonars, bumpers, IMU, battery monitor or lights. Full guide: docs/testbot.md.
+
 ## Parameters
 
 - **Runtime (from the Pi, `CONFIG_SET`):** keys 1–27 in `docs/serial_protocol.md` §5. Hardware-dependent keys

@@ -5,6 +5,10 @@
 
 # Arduino Mega 2560 (genuine board: 2341:0042; CH340 clones: 1a86:7523)
 SUBSYSTEM=="tty", ATTRS{idVendor}=="2341", ATTRS{idProduct}=="0042", SYMLINK+="agv_mega", MODE="0660", GROUP="dialout"
+# Older genuine Mega 2560 (2341:0010) and CH340 clones (1a86:7523, common on hobby boards, e.g. the test bot).
+# The CH340 line matches any CH340 adapter: keep it the only CH340 device on the Pi, or match on KERNELS==.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2341", ATTRS{idProduct}=="0010", SYMLINK+="agv_mega", MODE="0660", GROUP="dialout"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="agv_mega", MODE="0660", GROUP="dialout"
 # RPLIDAR A2M12 (Silicon Labs CP210x)
 SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="agv_lidar", MODE="0660", GROUP="dialout"
 # USB-RS485 adapter for the M0601 hub motors. TODO(hardware): adapter model unknown; FTDI FT232R shown.

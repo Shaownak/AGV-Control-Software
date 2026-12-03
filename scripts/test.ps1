@@ -71,7 +71,7 @@ if (Test-Wanted "firmware") {
     Write-Host "==> firmware: clang-format" -ForegroundColor Cyan
     & $clang --dry-run --Werror @sources
     if ($LASTEXITCODE -ne 0) { $failed.Add("firmware: clang-format") }
-    foreach ($step in @(@("test", "-e", "native"), @("run", "-e", "mega"))) {
+    foreach ($step in @(@("test", "-e", "native"), @("run", "-e", "mega"), @("run", "-e", "testbot"))) {
         Write-Host "==> firmware: pio $($step -join ' ')" -ForegroundColor Cyan
         Push-Location (Join-Path $root $fw)
         try {

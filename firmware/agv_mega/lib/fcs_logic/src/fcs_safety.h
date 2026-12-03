@@ -56,6 +56,7 @@ struct SafetyInputs {
   bool both_homed = false;
   bool homing_failed = false;
   bool config_valid = false;
+  bool battery_fitted = true;  // false on the test bot (no INA226): no BATTERY_MON fault for a missing monitor
   bool battery_valid = false;
   uint16_t battery_mv = 0;
   bool imu_ok = true;

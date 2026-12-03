@@ -32,6 +32,7 @@ packet:   msg_id:u8 | seq:u8 | len:u8 | payload[len] | crc16:u16le
 | 0x07 | `FAULT_CLEAR` | `fault_mask:u32` | on operator request |
 | 0x08 | `HELLO` | `protocol_version:u8` | on connect, until `HELLO_ACK` |
 | 0x09 | `CONFIG_GET` | `key:u8` | on request |
+| 0x0A | `WHEEL_DUTY` | `duty_permille[2]:i16` (0 = left, 1 = right side; -1000..1000, + = forward) | **test bot only** (firmware `env:testbot`, docs/testbot.md): on change and every 50 ms; the Mega zeroes the PWM after 200 ms without one. The AGV firmware ignores it. |
 
 The velocity in `HEARTBEAT` is the commanded body velocity; the Mega uses it to decide "moving" and which
 sonars face the direction of travel for the sonar stop rule.

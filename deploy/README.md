@@ -61,6 +61,8 @@ the stack; Docker restarts it at every boot. Devices that are not connected yet 
 
 Then, from the PC: publish the map, route graph, missions and the site roster to the AGV (Map Studio, Settings).
 
+Test bot (small skid-steer robot for manual-drive tests, docs/testbot.md): same image, `--robot-type testbot`.
+
 ## Backup and restore
 
 | What | Backup | Restore |

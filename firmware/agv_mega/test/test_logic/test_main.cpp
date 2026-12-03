@@ -5,6 +5,7 @@
 #include <unity.h>
 
 #include "fcs_config.h"
+#include "fcs_drive.h"
 #include "fcs_io.h"
 #include "fcs_safety.h"
 #include "fcs_sonar.h"
@@ -274,6 +275,86 @@ static void test_sensor_conversions() {
   TEST_ASSERT_EQUAL(25000, ina_power_mw(1000, 1000));
 }
 
+// ------------------------------------------------------------------ test bot drive gate
+
+static void test_drive_zero_unless_enabled_and_fresh() {
+  DriveGate g;
+  g.update(0, true);
+  TEST_ASSERT_EQUAL_INT16(0, g.duty(0));  // no command yet
+  g.on_command(0, 400, -400);
+  g.update(0, false);
+  TEST_ASSERT_EQUAL_INT16(0, g.duty(0));  // not enabled
+  g.update(100, true);
+  TEST_ASSERT_EQUAL_INT16(0, g.duty(0));  // command dropped while disabled: a new one is needed
+  for (uint32_t t = 100; t <= 400; t += 10) {
+    g.on_command(t, 400, -400);
+    g.update(t, true);
+  }
+  TEST_ASSERT_EQUAL_INT16(400, g.duty(0));
+  TEST_ASSERT_EQUAL_INT16(-400, g.duty(1));
+  g.update(601, true);  // 201 ms after the last command: stale -> zero at once
+  TEST_ASSERT_EQUAL_INT16(0, g.duty(0));
+  TEST_ASSERT_EQUAL_INT16(0, g.duty(1));
+}
+
+static void test_drive_timeout_boundary() {
+  DriveGate g;
+  g.on_command(1000, 100, 100);
+  for (uint32_t t = 1000; t <= 1200; t += 10) g.update(t, true);
+  TEST_ASSERT_EQUAL_INT16(100, g.duty(0));  // exactly 200 ms: still fresh
+  g.update(1201, true);
+  TEST_ASSERT_EQUAL_INT16(0, g.duty(0));
+}
+
+static void test_drive_slew_and_clamp() {
+  DriveParams p;
+  p.max_duty_permille = 600;
+  p.slew_permille_per_s = 1000;  // 1 permille per ms
+  DriveGate g(p);
+  g.update(0, true);
+  g.on_command(0, 1000, -1000);
+  g.update(100, true);
+  TEST_ASSERT_EQUAL_INT16(100, g.duty(0));
+  TEST_ASSERT_EQUAL_INT16(-100, g.duty(1));
+  for (uint32_t t = 110; t <= 190; t += 10) {
+    g.on_command(t, 1000, -1000);
+    g.update(t, true);
+  }
+  TEST_ASSERT_EQUAL_INT16(190, g.duty(0));
+  for (uint32_t t = 200; t <= 1000; t += 10) {
+    g.on_command(t, 1000, -1000);
+    g.update(t, true);
+  }
+  TEST_ASSERT_EQUAL_INT16(600, g.duty(0));  // clamped
+  TEST_ASSERT_EQUAL_INT16(-600, g.duty(1));
+  g.on_command(1000, 100, -100);  // slowing down is immediate
+  g.update(1010, true);
+  TEST_ASSERT_EQUAL_INT16(100, g.duty(0));
+  TEST_ASSERT_EQUAL_INT16(-100, g.duty(1));
+  g.on_command(1010, -300, 300);  // reversing: through zero first
+  g.update(1020, true);
+  TEST_ASSERT_EQUAL_INT16(0, g.duty(0));
+  TEST_ASSERT_EQUAL_INT16(0, g.duty(1));
+  g.update(1030, true);
+  TEST_ASSERT_EQUAL_INT16(-10, g.duty(0));
+  TEST_ASSERT_EQUAL_INT16(10, g.duty(1));
+}
+
+static void test_bridge_pwm() {
+  BridgePwm b = bridge_pwm(1000, false);
+  TEST_ASSERT_EQUAL_UINT8(255, b.rpwm);
+  TEST_ASSERT_EQUAL_UINT8(0, b.lpwm);
+  b = bridge_pwm(-500, false);
+  TEST_ASSERT_EQUAL_UINT8(0, b.rpwm);
+  TEST_ASSERT_EQUAL_UINT8(128, b.lpwm);
+  b = bridge_pwm(500, true);
+  TEST_ASSERT_EQUAL_UINT8(0, b.rpwm);
+  TEST_ASSERT_EQUAL_UINT8(128, b.lpwm);
+  b = bridge_pwm(0, false);
+  TEST_ASSERT_EQUAL_UINT8(0, b.rpwm);
+  TEST_ASSERT_EQUAL_UINT8(0, b.lpwm);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_config_ranges_and_locks);
@@ -290,5 +371,9 @@ int main() {
   RUN_TEST(test_safety_debounce);
   RUN_TEST(test_light_overrides);
   RUN_TEST(test_sensor_conversions);
+  RUN_TEST(test_drive_zero_unless_enabled_and_fresh);
+  RUN_TEST(test_drive_timeout_boundary);
+  RUN_TEST(test_drive_slew_and_clamp);
+  RUN_TEST(test_bridge_pwm);
   return UNITY_END();
 }

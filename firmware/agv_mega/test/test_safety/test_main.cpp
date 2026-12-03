@@ -252,6 +252,16 @@ static void test_non_stopping_faults_keep_contactor() {
   TEST_ASSERT_TRUE(f & kFaultBatteryMon);
 }
 
+static void test_battery_not_fitted_is_no_fault() {
+  Rig r;
+  r.arm();
+  r.in.battery_fitted = false;  // test bot: no INA226
+  r.in.battery_valid = false;
+  r.beat();
+  TEST_ASSERT_TRUE(r.m.contactor_closed());
+  TEST_ASSERT_EQUAL_HEX32(0, r.m.fault_bits() & kFaultBatteryMon);
+}
+
 static void test_heartbeat_loss_forgets_velocity() {
   Rig r;
   r.arm();
@@ -277,6 +287,7 @@ int main() {
   RUN_TEST(test_homing_failed_cleared_by_rehome_only);
   RUN_TEST(test_battery_low_hysteresis_and_critical_latch);
   RUN_TEST(test_non_stopping_faults_keep_contactor);
+  RUN_TEST(test_battery_not_fitted_is_no_fault);
   RUN_TEST(test_heartbeat_loss_forgets_velocity);
   return UNITY_END();
 }

@@ -1,6 +1,6 @@
 # progress.md — Fleet Control Station
 
-_Last updated: 2026-12-01 by Claude Code session 16 (UI Transformation)_
+_Last updated: 2026-12-03 by Claude Code session 17 (TB.1 test bot)_
 
 ## Current phase
 Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptance only waits for a GitHub remote (CI never ran). Phase 4 tasks P4.1-P4.5 done; Phase 4 acceptance needs a real PC and Pi set up from the docs (see Next up).
@@ -468,6 +468,26 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   pill and an "Enable motion" button (deliberate, audited `enable_motion`) while the AGV is online with motion off
   and no E-stop/fault. No backend or AGV behaviour changed. Unit 120, Playwright 43; checked live against fake_agv
   (E-stop, release, take control, stick ignored, Enable motion, stick drives).
+- [x] TB.1 Test bot — **DONE (sim) – needs hardware test**. User request: try manual driving on a real small robot
+  (4-wheel skid-steer soccer bot: Pi, Mega, USB webcam, 2 x IBT-2, 12 V geared motors, no encoders, no other
+  sensors) before the AGV exists. Guide: docs/testbot.md (wiring, flash, Pi setup, first drive, calibration).
+  - Firmware `env:testbot` (src/testbot/main.cpp, include/pins_testbot.h, 115200 baud): protocol message 0x0A
+    WHEEL_DUTY (signed permille per side); lib/fcs_logic/fcs_drive (DriveGate: zero unless the safety monitor
+    allows motion, 200 ms command timeout, clamp, slew limit with immediate braking; bridge_pwm); IBT-2 EN pins =
+    contactor; SafetyInputs.battery_fitted (no BATTERY-MON without a monitor); optional NC E-stop on D2. Native
+    tests 48 (+5), golden WHEEL_DUTY frame on both sides; testbot build RAM 17.5 %, mega build unchanged.
+  - Pi: protocol WheelDuty, ArduinoLink.set_wheel_duty (on change + 50 ms), MegaPwmBus (HubMotorBus, open loop:
+    pwm_full_duty_rpm / pwm_max_duty / pwm_min_duty, feedback = expected speed), DriverCore drive_type=skid (vy
+    dropped, steering 0, v = vx - wz*y, same limits/ramps/timeouts), node hardware=testbot,
+    config/base_driver_testbot.yaml; agent lidar_fitted + capabilities params (no LIDAR-FAIL / LiDAR stop, health
+    "not fitted"); agv.launch.py robot_type:=agv|testbot (no rplidar, vision cameras/devices/size args -> one
+    640x480 webcam, detector none, odom_only, solo, auto_charge off); Pi entrypoint/compose ROBOT_TYPE, setup.sh
+    --robot-type, udev rules for 2341:0010 and CH340 Megas.
+  - Tests: base driver 77, agent 66 on Windows; container colcon 228 (0 failures); `robot.ps1 sim-testbot`
+    (robot/docker/testbot_check.sh): boot IDLE without LiDAR, skid param, enable, forward 0.2 m/s with no crab,
+    steering 0, spin sides opposite, dead-man stop: all pass.
+  - Not verified: real IBT-2/motors/PWM, the CH340 udev match, webcam formats, `setup.sh --robot-type testbot` on a
+    Pi, open-loop speed calibration.
 
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
@@ -571,6 +591,9 @@ per second of telemetry).
 - Dock design: the marker (currently assumed: a free-standing flat plate 0.40 m wide at LiDAR height, 0.7 m ahead of the docked base so the front sonar stays beyond the Mega's 250 mm stop distance and the collision-monitor stop zone), the charging contact geometry (floor spring contacts under the AGV?), the charger current and the charging-current threshold (0.5 A). (Mechanical / electrical team.)
 
 ## Hardware tests pending
+- TB.1 test bot — wheels off the ground: directions per side (motor_invert), dead-man stop, STOP ALL, Mega USB pull,
+  EN pull-downs keep the bridges off during flashing; on the floor: pwm_full_duty_rpm calibration, webcam video.
+
 - P4.3 — install the .msi on a clean Windows PC (service FCSBackend running, UI connects, upgrade with a newer .msi keeps data, uninstall keeps %ProgramData%\FCS); restore a backup there; `setup.sh` on a fresh Pi 5 with the real image, HailoRT .debs and network profiles (reboot, stack comes up, watchdog active, time from the PC); AGV backup/restore on the Pi.
 
 - P4.2 on the fleet — run missions with the PC off for an hour, start it: Replay shows the hour, the audit log holds the state changes, the upload does not disturb the missions; journal write rate and SD card usage on the Pi over a day; pull power during writing and check the journal resumes; Pi clock (NTP) offset vs the PC.

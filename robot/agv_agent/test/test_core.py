@@ -403,3 +403,19 @@ def test_journal_records_events_logs_and_track(tmp_path: Path) -> None:
     assert any(r.log is not None and "booting" in r.log.message for r in recs)
     with pytest.raises(ValueError):
         AgentParams(journal_min_level="chatty")
+
+
+def test_testbot_without_lidar_boots_and_drives(tmp_path: Path) -> None:
+    view = healthy_view()
+    view.scan_age_s = math.inf  # no LiDAR at all
+    r = Rig(tmp_path, view, lidar_fitted=False, capabilities=("skid", "teleop", "vision"))
+    r.tick()
+    assert r.core.state is AgvState.IDLE and "LIDAR-FAIL" not in r.core.alarms
+    assert r.cmd(CommandName.ACQUIRE_CONTROL, role=Role.OPERATOR, session_id="s1").ok
+    assert r.core.handle_teleop(TeleopMsg(session_id="s1", seq=1, vx=2.0, deadman=True), r.t)
+    r.tick()
+    assert r.robot.teleop[0] == pytest.approx(0.3)  # same manual limit as the AGV
+    r.tick(0.35)
+    assert r.robot.teleop == (0.0, 0.0, 0.0)  # same dead-man
+    health = {c.name: c for c in r.core.health(None).checks}
+    assert health["lidar"].message.startswith("not fitted")

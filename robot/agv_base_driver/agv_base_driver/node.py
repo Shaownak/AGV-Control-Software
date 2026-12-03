@@ -35,6 +35,7 @@ from .core import CoreParams, DriverCore, modules_from
 from .driver import BaseDriver, BaseSnapshot
 from .gazebo_hw import GazeboHubMotorBus, GazeboMega
 from .hub_motor_bus import BusParams, HubMotorBus, M0601Bus, MockHubMotorBus
+from .mega_pwm_bus import MegaPwmBus, PwmParams
 from .mock_arduino import MockArduino
 from .odometry import Odometry as WheelOdometry
 from .protocol import SONAR_NO_ECHO
@@ -135,11 +136,18 @@ class BaseDriverNode(Node):
             gz_bus = GazeboHubMotorBus(mega, bus_params, clock=clock)
             self._mock_mega, transport, bus = mega, mega, gz_bus
             self._gz = GazeboIO(self, mega, gz_bus, p)
+        elif p["hardware"] == "testbot":
+            self.get_logger().info("hardware=testbot: skid-steer test bot, Mega drives two IBT-2 (open loop)")
+            transport = SerialTransport(p["serial_port"], p["serial_baud"])
         else:
             transport = SerialTransport(p["serial_port"], p["serial_baud"])
             bus = M0601Bus(p["rs485_port"], params=bus_params)  # TODO(hardware): raises until implemented
-        core = DriverCore(CoreParams(limits, geometry, p["max_yaw_accel_rad_s2"]))
-        self.driver = BaseDriver(core, ArduinoLink(transport, mega_values, clock=clock), bus, bus_params)
+        link = ArduinoLink(transport, mega_values, clock=clock, auto_home=p["hardware"] != "testbot")
+        if p["hardware"] == "testbot":
+            bus = MegaPwmBus(link, PwmParams(full_duty_rpm=p["pwm_full_duty_rpm"], max_duty=p["pwm_max_duty"],
+                                             min_duty=p["pwm_min_duty"]), clock=clock)
+        core = DriverCore(CoreParams(limits, geometry, p["max_yaw_accel_rad_s2"], drive_type=p["drive_type"]))
+        self.driver = BaseDriver(core, link, bus, bus_params)
         self.p = p
         self._apply_live(p)
         # Simulation ground truth (true wheel speeds): the simulated LiDAR and gyro follow it, so a simulated
@@ -175,7 +183,12 @@ class BaseDriverNode(Node):
         defaults: dict[str, Any] = {
             "loop_rate_hz": 50.0,
             "use_mock_hardware": True,  # legacy switch, used when `hardware` is empty
-            "hardware": "",  # mock | gazebo | real; "" = mock if use_mock_hardware else real
+            "hardware": "",  # mock | gazebo | real | testbot; "" = mock if use_mock_hardware else real
+            "drive_type": "swerve",  # swerve (AGV) | skid (test bot, docs/testbot.md)
+            # hardware:=testbot: open-loop PWM through the Mega (firmware env:testbot)
+            "pwm_full_duty_rpm": 100.0,  # TODO(hardware): wheel rpm at 100 % duty (calibrate, docs/testbot.md)
+            "pwm_max_duty": 0.6,  # hard cap of the PWM duty (0..1)
+            "pwm_min_duty": 0.0,  # duty a non-zero command starts from (motor deadband), 0 = linear
             "gz_steer_cmd_topics": ["gz/steer_left_cmd", "gz/steer_right_cmd"],
             "gz_wheel_cmd_topics": ["gz/wheel_left_cmd", "gz/wheel_right_cmd"],
             "gz_joint_states_topic": "gz/joint_states",
@@ -230,8 +243,12 @@ class BaseDriverNode(Node):
             raise ValueError("motor_invert needs two entries")
         if not out["hardware"]:
             out["hardware"] = "mock" if out["use_mock_hardware"] else "real"  # TODO(hardware): real once M0601 exists
-        if out["hardware"] not in ("mock", "gazebo", "real"):
-            raise ValueError("hardware must be mock, gazebo or real")
+        if out["hardware"] not in ("mock", "gazebo", "real", "testbot"):
+            raise ValueError("hardware must be mock, gazebo, real or testbot")
+        if out["hardware"] == "testbot" and out["drive_type"] != "skid":
+            raise ValueError("hardware=testbot needs drive_type=skid")
+        PwmParams(full_duty_rpm=out["pwm_full_duty_rpm"], max_duty=out["pwm_max_duty"],
+                  min_duty=out["pwm_min_duty"])  # validates the PWM parameters
         return out
 
     def _now(self) -> float:

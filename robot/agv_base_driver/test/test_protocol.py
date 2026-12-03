@@ -14,6 +14,7 @@ from agv_base_driver.protocol import (
     Sonar,
     Status,
     SteerTarget,
+    WheelDuty,
     cobs_decode,
     cobs_encode,
     crc16_ccitt,
@@ -25,6 +26,7 @@ from agv_base_driver.protocol import (
 GOLDEN_HEARTBEAT = bytes.fromhex("0c01070b04030201030cfefa0518fc381700")
 GOLDEN_STATUS = bytes.fromhex("0781c81340e2010cd2041fef02030a010134120105e8fdbbc500")
 GOLDEN_HELLO = bytes.fromhex("0208050101132200")
+GOLDEN_WHEEL_DUTY = bytes.fromhex("0a0a090418fc19029a5200")  # test bot only
 
 
 def test_crc_check_value() -> None:
@@ -58,6 +60,7 @@ def test_golden_frames_match_firmware() -> None:
     st = Status(123456, (1234, -4321), (2, 3), 0x0A, 1, 1, 0x1234, 65000)
     assert encode_message(st, 200) == GOLDEN_STATUS
     assert encode_message(Hello(), 0) == GOLDEN_HELLO
+    assert encode_message(WheelDuty((-1000, 537)), 9) == GOLDEN_WHEEL_DUTY
 
 
 def test_roundtrip_every_message() -> None:
@@ -65,6 +68,7 @@ def test_roundtrip_every_message() -> None:
         Heartbeat(1, 2, 3, 4, 5),
         SteerTarget((-9000, 4500)),
         MotionEnable(1),
+        WheelDuty((-1000, 537)),
         Status(1, (2, 3), (2, 2), 1, 0, 1, 0x80000001, 7),
         Imu((1, 2, 3), (4, 5, 6), 3550),
         Battery(15800, -8000, 126400),
@@ -105,3 +109,9 @@ def test_decoder_overflow_and_length_checks() -> None:
     with pytest.raises(ValueError):
         MotionEnable.parse(b"\x02")
     assert len(GOLDEN_STATUS) <= MAX_FRAME
+
+
+def test_wheel_duty_range_checked() -> None:
+    with pytest.raises(ValueError):
+        WheelDuty.from_values((1001, 0))
+    assert WheelDuty.from_values((1000, -1000)).duty_permille == (1000, -1000)

@@ -91,7 +91,7 @@ void SafetyMonitor::update(const SafetyInputs& in) {
   if ((latched_ & kFaultBatteryCritical) && in.battery_valid && in.battery_mv < params_.battery_low_mv) {
     causes |= kFaultBatteryCritical;
   }
-  if (!in.battery_valid) causes |= kFaultBatteryMon;
+  if (in.battery_fitted && !in.battery_valid) causes |= kFaultBatteryMon;
   if (in.battery_valid && battery_low_) causes |= kFaultBatteryLow;
   if (!in.config_valid) causes |= kFaultConfigInvalid;
   if (!in.imu_ok) causes |= kFaultImu;

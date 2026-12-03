@@ -110,8 +110,8 @@ jobs:
         run: find src include lib test -name '*.cpp' -o -name '*.h' | xargs clang-format --dry-run --Werror
       - name: Native unit tests
         run: pio test -e native
-      - name: Build for Arduino Mega (1 Mbaud and 115200 fallback)
-        run: pio run -e mega -e mega_115200
+      - name: Build for Arduino Mega (1 Mbaud, 115200 fallback, test bot)
+        run: pio run -e mega -e mega_115200 -e testbot
 
   ui:
     name: UI (typecheck, lint, test, build)

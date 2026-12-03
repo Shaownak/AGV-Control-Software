@@ -30,6 +30,18 @@ bool SteerTarget::decode(ByteReader& r) {
   return r.done();
 }
 
+void WheelDuty::encode(ByteWriter& w) const {
+  for (int16_t d : duty_permille) w.i16(d);
+}
+bool WheelDuty::decode(ByteReader& r) {
+  for (int16_t& d : duty_permille) d = r.i16();
+  if (!r.done()) return false;
+  for (int16_t d : duty_permille) {
+    if (d > kMaxDutyPermille || d < -kMaxDutyPermille) return false;
+  }
+  return true;
+}
+
 void MotionEnable::encode(ByteWriter& w) const {
   w.u8(enable);
 }

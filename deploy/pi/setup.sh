@@ -13,6 +13,7 @@
 #   --image-tar FILE         image saved by `scripts/robot.ps1 pi-image` (docker load), or
 #   --image NAME             image to pull (default fcs/agv-pi:jazzy, used as is when already present)
 #   --nav-mode MODE          localization (default) | slam | odom_only
+#   --robot-type TYPE        agv (default) | testbot (skid-steer test bot, docs/testbot.md: nav mode odom_only)
 #   --pc-ntp HOST            time source (the PC); AGV journals and logs carry the AGV clock
 #   --hailort-deb FILE       HailoRT runtime .deb (Hailo developer zone, login needed); repeat for the PCIe driver
 #   --nm-profile FILE        NetworkManager profile (deploy/pi/network/*.nmconnection); repeatable
@@ -21,14 +22,14 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-AGV_ID="" IMAGE_TAR="" IMAGE="fcs/agv-pi:jazzy" NAV_MODE="localization" PC_NTP="" DRY=0
+AGV_ID="" IMAGE_TAR="" IMAGE="fcs/agv-pi:jazzy" NAV_MODE="localization" ROBOT_TYPE="agv" PC_NTP="" DRY=0
 HAILO_DEBS=() NM_PROFILES=()
 DATA=/var/lib/fcs OPT=/opt/fcs
 BOOT_CONFIG=/boot/firmware/config.txt
 REBOOT_NEEDED=0
 DEVICES=(/dev/agv_mega /dev/agv_rs485 /dev/agv_lidar /dev/video0 /dev/video2 /dev/hailo0)
 
-usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 say() { printf '==> %s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -50,6 +51,7 @@ while [ $# -gt 0 ]; do
     --image-tar) IMAGE_TAR="$2"; shift 2 ;;
     --image) IMAGE="$2"; shift 2 ;;
     --nav-mode) NAV_MODE="$2"; shift 2 ;;
+    --robot-type) ROBOT_TYPE="$2"; shift 2 ;;
     --pc-ntp) PC_NTP="$2"; shift 2 ;;
     --hailort-deb) HAILO_DEBS+=("$(readlink -f "$2" 2>/dev/null || echo "$2")"); shift 2 ;;  # apt needs a path
     --nm-profile) NM_PROFILES+=("$2"); shift 2 ;;
@@ -62,13 +64,14 @@ done
 # ------------------------------------------------------------------ checks
 [[ "$AGV_ID" =~ ^[0-9]+$ ]] && [ "$AGV_ID" -ge 1 ] && [ "$AGV_ID" -le 999 ] || die "--agv-id 1..999 is required"
 case "$NAV_MODE" in localization|slam|odom_only) ;; *) die "--nav-mode must be localization, slam or odom_only" ;; esac
+case "$ROBOT_TYPE" in agv) ;; testbot) NAV_MODE=odom_only ;; *) die "--robot-type must be agv or testbot" ;; esac
 [ -z "$IMAGE_TAR" ] || [ -f "$IMAGE_TAR" ] || [ "$DRY" = 1 ] || die "image tar $IMAGE_TAR not found"
 for f in "${HAILO_DEBS[@]}" "${NM_PROFILES[@]}"; do [ -f "$f" ] || [ "$DRY" = 1 ] || die "$f not found"; done
 if [ "$DRY" = 0 ]; then
   [ "$(id -u)" = 0 ] || die "run with sudo"
   [ "$(uname -m)" = aarch64 ] || die "needs 64-bit Raspberry Pi OS / Ubuntu (aarch64), found $(uname -m)"
 fi
-say "AGV $AGV_ID, image ${IMAGE_TAR:-$IMAGE}, nav mode $NAV_MODE$([ "$DRY" = 1 ] && echo ' (dry run)')"
+say "AGV $AGV_ID ($ROBOT_TYPE), image ${IMAGE_TAR:-$IMAGE}, nav mode $NAV_MODE$([ "$DRY" = 1 ] && echo ' (dry run)')"
 if [ -r /proc/device-tree/model ] && ! grep -q "Raspberry Pi 5" /proc/device-tree/model; then
   warn "not a Raspberry Pi 5 ($(tr -d '\0' < /proc/device-tree/model)): continuing"
 fi
@@ -156,6 +159,7 @@ compose_src="$here/pi.compose.yaml"  # next to this script when copied to the Pi
 run install -m 0644 "$compose_src" "$OPT/pi.compose.yaml"
 write_file "$OPT/.env" 0644 <<EOF
 AGV_ID=$AGV_ID
+ROBOT_TYPE=$ROBOT_TYPE
 NAV_MODE=$NAV_MODE
 MAP_YAML=
 ROS_DOMAIN_ID=0

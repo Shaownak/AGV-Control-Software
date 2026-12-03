@@ -153,6 +153,27 @@ class MotionEnable(Message):
         return cls(v[0])
 
 
+MAX_DUTY_PERMILLE = 1000
+
+
+@dataclass
+class WheelDuty(Message):
+    """Test bot only (firmware env:testbot, docs/testbot.md): signed PWM duty per side, permille, 0 = left."""
+
+    ID: ClassVar[int] = 0x0A
+    FMT: ClassVar[str] = "<hh"
+    duty_permille: tuple[int, int] = (0, 0)
+
+    def values(self) -> tuple[int, ...]:
+        return tuple(self.duty_permille)
+
+    @classmethod
+    def from_values(cls, v: tuple[int, ...]) -> WheelDuty:
+        if any(abs(d) > MAX_DUTY_PERMILLE for d in v):
+            raise ValueError("WheelDuty.duty_permille must be within +-1000")
+        return cls((v[0], v[1]))
+
+
 @dataclass
 class LightState(Message):
     ID: ClassVar[int] = 0x04
@@ -361,7 +382,7 @@ class Log(Message):
 MESSAGES: dict[int, type[Message]] = {
     m.ID: m
     for m in (Heartbeat, SteerTarget, MotionEnable, LightState, ConfigSet, HomeRequest, FaultClear, Hello,
-              ConfigGet, Status, Imu, Battery, Sonar, HelloAck, ConfigValue, Log)
+              ConfigGet, WheelDuty, Status, Imu, Battery, Sonar, HelloAck, ConfigValue, Log)
 }
 
 

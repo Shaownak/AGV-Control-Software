@@ -117,3 +117,30 @@ def test_odometry_straight_and_spin() -> None:
     before = odo.state
     odo.update((ModuleState(0.0, 1.0), ModuleState(0.0, 1.0)), 5.0)  # stale gap: not integrated
     assert odo.state.x_m == before.x_m
+
+
+def test_skid_drops_sideways_and_drives_sides() -> None:
+    core = DriverCore(CoreParams(drive_type="skid", geometry=SwerveGeometry(track_m=0.3)))
+    _, out = drive(core, 0.0, 3.0, (0.2, 0.3, 0.0), Source.MANUAL)
+    assert out.body_cmd[1] == 0.0  # no crab on a skid-steer base
+    assert out.steer_target_rad == (0.0, 0.0)
+    assert out.wheel_speed_m_s == pytest.approx((0.2, 0.2))
+    core = DriverCore(CoreParams(drive_type="skid", geometry=SwerveGeometry(track_m=0.3)))
+    _, out = drive(core, 0.0, 3.0, (0.0, 0.0, 1.0), Source.MANUAL)
+    # spin in place: left side backwards, right side forwards (module 0 = left at +track/2)
+    assert out.wheel_speed_m_s[0] == pytest.approx(-0.15, abs=1e-6)
+    assert out.wheel_speed_m_s[1] == pytest.approx(0.15, abs=1e-6)
+
+
+def test_skid_keeps_limits_and_timeouts() -> None:
+    core = DriverCore(CoreParams(drive_type="skid"))
+    t, out = drive(core, 0.0, 3.0, (2.0, 0.0, 0.0), Source.MANUAL)
+    assert max(abs(s) for s in out.wheel_speed_m_s) <= 0.3 + 1e-9  # manual top speed
+    t, out = drive(core, t, 0.4, None)  # teleop stops: 300 ms dead-man
+    assert out.wheel_speed_m_s == (0.0, 0.0)
+    assert out.timed_out or out.source is Source.NONE
+
+
+def test_drive_type_validated() -> None:
+    with pytest.raises(ValueError):
+        CoreParams(drive_type="tank")

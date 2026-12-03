@@ -32,6 +32,7 @@ enum MsgId : uint8_t {
   kFaultClear = 0x07,
   kHello = 0x08,
   kConfigGet = 0x09,
+  kWheelDuty = 0x0A,  // test bot (testbot firmware) only
   // Mega -> Pi
   kStatus = 0x81,
   kImu = 0x82,
@@ -115,6 +116,16 @@ struct Hello {
 struct ConfigGet {
   static constexpr uint8_t kId = kConfigGet;
   uint8_t key = 0;
+  void encode(ByteWriter& w) const;
+  bool decode(ByteReader& r);
+};
+
+// Test bot only (env:testbot, docs/testbot.md): signed PWM duty per drive side, permille (-1000..1000),
+// 0 = left, 1 = right. Ignored by the AGV firmware (unknown id).
+constexpr int16_t kMaxDutyPermille = 1000;
+struct WheelDuty {
+  static constexpr uint8_t kId = kWheelDuty;
+  int16_t duty_permille[kNumModules] = {0, 0};
   void encode(ByteWriter& w) const;
   bool decode(ByteReader& r);
 };

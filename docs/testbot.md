@@ -1,0 +1,188 @@
+# Test bot: manual-drive testing on a small skid-steer robot
+
+A cheap way to try the whole system (Fleet Control Station, backend, Pi stack, Mega firmware, manual drive,
+camera, soft E-stop) on real hardware before the AGV exists.
+
+| Part | Test bot | Real AGV |
+|---|---|---|
+| Drive | 4 fixed wheels, skid steer (left pair + right pair) | 2 steered hub modules (swerve) |
+| Motors | 12 V geared DC motors, **no encoders** | M0601 hub motors over RS485 |
+| Motor drivers | 2 x IBT-2 (BTS7960), PWM from the Mega | hub motor controllers |
+| Mega firmware | `pio run -e testbot` (115200 baud) | `pio run -e mega` (1 Mbaud) |
+| Pi stack | `robot_type:=testbot` | `robot_type:=agv` (default) |
+| Sensors | one USB webcam | LiDAR, 8 sonars, bumpers, IMU, battery monitor, 2 cameras |
+| What works | manual drive, dead-man, control lock, STOP ALL / soft E-stop, faults, camera video, audit log | everything |
+
+Without a LiDAR there is no map, SLAM, localization or missions. The position on the map is dead reckoning
+from the commanded wheel speeds (no encoders), so it drifts. That is expected.
+
+The same safety rules apply as on the AGV: the Mega switches both bridges off when the Pi heartbeat is
+missing for 200 ms, when no wheel command arrives for 200 ms, after a soft E-stop and after any fault. It
+never starts again by itself (Clear faults + Enable motion from the UI). Manual drive keeps the 300 ms
+dead-man, 0.3 m/s top speed and one controller at a time.
+
+## 1. Wiring
+
+```
+                 12 V battery
+                     |
+              fuse + kill switch  (cuts motor power: your real E-stop)
+                     |
+        +------------+-------------+
+        |                          |
+   IBT-2 #1 (left)            IBT-2 #2 (right)          5 V buck converter (5 V 5 A)
+   B+ / B-                    B+ / B-                    -> Raspberry Pi 5 (USB-C)
+   M+ / M- -> both left       M+ / M- -> both right
+              motors in                  motors in       Pi USB -> Arduino Mega (USB cable)
+              parallel                   parallel        Pi USB -> webcam
+```
+
+IBT-2 logic header to the Mega:
+
+| IBT-2 pin | Left IBT-2 -> Mega | Right IBT-2 -> Mega |
+|---|---|---|
+| 1 RPWM (forward) | D5 | D9 |
+| 2 LPWM (reverse) | D6 | D10 |
+| 3 R_EN + 4 L_EN (tie together) | D22 | D23 |
+| 5 R_IS, 6 L_IS | not connected | not connected |
+| 7 VCC | 5V | 5V |
+| 8 GND | GND | GND |
+
+- Put a **10 kOhm resistor from D22 to GND and from D23 to GND**. This keeps both bridges off while the
+  Mega resets, is being flashed or is unplugged.
+- The two motors on one side must turn the same way for "forward". If one fights the other, swap that
+  motor's two wires.
+- Size the fuse for the stall current of two motors on one side. The kill switch must cut the motor
+  battery: software stops are not enough on their own.
+- The pin map is in `firmware/agv_mega/include/pins_testbot.h`.
+
+Optional E-stop button sensing: a normally-closed button between **D2** and GND. Set
+`kEstopFitted = true` in `pins_testbot.h` and flash again. Pressing it (or a broken wire) then raises
+ESTOP-A in the UI, and the bot stays stopped until you release and clear it.
+
+## 2. Flash the Mega (Windows PC)
+
+Plug the Mega into the PC over USB:
+
+```powershell
+cd firmware\agv_mega; ..\..\.venv\Scripts\pio.exe run -e testbot -t upload
+```
+
+Check: the on-board LED (L) blinks fast. That means "no Pi yet, motion off".
+
+LED codes: fast blink = fault or no Pi; slow blink = Pi connected, motion not enabled; steady on = motion
+enabled.
+
+## 3. Build the Pi image (Windows PC, Docker Desktop running)
+
+```powershell
+.\scripts\robot.ps1 pi-image
+```
+
+This produces `robot/docker/out/agv-pi.tar`. The first build takes a long time (it cross-builds for arm64).
+
+## 4. Set up the Raspberry Pi 5
+
+1. Flash **Raspberry Pi OS Lite (64-bit)** with Raspberry Pi Imager. In its settings, enable SSH, set a
+   user and your Wi-Fi. The Pi must be on the same network as the PC.
+2. Plug the **Mega (USB) and the webcam into the Pi now**. Devices that are missing during setup are left
+   out of the stack.
+3. Copy these to the Pi, all into one folder (for example with `scp` or a USB stick):
+   - everything in `deploy/pi/`
+   - `robot/docker/pi.compose.yaml`
+   - `robot/docker/out/agv-pi.tar`
+4. On the Pi, in that folder:
+   ```bash
+   chmod +x setup.sh
+   sudo ./setup.sh --agv-id 1 --robot-type testbot --image-tar agv-pi.tar --pc-ntp <PC-IP>
+   sudo reboot
+   ```
+   Add `--dry-run` first to see what it will do. `--pc-ntp` is optional (it uses the PC as the clock; see
+   deploy/README.md for the PC side).
+5. Check that the stack is running: `docker compose -f /opt/fcs/pi.compose.yaml logs -f`. You should see
+   `hardware=testbot` from the base driver and `testbot firmware` from the Mega.
+
+### Your robot's measurements
+
+The defaults are placeholders. Copy the test bot config into the Pi's data folder (the stack prefers it over
+the built-in file), then edit it:
+
+```bash
+docker run --rm fcs/agv-pi:jazzy cat /opt/fcs/ws/share/agv_base_driver/config/base_driver_testbot.yaml \
+  | sudo tee /var/lib/fcs/config/base_driver.yaml
+sudo nano /var/lib/fcs/config/base_driver.yaml
+docker compose -f /opt/fcs/pi.compose.yaml restart
+```
+
+| Parameter | Set it to |
+|---|---|
+| `track_m` | distance between the left and right wheel centres (m) |
+| `wheel_diameter_m` | wheel diameter (m) |
+| `pwm_full_duty_rpm` | the motor's rated speed at 12 V (rpm) to start with; calibrate it in step 7 |
+| `pwm_max_duty` | hard cap of the PWM (default 0.6 = 60 %). Raise it only after calibrating |
+| `pwm_min_duty` | 0; raise to about 0.15 if the motors hum but do not turn at low speed |
+| `motor_invert` | `[false, false]`; set `true` for a side that runs backwards |
+
+If `/opt/fcs/ws/share/...` is not found, the file is also in the repository:
+`robot/agv_base_driver/config/base_driver_testbot.yaml`.
+
+## 5. Start Fleet Control Station on the PC
+
+Find the Pi's IP address (`hostname -I` on the Pi). In PowerShell, in the repository folder:
+
+```powershell
+$env:FCS_ZENOH_CONNECT="tcp/<PI-IP>:7447"; .\start.bat none desktop
+```
+
+This starts the backend and the desktop app with no simulator and tells the backend where the bot is. (The
+development backend does not search the network by itself. `FCS_ZENOH_MULTICAST_SCOUTING=true` turns on the
+search instead, but many Wi-Fi routers block it.) If a backend is already running, run `.\stop.bat` first.
+
+Sign in (the first admin password is in `server/data/initial_admin_password.txt`). AGV-01 appears in the
+fleet list.
+
+## 6. First drive: wheels off the ground
+
+Put the bot on a box so the wheels spin freely.
+
+1. AGV-01 is IDLE, or FAULT with HEARTBEAT-LOST (the Mega latched it while the Pi was booting). For a fault:
+   **Clear faults** (engineer or admin).
+2. **Enable motion**. The Mega LED goes steady.
+3. Open **Manual Drive**, take control, hold the dead-man and push forward a little.
+4. Check:
+   - forward: both sides turn forward. If a side turns backwards, set its `motor_invert` entry to `true`
+     (step 4) and restart the stack.
+   - turn left: the left side turns backwards, the right side forwards.
+   - let go of the dead-man: the wheels stop within 0.3 s.
+   - STOP ALL: the wheels stop and the bot shows ESTOP. Release it from the UI, then Enable motion again.
+   - pull the Mega USB cable while driving: the wheels stop (Mega timeout), and the UI shows a FAULT.
+5. Camera: open the camera view of AGV-01. You should see the webcam.
+
+Sideways (crab) commands are ignored: a skid-steer bot cannot move sideways.
+
+## 7. Calibrate the speed (on the floor)
+
+Without encoders, the speed shown is the commanded speed. Make it match reality:
+
+1. Drive straight forward at a low, steady speed `v_cmd` (for example 0.15 m/s) for a few seconds.
+2. Measure the distance `d` (m) and the time `t` (s). Real speed `v_real = d / t`.
+3. Set `pwm_full_duty_rpm` to `pwm_full_duty_rpm * v_real / v_cmd`. Restart the stack and check again.
+
+Measure at a speed where the duty stays below `pwm_max_duty`:
+duty = v_cmd * 60 / (pi * wheel_diameter_m) / pwm_full_duty_rpm. If the bot is still slower than commanded at
+0.3 m/s after calibration, raise `pwm_max_duty` step by step (at most 1.0).
+
+Skid-steer wheels slip when turning, so the turn rate on the map is less accurate than straight driving.
+The Tuning screen's odometry wizard (angular scale) can improve it.
+
+## Limits of the test bot
+
+- No LiDAR, sonars or bumpers. Nothing stops the bot before it hits something except you, the dead-man and
+  STOP ALL. Drive slowly, and keep a hand on the kill switch.
+- No battery monitor: the battery shows 0 % (unknown). Watch the 12 V battery yourself.
+- Open loop: the speed changes with battery voltage and load.
+
+## Try it without hardware
+
+`ros2 launch agv_bringup agv.launch.py sim:=true robot_type:=testbot` in the dev container runs the same
+profile (skid kinematics, no LiDAR fault, one camera) on the mock Mega.

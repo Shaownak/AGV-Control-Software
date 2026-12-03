@@ -34,6 +34,7 @@ from .protocol import (
     Sonar,
     Status,
     SteerTarget,
+    WheelDuty,
     encode_message,
 )
 
@@ -41,6 +42,7 @@ HELLO_PERIOD_S = 0.2
 HEARTBEAT_PERIOD_S = 0.05
 CONFIG_REPLY_TIMEOUT_S = 0.5
 STEER_RESEND_PERIOD_S = 0.1
+DUTY_RESEND_PERIOD_S = 0.05  # test bot: the Mega zeroes the PWM after 200 ms without WHEEL_DUTY
 STATUS_TIMEOUT_S = 0.5  # no STATUS for this long -> link lost, restart with HELLO
 MAX_LOG_LINES = 100
 
@@ -113,6 +115,8 @@ class ArduinoLink:
         self._steer: tuple[int, int] | None = None
         self._steer_sent_at = -1.0
         self._enable_req = False
+        self._duty: tuple[int, int] | None = None  # test bot only (WHEEL_DUTY); None = never sent (AGV)
+        self._duty_sent_at = -1.0
 
     # ---- commands from the driver -------------------------------------------------------------
     def set_motion(self, agv_state: int, vx_m_s: float, vy_m_s: float, wz_rad_s: float) -> None:
@@ -125,6 +129,12 @@ class ArduinoLink:
         if angles_cdeg != self._steer:
             self._steer = angles_cdeg
             self._steer_sent_at = -1.0
+
+    def set_wheel_duty(self, duty_permille: tuple[int, int]) -> None:
+        """Test bot: PWM duty per side (firmware env:testbot). Sent on change and every 50 ms while READY."""
+        if duty_permille != self._duty:
+            self._duty = duty_permille
+            self._duty_sent_at = -1.0
 
     def request_enable(self, enable: bool) -> None:
         """Ask for the contactor, sent on change; the Mega decides (homed, no faults). If the Mega opens the
@@ -190,6 +200,10 @@ class ArduinoLink:
             if self._steer is not None and resend_due:
                 self._send(SteerTarget(self._steer))
                 self._steer_sent_at = now
+            duty_due = self._duty_sent_at < 0 or now - self._duty_sent_at >= DUTY_RESEND_PERIOD_S
+            if self._duty is not None and duty_due:
+                self._send(WheelDuty(self._duty))
+                self._duty_sent_at = now
 
     def _handle(self, msg: Message, now: float) -> None:
         if isinstance(msg, Status):

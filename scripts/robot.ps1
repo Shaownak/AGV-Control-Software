@@ -9,6 +9,8 @@
   clean  - delete the build/install/log volumes
   sim-nav  - headless navigation check: mock hardware + simulated LiDAR + SLAM + Nav2, drives goals
              (robot/docker/sim_nav_check.sh; logs in robot/docker/out/)
+  sim-testbot - test bot profile check: robot_type:=testbot on mock hardware, skid drive by teleop
+             (robot/docker/testbot_check.sh, docs/testbot.md)
   sim-agent - end-to-end agent check: full sim stack + agv_agent driven over the fleet API
              (robot/docker/agent_e2e.sh / agent_e2e.py; logs in robot/docker/out/)
   sim-serve - serve one simulated AGV (full stack + agent) to the Windows backend on tcp/127.0.0.1:7448;
@@ -33,7 +35,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet("image", "build", "test", "shell", "clean", "sim-nav", "sim-agent", "sim-serve", "pi-image")]
+    [ValidateSet("image", "build", "test", "shell", "clean", "sim-nav", "sim-testbot", "sim-agent", "sim-serve", "pi-image")]
     [string]$Action = "test",
     [switch]$Gazebo,
     [ValidateRange(1, 5)]
@@ -59,6 +61,7 @@ switch ($Action) {
     "shell" { docker compose -f $compose run --rm dev bash }
     "clean" { docker compose -f $compose down --volumes }
     "sim-nav" { docker compose -f $compose run --rm dev bash /ws/src/robot/docker/sim_nav_check.sh }
+    "sim-testbot" { docker compose -f $compose run --rm dev bash /ws/src/robot/docker/testbot_check.sh }
     "sim-agent" {
         docker compose -f $compose run --rm -e "SIM_MODE=$simMode" dev bash /ws/src/robot/docker/agent_e2e.sh
     }

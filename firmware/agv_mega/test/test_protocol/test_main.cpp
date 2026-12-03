@@ -244,6 +244,28 @@ static void test_wrong_length_rejected() {
   TEST_ASSERT_FALSE(decode_message(p, me));
 }
 
+static void test_wheel_duty() {
+  WheelDuty wd;
+  wd.duty_permille[0] = -1000;
+  wd.duty_permille[1] = 537;
+  const WheelDuty back = roundtrip(wd);
+  TEST_ASSERT_EQUAL_INT16(-1000, back.duty_permille[0]);
+  TEST_ASSERT_EQUAL_INT16(537, back.duty_permille[1]);
+  Packet p;
+  p.id = kWheelDuty;
+  p.len = 4;
+  p.payload[0] = 0xE9;  // 1001 little endian: out of range
+  p.payload[1] = 0x03;
+  p.payload[2] = 0;
+  p.payload[3] = 0;
+  WheelDuty bad;
+  TEST_ASSERT_FALSE(decode_message(p, bad));
+  p.payload[0] = 0xE8;  // 1000: allowed
+  TEST_ASSERT_TRUE(decode_message(p, bad));
+  p.len = 3;
+  TEST_ASSERT_FALSE(decode_message(p, bad));
+}
+
 static void test_decoder_crc_error_and_resync() {
   uint8_t frame[kMaxFrame];
   Hello h;
@@ -331,6 +353,10 @@ static void test_golden_frames_match_pi_codec() {
   check_golden(frame, encode_message(s, 200, frame, sizeof(frame)),
                "0781c81340e2010cd2041fef02030a010134120105e8fdbbc500");
   check_golden(frame, encode_message(Hello{}, 0, frame, sizeof(frame)), "0208050101132200");
+  WheelDuty wd;
+  wd.duty_permille[0] = -1000;
+  wd.duty_permille[1] = 537;
+  check_golden(frame, encode_message(wd, 9, frame, sizeof(frame)), "0a0a090418fc19029a5200");
 }
 
 int main() {
@@ -344,6 +370,7 @@ int main() {
   RUN_TEST(test_payload_sizes_match_spec);
   RUN_TEST(test_little_endian_wire_format);
   RUN_TEST(test_wrong_length_rejected);
+  RUN_TEST(test_wheel_duty);
   RUN_TEST(test_decoder_crc_error_and_resync);
   RUN_TEST(test_decoder_overflow);
   RUN_TEST(test_max_payload_frame);

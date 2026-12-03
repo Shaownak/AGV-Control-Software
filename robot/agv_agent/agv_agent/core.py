@@ -136,6 +136,7 @@ class AgentParams:
     boot_timeout_s: float = 90.0  # base driver + Nav2 must be up by then, else FAULT
     base_timeout_s: float = 1.0  # base_status older than this = base driver / Mega link lost
     scan_timeout_s: float = 1.0  # LiDAR silent this long while not booting = LIDAR-FAIL (stops navigation)
+    lidar_fitted: bool = True  # False on the test bot (docs/testbot.md): no scan expected, manual drive only
     cpu_hot_c: float = 80.0
     disk_full_pct: float = 90.0
     battery_low_pct: float = 20.0
@@ -349,7 +350,7 @@ class AgentCore:
             return AgvState.FAULT, "Mega configuration invalid"
         if any(view.motor_faults):
             return AgvState.FAULT, "hub motor fault"
-        if view.scan_age_s > self.params.scan_timeout_s:
+        if self.params.lidar_fitted and view.scan_age_s > self.params.scan_timeout_s:
             return AgvState.FAULT, "LiDAR silent"
         return None
 
@@ -362,7 +363,7 @@ class AgentCore:
                 agent.add("ARDUINO-LINK")
             if any(view.motor_faults):
                 agent.add("MOTOR-FAULT")
-            if view.scan_age_s > self.params.scan_timeout_s:
+            if self.params.lidar_fitted and view.scan_age_s > self.params.scan_timeout_s:
                 agent.add("LIDAR-FAIL")
             if view.nav_expected and view.nav_ready and not view.pose_ok and not self.mapping:
                 agent.add("LOCALIZATION-LOST")
@@ -1267,7 +1268,8 @@ class AgentCore:
                         message="homed" if v.homed else f"homing state {list(v.homing_state)}"),
             HealthCheck(name="hub_motors", level=HealthLevel.ERROR if any(v.motor_faults) else HealthLevel.OK,
                         message=f"fault flags {list(v.motor_faults)}" if any(v.motor_faults) else "ok"),
-            age_check("lidar", v.scan_age_s, p.scan_timeout_s, "scan received"),
+            age_check("lidar", v.scan_age_s, p.scan_timeout_s, "scan received") if p.lidar_fitted else
+            HealthCheck(name="lidar", level=HealthLevel.OK, message="not fitted (test bot)"),
             age_check("odometry", v.odom_age_s, 0.5, "odometry received"),
             age_check("imu", v.imu_age_s, 0.5, "IMU received"),
             HealthCheck(name="navigation", level=HealthLevel.OK if v.nav_ready else

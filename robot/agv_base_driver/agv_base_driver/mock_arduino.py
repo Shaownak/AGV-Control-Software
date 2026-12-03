@@ -35,6 +35,7 @@ from .protocol import (
     Sonar,
     Status,
     SteerTarget,
+    WheelDuty,
     encode_message,
 )
 from .sim_battery import SimBattery
@@ -62,6 +63,8 @@ class MockArduino:
         self.config = {e.key: e.default for e in mega_config.ENTRIES}
         self._received: set[int] = set()
         self.angle_cdeg = [0.0, 0.0]
+        self.wheel_duty: tuple[int, int] = (0, 0)
+        self.wheel_duty_frames = 0
         self.target_cdeg = [0.0, 0.0]
         self.homing = [UNHOMED, UNHOMED]
         self._homing_until = -1.0
@@ -160,6 +163,9 @@ class MockArduino:
                 self.contactor = False
             elif self._stop_active(now) == 0 and self.faults & LATCHING == 0 and self.homing == [HOMED, HOMED]:
                 self.contactor = True
+        elif isinstance(msg, WheelDuty):  # test bot frames: recorded for tests, no motion model
+            self.wheel_duty = msg.duty_permille
+            self.wheel_duty_frames += 1
         elif isinstance(msg, FaultClear):
             self.faults &= ~(msg.fault_mask & LATCHING & ~self._stop_active(now))
 

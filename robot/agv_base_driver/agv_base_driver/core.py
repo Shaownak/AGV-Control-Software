@@ -8,6 +8,9 @@ Pure Python, no ROS. Order of operations each cycle:
 4. inverse kinematics against the held/measured steering angles;
 5. scale both wheels by how well the modules are aligned with their targets (no driving sideways while turning).
 Losing permission to move (contactor open, link down, motor fault) zeroes the output and resets the ramp.
+
+drive_type "skid" (test bot, docs/testbot.md): the two "modules" are the left and right wheel sides with fixed
+steering at 0; sideways speed is dropped and step 4/5 become v_side = vx - wz * y_side.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from fleet_api.limits import SafetyLimits, clamp_velocity
 from .swerve import IkResult, ModuleState, SwerveGeometry, alignment_scale, inverse
 
 DEFAULT_MAX_YAW_ACCEL_RAD_S2 = 1.5
+DRIVE_TYPES = ("swerve", "skid")
 MAX_DT_S = 0.1  # a longer loop gap is treated as this (keeps the ramp bounded after a stall)
 
 
@@ -35,8 +39,11 @@ class CoreParams:
     limits: SafetyLimits = field(default_factory=SafetyLimits)
     geometry: SwerveGeometry = field(default_factory=SwerveGeometry)
     max_yaw_accel_rad_s2: float = DEFAULT_MAX_YAW_ACCEL_RAD_S2
+    drive_type: str = "swerve"  # swerve (AGV) | skid (test bot: fixed wheels, no sideways motion)
 
     def __post_init__(self) -> None:
+        if self.drive_type not in DRIVE_TYPES:
+            raise ValueError(f"drive_type must be one of {DRIVE_TYPES}")
         if not (math.isfinite(self.max_yaw_accel_rad_s2) and self.max_yaw_accel_rad_s2 > 0):
             raise ValueError("max_yaw_accel_rad_s2 must be positive")
 
@@ -120,7 +127,9 @@ class DriverCore:
             return CoreOutput(self._steer, (0.0, 0.0), self._body, source, timed_out, True, 0.0)
 
         vmax = lim.manual_max_speed_m_s if source is Source.MANUAL else lim.max_speed_m_s
-        tx, ty, tw = clamp_velocity(cmd.vx, cmd.vy, cmd.wz, vmax, lim.max_yaw_rate_rad_s)
+        skid = self.p.drive_type == "skid"
+        vy_cmd = 0.0 if skid else cmd.vy  # a skid-steer base cannot move sideways
+        tx, ty, tw = clamp_velocity(cmd.vx, vy_cmd, cmd.wz, vmax, lim.max_yaw_rate_rad_s)
         tx, ty, tw = self._wheel_cap(tx, ty, tw, vmax)
 
         bx, by, bw = self._body
@@ -132,6 +141,12 @@ class DriverCore:
         wstep = self.p.max_yaw_accel_rad_s2 * dt
         dw = max(-wstep, min(wstep, tw - bw))
         self._body = (bx + dvx, by + dvy, bw + dw)
+
+        if skid:
+            bx, _, bw = self._body
+            self._steer = (0.0, 0.0)
+            speeds = tuple(bx - bw * y for y in self.p.geometry.module_y)
+            return CoreOutput(self._steer, (speeds[0], speeds[1]), self._body, source, timed_out, True, 1.0)
 
         ik: IkResult = inverse(*self._body, current=self._steer, g=self.p.geometry)
         self._steer = (ik.modules[0].angle_rad, ik.modules[1].angle_rad)

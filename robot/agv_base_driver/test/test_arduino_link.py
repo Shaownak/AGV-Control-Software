@@ -145,3 +145,13 @@ def test_config_table_matches_firmware() -> None:
     for e, (lo, hi, d, req, lock) in zip(mega_config.ENTRIES, rows, strict=True):
         assert (e.min, e.max, e.default, e.required, e.locked_when_enabled) == (
             int(lo), int(hi), int(d), req == "true", lock == "true"), e.name
+
+
+def test_wheel_duty_sent_only_for_the_test_bot_and_resent() -> None:
+    link, mega, clk = make()
+    run(link, clk, 1.0)
+    assert link.ready and mega.wheel_duty_frames == 0  # AGV: never sent
+    link.set_wheel_duty((250, -250))
+    run(link, clk, 1.0)
+    assert mega.wheel_duty == (250, -250)
+    assert 18 <= mega.wheel_duty_frames <= 22  # every 50 ms, inside the Mega's 200 ms timeout

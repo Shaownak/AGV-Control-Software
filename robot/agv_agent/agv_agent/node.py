@@ -408,6 +408,8 @@ class AgentNode(Node):
         self.core = AgentCore(self.agv_id, self.robot, ConfigStore(self.data_dir / "config"), time.time(),
                               AgentParams(name=p["name"], simulated=p["simulated"],
                                           boot_timeout_s=p["boot_timeout_s"],
+                                          lidar_fitted=bool(p["lidar_fitted"]),
+                                          capabilities=tuple(c for c in p["capabilities"] if c),
                                           cameras=tuple(c for c in p["cameras"] if c),
                                           expect_hailo=bool(p["expect_hailo"]), video_host=p["video_host"],
                                           video_port=int(p["video_port"]),
@@ -488,6 +490,8 @@ class AgentNode(Node):
             "initial_nav_mode": "auto",  # auto = localization on the stored map, else odom_only; or slam
             "boot_timeout_s": 90.0, "max_speed_m_s": 0.5, "manual_max_speed_m_s": 0.3, "sonar_max_range_m": 4.0,
             "laser_frame": "laser", "manage_navigation": True,
+            "lidar_fitted": True,  # False on the test bot (docs/testbot.md): no LIDAR-FAIL, manual drive only
+            "capabilities": ["swerve", "teleop", "slam", "nav2", "collision_monitor", "sonar", "vision"],
             "zenoh_mode": "peer", "zenoh_listen": [""], "zenoh_connect": [""], "zenoh_multicast": True,
             "wired_interfaces": ["eth0"], "wifi_interfaces": ["wlan0"],  # TODO(hardware): Pi interface names
             "cameras": ["front", "rear"], "camera_width": 1280, "camera_height": 720,  # must match agv_vision

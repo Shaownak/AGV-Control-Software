@@ -1,0 +1,38 @@
+# agv_base_driver parameters for the test bot (docs/testbot.md): 4-wheel skid-steer bot, Arduino Mega with
+# the testbot firmware driving two IBT-2 (BTS7960) H-bridges, 12 V geared motors, no encoders.
+# Used by `robot_type:=testbot` (agv.launch.py). Per-robot copy: /var/lib/fcs/config/base_driver.yaml.
+/**:
+  base_driver:
+    ros__parameters:
+      loop_rate_hz: 50.0
+      hardware: testbot
+      drive_type: skid
+      serial_port: /dev/agv_mega       # udev symlink, see deploy/pi
+      serial_baud: 115200              # firmware env:testbot
+      track_m: 0.20                    # TODO(hardware): distance between the left and right wheel centres
+      wheel_diameter_m: 0.065          # TODO(hardware): measured wheel diameter
+      # Open loop: duty = wheel rpm / pwm_full_duty_rpm, never above pwm_max_duty. Calibrate
+      # pwm_full_duty_rpm by driving and measuring (docs/testbot.md); until then the bot may drive slower or
+      # faster than the speed shown, but never above pwm_max_duty.
+      pwm_full_duty_rpm: 100.0         # TODO(hardware): wheel rpm at 100 % duty on the 12 V battery
+      pwm_max_duty: 0.6
+      pwm_min_duty: 0.0                # raise (e.g. 0.15) if the motors hum but do not turn at low speed
+      max_speed_m_s: 0.5
+      max_accel_m_s2: 0.44
+      max_yaw_rate_rad_s: 1.0
+      max_yaw_accel_rad_s2: 1.5
+      manual_max_speed_m_s: 0.3
+      cmd_timeout_manual_s: 0.3
+      cmd_timeout_auto_s: 0.5
+      motor_invert: [false, false]     # set true for a side that runs backwards
+      odom_frame: odom
+      base_frame: base_link
+      battery_empty_v: 11.0            # not measured on the test bot (no battery monitor)
+      battery_full_v: 12.6
+      # The testbot firmware keeps the AGV's config store; steering and sonar keys are not used.
+      mega:
+        steps_per_deg_x1000: 17778
+        steer_min_cdeg: -9000
+        steer_max_cdeg: 9000
+        home_offset_cdeg_0: 0
+        home_offset_cdeg_1: 0
