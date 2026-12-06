@@ -142,7 +142,9 @@ class BaseDriverNode(Node):
         else:
             transport = SerialTransport(p["serial_port"], p["serial_baud"])
             bus = M0601Bus(p["rs485_port"], params=bus_params)  # TODO(hardware): raises until implemented
-        link = ArduinoLink(transport, mega_values, clock=clock, auto_home=p["hardware"] != "testbot")
+        serial_hw = p["hardware"] in ("real", "testbot")
+        link = ArduinoLink(transport, mega_values, clock=clock, auto_home=p["hardware"] != "testbot",
+                           boot_delay_s=p["mega_boot_delay_s"] if serial_hw else 0.0)
         if p["hardware"] == "testbot":
             bus = MegaPwmBus(link, PwmParams(full_duty_rpm=p["pwm_full_duty_rpm"], max_duty=p["pwm_max_duty"],
                                              min_duty=p["pwm_min_duty"]), clock=clock)
@@ -196,6 +198,7 @@ class BaseDriverNode(Node):
             "gz_wheel_joints": ["wheel_left_joint", "wheel_right_joint"],
             "serial_port": "/dev/agv_mega",
             "serial_baud": 1000000,  # firmware default; 115200 with the mega_115200 build
+            "mega_boot_delay_s": 2.5,  # quiet time after opening the port: the Mega resets and its bootloader runs
             "rs485_port": "/dev/agv_rs485",
             "track_m": 0.40,  # TODO(hardware): distance between the steering axes
             "wheel_diameter_m": 0.102,

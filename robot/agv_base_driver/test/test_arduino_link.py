@@ -6,7 +6,7 @@ import pytest
 from agv_base_driver import mega_config
 from agv_base_driver.arduino_link import ArduinoLink, LinkState
 from agv_base_driver.mock_arduino import MockArduino
-from agv_base_driver.protocol import HOMED, Heartbeat, HomeRequest, MotionEnable, SteerTarget
+from agv_base_driver.protocol import HOMED, Heartbeat, Hello, HomeRequest, MotionEnable, SteerTarget
 
 FIRMWARE_CONFIG = Path(__file__).resolve().parents[3] / "firmware/agv_mega/lib/fcs_logic/src/fcs_config.cpp"
 
@@ -155,3 +155,25 @@ def test_wheel_duty_sent_only_for_the_test_bot_and_resent() -> None:
     run(link, clk, 1.0)
     assert mega.wheel_duty == (250, -250)
     assert 18 <= mega.wheel_duty_frames <= 22  # every 50 ms, inside the Mega's 200 ms timeout
+
+
+def test_boot_delay_keeps_quiet_while_the_mega_bootloader_runs() -> None:
+    clk = Clock()
+    mega = MockArduino(clock=clk)
+    link = ArduinoLink(mega, clock=clk, boot_delay_s=2.5)
+    run(link, clk, 2.4)
+    assert mega.received == []  # nothing sent: a real Mega would stay in its bootloader
+    run(link, clk, 0.3)
+    assert link.state is LinkState.READY
+    link._restart("test")  # after a link restart the Mega may have reset again: quiet again
+    n = len(mega.received)
+    run(link, clk, 2.0)
+    assert len([m for m in mega.received[n:] if isinstance(m, Hello)]) == 0
+    run(link, clk, 1.0)
+    assert link.state is LinkState.READY
+
+
+def test_boot_delay_validated() -> None:
+    clk = Clock()
+    with pytest.raises(ValueError):
+        ArduinoLink(MockArduino(clock=clk), clock=clk, boot_delay_s=-1.0)

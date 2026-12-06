@@ -88,7 +88,14 @@ class LinkStats:
 
 class ArduinoLink:
     def __init__(self, transport: Transport, config: Mapping[int, int] | None = None,
-                 clock: Callable[[], float] = time.monotonic, auto_home: bool = True) -> None:
+                 clock: Callable[[], float] = time.monotonic, auto_home: bool = True,
+                 boot_delay_s: float = 0.0) -> None:
+        """`boot_delay_s`: silence after opening the port and after every link restart before the first HELLO.
+        Opening the USB port resets a real Mega, and its bootloader (stk500v2) keeps waiting for as long as bytes
+        keep arriving, so HELLOs sent right away hold it in the bootloader for ever. 0 for mocks."""
+        if not 0.0 <= boot_delay_s <= 10.0:
+            raise ValueError("boot_delay_s must be in [0, 10]")
+        self.boot_delay_s = boot_delay_s
         self._t = transport
         self._clock = clock
         self.config = dict(config) if config is not None else mega_config.resolve({})
@@ -108,7 +115,7 @@ class ArduinoLink:
         self.status_stamp_s = -1.0
         self._seq = 0
         self._t0 = clock()
-        self._next_hello = 0.0
+        self._next_hello = clock() + boot_delay_s
         self._next_hb = 0.0
         self._pending: dict[int, float] = {}  # config key -> time sent
         self._cmd = Heartbeat()
@@ -261,7 +268,7 @@ class ArduinoLink:
         self._log(Log(2, f"link restart: {reason}"))
         self.state = LinkState.HELLO
         self.status_stamp_s = -1.0
-        self._next_hello = 0.0
+        self._next_hello = self._clock() + self.boot_delay_s  # the Mega may have just reset into its bootloader
         self._enable_req = False
 
     def _fault(self, reason: str) -> None:

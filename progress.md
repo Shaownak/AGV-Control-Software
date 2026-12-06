@@ -488,6 +488,12 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
     steering 0, spin sides opposite, dead-man stop: all pass.
   - Not verified: real IBT-2/motors/PWM, the CH340 udev match, webcam formats, `setup.sh --robot-type testbot` on a
     Pi, open-loop speed calibration.
+- [x] TB.3 Mega link never left HELLO on the real test bot (found on the user's Pi over SSH): opening the USB port
+  resets a genuine Mega 2560, and its stk500v2 bootloader keeps waiting while bytes arrive, so HELLOs every 200 ms
+  held it in the bootloader for ever (0 bytes received; a probe that waited 2.5 s got HELLO_ACK). ArduinoLink
+  `boot_delay_s` (quiet after open and after every link restart), base driver param `mega_boot_delay_s` 2.5 s for
+  serial hardware (real, testbot; 0 for mocks). Affects the real AGV too. Base driver tests 79. Verified on the
+  user's Pi: hello -> testbot firmware -> config -> contactor open in 2.5 s.
 
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
