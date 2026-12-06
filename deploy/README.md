@@ -62,6 +62,8 @@ the stack; Docker restarts it at every boot. Devices that are not connected yet 
 Then, from the PC: publish the map, route graph, missions and the site roster to the AGV (Map Studio, Settings).
 
 Test bot (small skid-steer robot for manual-drive tests, docs/testbot.md): same image, `--robot-type testbot`.
+`.\scripts\pi-bundle.ps1` collects the image and scripts into `build/pi-bundle-testbot/`; on the Pi run
+`sudo bash install-testbot.sh` from that folder.
 
 ## Backup and restore
 

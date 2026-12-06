@@ -73,43 +73,44 @@ Check: the on-board LED (L) blinks fast. That means "no Pi yet, motion off".
 LED codes: fast blink = fault or no Pi; slow blink = Pi connected, motion not enabled; steady on = motion
 enabled.
 
-## 3. Build the Pi image (Windows PC, Docker Desktop running)
+## 3. Build the install bundle (Windows PC, Docker Desktop running)
 
 ```powershell
 .\scripts\robot.ps1 pi-image
+.\scripts\pi-bundle.ps1
 ```
 
-This produces `robot/docker/out/agv-pi.tar`. The first build takes a long time (it cross-builds for arm64).
+`pi-image` builds the robot software image (`robot/docker/out/agv-pi.tar`). The first build takes a long time,
+because it cross-builds for arm64. `pi-bundle` puts everything the Pi needs into one folder,
+`build/pi-bundle-testbot/`: the image, `install-testbot.sh`, `setup.sh`, the compose file, the udev rules, the
+test bot config (`base_driver.yaml`) and `INSTALL.txt`.
 
 ## 4. Set up the Raspberry Pi 5
 
-1. Flash **Raspberry Pi OS Lite (64-bit)** with Raspberry Pi Imager. In its settings, enable SSH, set a
-   user and your Wi-Fi. The Pi must be on the same network as the PC.
+1. The Pi needs **64-bit** Pi OS (`uname -m` prints `aarch64`). Desktop or Lite both work, and an existing
+   install is fine. It must be on the same network as the PC.
 2. Plug the **Mega (USB) and the webcam into the Pi now**. Devices that are missing during setup are left
    out of the stack.
-3. Copy these to the Pi, all into one folder (for example with `scp` or a USB stick):
-   - everything in `deploy/pi/`
-   - `robot/docker/pi.compose.yaml`
-   - `robot/docker/out/agv-pi.tar`
-4. On the Pi, in that folder:
+3. Copy the folder `build/pi-bundle-testbot` to the Pi (USB stick, or
+   `scp -r build\pi-bundle-testbot <user>@<pi-ip>:~/`).
+4. On the Pi:
    ```bash
-   chmod +x setup.sh
-   sudo ./setup.sh --agv-id 1 --robot-type testbot --image-tar agv-pi.tar --pc-ntp <PC-IP>
+   cd ~/pi-bundle-testbot
+   sudo bash install-testbot.sh --dry-run     # optional: only shows the plan
+   sudo bash install-testbot.sh               # options: --agv-id N, --pc-ntp <PC-IP>
    sudo reboot
    ```
-   Add `--dry-run` first to see what it will do. `--pc-ntp` is optional (it uses the PC as the clock; see
-   deploy/README.md for the PC side).
+   It installs Docker, loads the image, installs the test bot config to
+   `/var/lib/fcs/config/base_driver.yaml` (kept if it already exists) and starts the stack. The stack starts
+   by itself at every boot.
 5. Check that the stack is running: `docker compose -f /opt/fcs/pi.compose.yaml logs -f`. You should see
    `hardware=testbot` from the base driver and `testbot firmware` from the Mega.
 
 ### Your robot's measurements
 
-The defaults are placeholders. Copy the test bot config into the Pi's data folder (the stack prefers it over
-the built-in file), then edit it:
+The defaults are placeholders. Edit the config, then restart the stack:
 
 ```bash
-docker run --rm fcs/agv-pi:jazzy cat /opt/fcs/ws/share/agv_base_driver/config/base_driver_testbot.yaml \
-  | sudo tee /var/lib/fcs/config/base_driver.yaml
 sudo nano /var/lib/fcs/config/base_driver.yaml
 docker compose -f /opt/fcs/pi.compose.yaml restart
 ```
@@ -123,8 +124,7 @@ docker compose -f /opt/fcs/pi.compose.yaml restart
 | `pwm_min_duty` | 0; raise to about 0.15 if the motors hum but do not turn at low speed |
 | `motor_invert` | `[false, false]`; set `true` for a side that runs backwards |
 
-If `/opt/fcs/ws/share/...` is not found, the file is also in the repository:
-`robot/agv_base_driver/config/base_driver_testbot.yaml`.
+The original is in the repository: `robot/agv_base_driver/config/base_driver_testbot.yaml`.
 
 ## 5. Start Fleet Control Station on the PC
 
@@ -151,7 +151,7 @@ Put the bot on a box so the wheels spin freely.
 3. Open **Manual Drive**, take control, hold the dead-man and push forward a little.
 4. Check:
    - forward: both sides turn forward. If a side turns backwards, set its `motor_invert` entry to `true`
-     (step 4) and restart the stack.
+     (the config above) and restart the stack.
    - turn left: the left side turns backwards, the right side forwards.
    - let go of the dead-man: the wheels stop within 0.3 s.
    - STOP ALL: the wheels stop and the bot shows ESTOP. Release it from the UI, then Enable motion again.
