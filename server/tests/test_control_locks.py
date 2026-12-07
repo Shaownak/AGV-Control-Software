@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from fcs_server.control import ControlLock, ControlLocks
+from fcs_server.control import STATUS_CONFIRM_S, ControlLock, ControlLocks
 
 
 class Clock:
@@ -47,3 +47,14 @@ def test_sockets_of_an_old_session_do_not_count() -> None:
 def test_idle_limit_validated() -> None:
     with pytest.raises(ValueError):
         ControlLocks(idle_release_s=0)
+
+
+def test_status_older_than_the_lock_is_not_trusted_for_a_short_time() -> None:
+    clock = Clock()
+    locks = ControlLocks(clock=clock)
+    assert not locks.awaiting_status(1, 50.0)  # no lock
+    locks.set(ControlLock(1, "s1", "olga", agv_stamp=50.0))
+    assert locks.awaiting_status(1, 49.9)
+    assert not locks.awaiting_status(1, 50.1)  # sent after the grant: the AGV's own view counts
+    clock.t += STATUS_CONFIRM_S + 0.1
+    assert not locks.awaiting_status(1, 49.9)  # AGV clock set back: do not wait for good

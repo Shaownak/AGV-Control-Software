@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 DEFAULT_IDLE_RELEASE_S = 10.0
+STATUS_CONFIRM_S = 2.0  # longest wait for an AGV status newer than the lock (statuses come at 10 Hz)
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,7 @@ class ControlLock:
     agv_id: int
     session_id: str
     username: str
+    agv_stamp: float = 0.0  # AGV clock (Unix seconds) when it granted the lock
 
 
 class ControlLocks:
@@ -34,6 +36,7 @@ class ControlLocks:
         self._lock = threading.Lock()
         self._held: dict[int, ControlLock] = {}
         self._sockets: dict[int, int] = {}  # open teleop sockets of the current holder
+        self._granted: dict[int, float] = {}  # when the lock was set (clock seconds)
         self._active: dict[int, float] = {}  # last acquire / socket activity (clock seconds)
 
     @staticmethod
@@ -48,7 +51,7 @@ class ControlLocks:
         with self._lock:
             self._held[lock.agv_id] = lock
             self._sockets[lock.agv_id] = 0
-            self._active[lock.agv_id] = self._clock()
+            self._granted[lock.agv_id] = self._active[lock.agv_id] = self._clock()
 
     def clear(self, agv_id: int, session_id: str | None = None) -> bool:
         with self._lock:
@@ -58,6 +61,7 @@ class ControlLocks:
             del self._held[agv_id]
             self._sockets.pop(agv_id, None)
             self._active.pop(agv_id, None)
+            self._granted.pop(agv_id, None)
             return True
 
     def check(self, agv_id: int, session_id: str, username: str) -> bool:
@@ -87,6 +91,15 @@ class ControlLocks:
             if self._matches(agv_id, session_id):
                 self._sockets[agv_id] = max(0, self._sockets.get(agv_id, 0) - 1)
                 self._active[agv_id] = self._clock()
+
+    def awaiting_status(self, agv_id: int, status_stamp: float) -> bool:
+        """The AGV status stamped `status_stamp` (AGV clock) is from before the lock was granted, so it cannot
+        show the holder yet. Limited to STATUS_CONFIRM_S, in case the AGV clock was set back (reboot, NTP)."""
+        with self._lock:
+            cur = self._held.get(agv_id)
+            if cur is None or status_stamp > cur.agv_stamp:
+                return False
+            return self._clock() - self._granted[agv_id] <= STATUS_CONFIRM_S
 
     def is_live(self, agv_id: int) -> bool:
         """The holder has a teleop socket open."""

@@ -9,8 +9,7 @@ from typing import Any
 
 import pytest
 from fake_agv import demo_site
-from fake_agv.fleet import FakeFleet, FleetRates, ScheduledFault, build_fleet
-from fake_agv.sim_agv import FaultKind
+from fake_agv.fleet import FakeFleet, FleetRates, build_fleet
 from fastapi.testclient import TestClient
 from fleet_api.session import ZenohSettings
 
@@ -21,8 +20,6 @@ from .conftest import ADMIN_PASSWORD, add_user, login, make_settings
 PORT = 17_460
 COUNT = 3
 DROP_AGV = 3
-DROP_AT_S = 6.0
-DROP_FOR_S = 4.0
 
 
 def wait_for(pred: Callable[[], bool], timeout: float = 8.0, step: float = 0.1) -> bool:
@@ -46,7 +43,6 @@ def env(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
         agvs,
         ZenohSettings(listen=[f"tcp/127.0.0.1:{PORT}"], multicast_scouting=False),
         FleetRates(),
-        [ScheduledFault(DROP_AGV, FaultKind.COMM_DROP, DROP_AT_S, DROP_FOR_S)],
     )
     fleet.start()
     app = create_app(make_settings(tmp, zenoh_connect=[f"tcp/127.0.0.1:{PORT}"]))
@@ -191,9 +187,11 @@ def test_manual_drive_with_control_lock(env: dict[str, Any]) -> None:
 
 
 def test_offline_detection_and_return(env: dict[str, Any]) -> None:
-    assert wait_for(lambda: not agv(env, DROP_AGV)["online"], DROP_AT_S + 6.0)
-    assert agv(env, DROP_AGV)["stale"] is True
-    assert wait_for(lambda: agv(env, DROP_AGV)["online"], DROP_FOR_S + 6.0)
+    env["fleet"].set_online(DROP_AGV, False)
+    assert wait_for(lambda: not agv(env, DROP_AGV)["online"])
+    assert wait_for(lambda: agv(env, DROP_AGV)["stale"])
+    env["fleet"].set_online(DROP_AGV, True)
+    assert wait_for(lambda: agv(env, DROP_AGV)["online"])
     env["app"].state.fcs.store.flush()
     events = (
         env["client"]

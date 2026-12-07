@@ -191,8 +191,10 @@ def acquire_control(agv_id: int, p: UserDep, st: StateDep) -> ControlOut:
     """
     held = st.control.holder(agv_id)
     view = st.registry.view(agv_id)
-    agv_session = (view or {}).get("status", {}) or {}
-    agv_holder = str(agv_session.get("control_session", "") or "")
+    agv_status = (view or {}).get("status", {}) or {}
+    agv_holder = str(agv_status.get("control_session", "") or "")
+    if held is not None and st.control.awaiting_status(agv_id, float(agv_status.get("stamp", 0.0))):
+        agv_holder = held.session_id  # the AGV granted this lock after its last status
     if held is not None and agv_holder == held.session_id:
         if st.control.is_live(agv_id):
             who = "you in another window" if held.username == p.username else held.username
@@ -218,7 +220,7 @@ def acquire_control(agv_id: int, p: UserDep, st: StateDep) -> ControlOut:
     reply = run_command(st, p, agv_id, CommandName.ACQUIRE_CONTROL, {"session_id": session_id})
     if not reply.ok:
         raise HTTPException(status.HTTP_409_CONFLICT, reply.message)
-    st.control.set(ControlLock(agv_id, session_id, p.username))
+    st.control.set(ControlLock(agv_id, session_id, p.username, reply.stamp))
     return ControlOut(agv_id=agv_id, session_id=session_id, username=p.username)
 
 

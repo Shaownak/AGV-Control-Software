@@ -58,11 +58,12 @@ def env(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
             d = client.get("/api/v1/agvs/2/diagnostics", headers=admin)
             return (
                 d.status_code == 200
-                and any(f["code"] == "BUMPER" for f in d.json()["faults"])
+                and any(f["code"] == "BUMPER" and f["source"] == "alarm" for f in d.json()["faults"])
                 and d.json()["health"]
             )
 
-        assert wait_for(ready, 12.0)
+        # A backend that connects after the alarm was sent gets it with the next repeat (alarm_repeat_s = 10 s).
+        assert wait_for(ready, 30.0)
         yield e
     fleet.stop()
 

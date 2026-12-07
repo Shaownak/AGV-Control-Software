@@ -3,7 +3,7 @@
 _Last updated: 2026-12-03 by Claude Code session 17 (TB.1 test bot)_
 
 ## Current phase
-Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptance only waits for a GitHub remote (CI never ran). Phase 4 tasks P4.1-P4.5 done; Phase 4 acceptance needs a real PC and Pi set up from the docs (see Next up).
+Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptance: GitHub remote added 2026-12-07; first CI run failed in the Python jobs, fixed in FIX.3 (needs a green run). Phase 4 tasks P4.1-P4.5 done; Phase 4 acceptance needs a real PC and Pi set up from the docs (see Next up).
 
 ## In progress
 - UI Transformation (session 16) finished: all tasks UI.0-UI.17 done, summary in the section "UI Transformation".
@@ -468,6 +468,14 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   pill and an "Enable motion" button (deliberate, audited `enable_motion`) while the AGV is online with motion off
   and no E-stop/fault. No backend or AGV behaviour changed. Unit 120, Playwright 43; checked live against fake_agv
   (E-stop, release, take control, stick ignored, Enable motion, stick drives).
+- [x] FIX.3 First CI run on GitHub failed (Python jobs, `server` step). Reproduced with the tests pinned to 2 CPU cores.
+  - Backend: Take control judged the holder from the last cached 10 Hz status, so for about 100 ms after a take it
+    skipped its own lock check. The AGV still refused the second driver (rule 5 held), with a generic message. A
+    status older than the lock (AGV clock, at most `STATUS_CONFIRM_S` = 2 s) no longer overrides the lock.
+  - Tests: the comm drop in test_integration is triggered by the test, not by a timer; diagnostics waits for the
+    alarm itself; the control test waits for the status.
+  - CI: wrong `cd` before the agv_gazebo checks; the Python job uses bash on Windows too (PowerShell hid failures
+    of all but the last command in a step).
 - [x] TB.1 Test bot — **DONE (sim) – needs hardware test**. User request: try manual driving on a real small robot
   (4-wheel skid-steer soccer bot: Pi, Mega, USB webcam, 2 x IBT-2, 12 V geared motors, no encoders, no other
   sensors) before the AGV exists. Guide: docs/testbot.md (wiring, flash, Pi setup, first drive, calibration).

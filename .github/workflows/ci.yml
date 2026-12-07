@@ -17,6 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
+    defaults:
+      run:
+        shell: bash # stops at the first failing command; PowerShell only reports the last one
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -66,10 +69,9 @@ jobs:
           python -m mypy
           export PYTHONPATH="$PWD/agv_base_driver:$PWD/agv_navigation:$PWD/agv_bringup:$PWD/agv_agent:$PWD/agv_vision:$PWD/agv_route:$PWD/agv_traffic"
           for pkg in agv_base_driver agv_navigation agv_bringup agv_agent agv_vision agv_route agv_traffic; do (cd "$pkg" && python -m pytest -q test); done
-          cd ../../sim/gazebo
+          cd ../sim/gazebo
           python -m ruff check --config ../../robot/ruff.toml .
           PYTHONPATH=. python -m pytest -q test
-        shell: bash
 
   robot:
     name: ROS 2 Jazzy (colcon build + test)

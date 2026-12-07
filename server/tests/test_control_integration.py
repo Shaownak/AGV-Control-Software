@@ -90,9 +90,27 @@ def test_open_drive_socket_keeps_control_exclusive(env: dict[str, Any]) -> None:
         assert other.status_code == 409 and "olga" in other.json()["detail"]
         twice = take(env, "op", 1)  # the same user in a second window
         assert twice.status_code == 409 and "another window" in twice.json()["detail"]
-        assert status(env, 1)["control_session"] == session
+        assert wait_for(lambda: status(env, 1)["control_session"] == session)
     assert env["client"].delete("/api/v1/agvs/1/control", headers=env["op"]).status_code == 204
     assert wait_for(lambda: status(env, 1)["state"] == "IDLE")
+
+
+def test_lock_counts_before_the_agv_status_shows_it(
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Statuses arrive at 10 Hz: right after a take, the last one still shows the AGV without a controller."""
+    before = state(env).registry.view(2)
+    first = take(env, "op", 2)
+    assert first.status_code == 200, first.text
+    with monkeypatch.context() as m:
+        m.setattr(state(env).registry, "view", lambda _agv_id: before)
+        other = take(env, "eng", 2)
+        assert other.status_code == 409 and "olga" in other.json()["detail"]
+        again = take(env, "op", 2)  # the app reloaded at once: same user, no drive socket
+        assert again.status_code == 200, again.text
+    assert wait_for(lambda: status(env, 2)["control_session"] == again.json()["session_id"])
+    assert env["client"].delete("/api/v1/agvs/2/control", headers=env["op"]).status_code == 204
+    assert wait_for(lambda: status(env, 2)["state"] == "IDLE")
 
 
 def test_same_user_retakes_after_unclean_exit(env: dict[str, Any]) -> None:
