@@ -419,3 +419,20 @@ def test_testbot_without_lidar_boots_and_drives(tmp_path: Path) -> None:
     assert r.robot.teleop == (0.0, 0.0, 0.0)  # same dead-man
     health = {c.name: c for c in r.core.health(None).checks}
     assert health["lidar"].message.startswith("not fitted")
+
+
+def test_testbot_with_lidar_maps_but_never_drives_itself(tmp_path: Path) -> None:
+    view = healthy_view()
+    r = Rig(tmp_path, view, autonomy=False, capabilities=("skid", "teleop", "slam", "vision"))
+    r.tick()
+    for nav_ready in (False, True):  # refused even if a Nav2 were running
+        view.nav_ready = nav_ready
+        res = r.cmd(CommandName.GOTO_POSE, x=1.0, y=1.0, theta=0.0)
+        assert not res.ok and "manual drive only" in res.message
+    view.nav_ready = view.nav_expected = False
+    assert r.cmd(CommandName.START_MAPPING).ok and r.core.mapping
+    health = {c.name: c for c in r.core.health(None).checks}
+    assert "manual drive only" in health["navigation"].message
+    view.scan_age_s = 5.0  # a fitted LiDAR that goes silent stops this robot like the AGV
+    r.tick()
+    assert r.core.state is AgvState.FAULT and "LIDAR-FAIL" in r.core.alarms

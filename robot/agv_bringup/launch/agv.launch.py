@@ -3,8 +3,8 @@
 On the AGV:   ros2 launch agv_bringup agv.launch.py agv_id:=3          (agent + stored map from /data)
 Headless sim: ros2 launch agv_bringup agv.launch.py sim:=true nav_mode:=slam
 Without the agent (navigation only): ... agent:=false nav_mode:=localization map:=/data/maps/hall.yaml
-Test bot (docs/testbot.md): ... robot_type:=testbot  (skid drive on two IBT-2, no LiDAR, one USB webcam,
-  manual drive + camera only; sim:=true robot_type:=testbot tries the same profile on mock hardware)
+Test bot (docs/testbot.md): ... robot_type:=testbot  (skid drive on two IBT-2, one USB webcam, manual drive only;
+  lidar:=true adds an RPLIDAR: mapping and localization, still no autonomous driving; sim:=true works too)
   sim:=true uses the mock Mega + hub motors and sim_scan (2D raycast of worlds/hall.yaml) instead of the RPLIDAR.
 """
 
@@ -23,12 +23,13 @@ from agv_navigation.params import agv_namespace
 
 TF_REMAPS = [("/tf", "tf"), ("/tf_static", "tf_static")]
 URDF_ARGS = ("track_m", "lidar_x_m", "lidar_y_m", "lidar_z_m", "lidar_yaw_rad")
-LIDAR_BAUD = 256000  # RPLIDAR A2M12
+TRUE_FALSE = ("true", "false")
 ROBOT_TYPES = ("agv", "testbot")
 DEFAULT_TRACK_M = {"agv": "0.40", "testbot": "0.20"}  # TODO(hardware): measure per robot
 # Test bot (docs/testbot.md): one USB webcam; 640x480 works on practically every webcam.
 TESTBOT_CAMERA = {"cameras": "front", "devices": "/dev/video0", "width": "640", "height": "480", "detector": "none"}
 TESTBOT_CAPABILITIES = ["skid", "teleop", "vision"]
+TESTBOT_LIDAR_CAPABILITIES = ["skid", "teleop", "slam", "vision"]  # no "nav2": its setup is for the swerve AGV
 
 
 def _setup(context: LaunchContext) -> list:
@@ -47,6 +48,12 @@ def _setup(context: LaunchContext) -> list:
     testbot = robot_type == "testbot"
     if testbot and gazebo:
         raise ValueError("robot_type:=testbot has no Gazebo model (use sim:=true)")
+    lidar_txt = LaunchConfiguration("lidar").perform(context).lower() or ("false" if testbot else "true")
+    if lidar_txt not in TRUE_FALSE:
+        raise ValueError("lidar must be true or false (empty = true for agv, false for testbot)")
+    lidar = lidar_txt == "true"
+    if not lidar and not testbot:
+        raise ValueError("lidar:=false is only for robot_type:=testbot: the AGV needs its LiDAR")
     clock = {"use_sim_time": gazebo}  # Gazebo drives /clock; every node of the AGV uses it
     driver_hw: dict[str, object] = {"hardware": "mock"} if sim else {"hardware": "gazebo"} if gazebo else {}
     if sim:  # simulated battery (drains, charges on the world's dock contacts) and sensor errors
@@ -54,6 +61,8 @@ def _setup(context: LaunchContext) -> list:
         driver_hw["sim_encoder_scale"] = float(LaunchConfiguration("sim_encoder_scale").perform(context))
         driver_hw["sim_gyro_bias_rad_s"] = float(LaunchConfiguration("sim_gyro_bias_rad_s").perform(context))
     physical = {k: LaunchConfiguration(k).perform(context) for k in URDF_ARGS}
+    # Only an explicit track_m overrides the (per-robot) base driver file.
+    track_arg = {"track_m": float(physical["track_m"])} if physical["track_m"] else {}
     physical["track_m"] = physical["track_m"] or DEFAULT_TRACK_M[robot_type]
     # Calibration stored on the AGV (P3.6): overrides the mounting arguments and base driver parameters.
     data_dir = LaunchConfiguration("data_dir").perform(context)
@@ -77,24 +86,24 @@ def _setup(context: LaunchContext) -> list:
         Node(package="robot_state_publisher", executable="robot_state_publisher", namespace=ns,
              parameters=[{"robot_description": robot_description}, clock], remappings=TF_REMAPS, output="screen"),
         Node(package="agv_base_driver", executable="base_driver", name="base_driver", namespace=ns,
-             parameters=[base_params, {**driver_hw, "track_m": float(urdf_args["track_m"]), **tuned_base}, clock],
+             parameters=[base_params, {**driver_hw, **track_arg, **tuned_base}, clock],
              output="screen", respawn=True, respawn_delay=1.0),
     ]
     if gazebo:
         pass  # Gazebo publishes the LiDAR scan (agv_gazebo bridge)
+    elif not lidar:
+        pass
     elif sim:
         world = LaunchConfiguration("world").perform(context) or os.path.join(bringup, "worlds", "hall.yaml")
         actions.append(Node(package="agv_bringup", executable="sim_scan", name="sim_scan", namespace=ns,
                             output="screen", parameters=[{"world_file": world, "laser_pose": laser_pose,
                                                           "start_pose": start_pose,
                                                           "odom_topic": "sim/truth_odom"}]))
-    elif testbot:
-        pass  # no LiDAR on the test bot
     else:
         actions.append(Node(
-            package="rplidar_ros", executable="rplidar_node", name="rplidar", namespace=ns, output="screen",
+            package="rplidar_ros", executable="rplidar_composition", name="rplidar", namespace=ns, output="screen",
             parameters=[{"serial_port": LaunchConfiguration("lidar_port").perform(context),
-                         "serial_baudrate": LIDAR_BAUD,
+                         "serial_baudrate": int(LaunchConfiguration("lidar_baud").perform(context)),
                          "frame_id": "laser",
                          "angle_compensate": True,
                          "scan_mode": "Sensitivity"}],
@@ -107,10 +116,12 @@ def _setup(context: LaunchContext) -> list:
                               "mediamtx": LaunchConfiguration("mediamtx").perform(context),
                               **(TESTBOT_CAMERA if testbot else {})}.items()))
     nav_mode = LaunchConfiguration("nav_mode").perform(context)
-    if testbot:
-        nav_mode = "odom_only"  # no LiDAR: no SLAM, localization or Nav2; odometry (EKF) for the pose only
+    if not lidar:
+        nav_mode = "odom_only"  # no SLAM or localization; odometry (EKF) for the pose only
     testbot_agent: dict[str, object] = {
-        "lidar_fitted": False, "capabilities": TESTBOT_CAPABILITIES, "cameras": [TESTBOT_CAMERA["cameras"]],
+        "lidar_fitted": lidar, "autonomy": False,
+        "capabilities": TESTBOT_LIDAR_CAPABILITIES if lidar else TESTBOT_CAPABILITIES,
+        "cameras": [TESTBOT_CAMERA["cameras"]],
         "camera_width": int(TESTBOT_CAMERA["width"]), "camera_height": int(TESTBOT_CAMERA["height"]),
         "auto_charge": False} if testbot else {}
     if LaunchConfiguration("agent").perform(context).lower() == "true":
@@ -137,6 +148,7 @@ def _setup(context: LaunchContext) -> list:
         PythonLaunchDescriptionSource(os.path.join(nav, "launch", "navigation.launch.py")),
         launch_arguments={"agv_id": str(agv_id), "mode": "localization" if nav_mode == "auto" else nav_mode,
                           "map": LaunchConfiguration("map").perform(context),
+                          "nav2": str(not testbot).lower(),
                           "use_sim_time": str(gazebo).lower()}.items()))
     return actions
 
@@ -180,9 +192,13 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("video_host", default_value="",
                               description="host in WHEP URLs (default: the AGV's IP; 127.0.0.1 for Docker sims)"),
         DeclareLaunchArgument("base_params", default_value="", description="base driver params file (per robot)"),
+        DeclareLaunchArgument("lidar", default_value="",
+                              description="true | false: RPLIDAR fitted (empty = true for agv, false for testbot)"),
+        DeclareLaunchArgument("lidar_baud", default_value="256000", description="A2M12: 256000, A2M8: 115200"),
         DeclareLaunchArgument("lidar_port", default_value="/dev/agv_lidar", description="udev symlink (deploy/pi)"),
         # Mounting. TODO(hardware): measure per robot; track_m must match the base driver.
-        DeclareLaunchArgument("track_m", default_value="", description="default 0.40 (agv) / 0.20 (testbot)"),
+        DeclareLaunchArgument("track_m", default_value="",
+                              description="empty = the base driver file's value"),
         DeclareLaunchArgument("lidar_x_m", default_value="0.0"),
         DeclareLaunchArgument("lidar_y_m", default_value="0.0"),
         DeclareLaunchArgument("lidar_z_m", default_value="0.32"),

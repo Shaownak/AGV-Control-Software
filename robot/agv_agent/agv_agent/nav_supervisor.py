@@ -33,8 +33,10 @@ class NavLaunch:
             raise ValueError("localization needs a map")
 
 
-def ros2_launch_command(agv_id: int, launch: NavLaunch) -> list[str]:
+def ros2_launch_command(agv_id: int, launch: NavLaunch, nav2: bool = True) -> list[str]:
     cmd = ["ros2", "launch", "agv_navigation", "navigation.launch.py", f"agv_id:={agv_id}", f"mode:={launch.mode}"]
+    if not nav2:
+        cmd.append("nav2:=false")
     if launch.map_yaml:
         cmd.append(f"map:={launch.map_yaml}")
     return cmd

@@ -397,7 +397,7 @@ class AgentNode(Node):
         self.link_monitor = LinkMonitor(list(p["wired_interfaces"]), list(p["wifi_interfaces"]))
         sim_time = bool(self.get_parameter("use_sim_time").value)
         sim_arg = f"use_sim_time:={str(sim_time).lower()}"
-        self.nav = NavSupervisor(lambda nl: [*ros2_launch_command(self.agv_id, nl), sim_arg],
+        self.nav = NavSupervisor(lambda nl: [*ros2_launch_command(self.agv_id, nl, bool(p["autonomy"])), sim_arg],
                                  log_path=str(self.data_dir / "logs" / "navigation.log"))
         (self.data_dir / "logs").mkdir(parents=True, exist_ok=True)
 
@@ -408,7 +408,7 @@ class AgentNode(Node):
         self.core = AgentCore(self.agv_id, self.robot, ConfigStore(self.data_dir / "config"), time.time(),
                               AgentParams(name=p["name"], simulated=p["simulated"],
                                           boot_timeout_s=p["boot_timeout_s"],
-                                          lidar_fitted=bool(p["lidar_fitted"]),
+                                          lidar_fitted=bool(p["lidar_fitted"]), autonomy=bool(p["autonomy"]),
                                           capabilities=tuple(c for c in p["capabilities"] if c),
                                           cameras=tuple(c for c in p["cameras"] if c),
                                           expect_hailo=bool(p["expect_hailo"]), video_host=p["video_host"],
@@ -490,7 +490,8 @@ class AgentNode(Node):
             "initial_nav_mode": "auto",  # auto = localization on the stored map, else odom_only; or slam
             "boot_timeout_s": 90.0, "max_speed_m_s": 0.5, "manual_max_speed_m_s": 0.3, "sonar_max_range_m": 4.0,
             "laser_frame": "laser", "manage_navigation": True,
-            "lidar_fitted": True,  # False on the test bot (docs/testbot.md): no LIDAR-FAIL, manual drive only
+            "lidar_fitted": True,  # False on a test bot without LiDAR (docs/testbot.md): no LIDAR-FAIL
+            "autonomy": True,  # False on the test bot: no Nav2, goals and missions are refused
             "capabilities": ["swerve", "teleop", "slam", "nav2", "collision_monitor", "sonar", "vision"],
             "zenoh_mode": "peer", "zenoh_listen": [""], "zenoh_connect": [""], "zenoh_multicast": True,
             "wired_interfaces": ["eth0"], "wifi_interfaces": ["wlan0"],  # TODO(hardware): Pi interface names
@@ -546,7 +547,7 @@ class AgentNode(Node):
 
     def switch_navigation(self, launch: NavLaunch) -> None:
         self._bt_active = False
-        self.view.nav_expected = launch.mode != "odom_only"
+        self.view.nav_expected = launch.mode != "odom_only" and bool(self.p["autonomy"])
         if not self.p["manage_navigation"]:
             self.get_logger().warn(f"manage_navigation=false: not switching to {launch.mode}")
             return

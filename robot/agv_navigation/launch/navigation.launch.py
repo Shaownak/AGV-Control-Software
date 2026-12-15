@@ -6,6 +6,7 @@
 mode: slam         -> EKF + slam_toolbox (map -> odom) + Nav2
       localization -> EKF + map_server + AMCL + Nav2
       odom_only    -> EKF only (bench tests, manual driving)
+nav2:=false leaves Nav2 out (mapping / localization while driving by hand, e.g. the skid-steer test bot).
 """
 
 import os
@@ -62,6 +63,7 @@ def _setup(context: LaunchContext) -> list:
         return actions
 
     map_yaml = LaunchConfiguration("map").perform(context)
+    nav2 = LaunchConfiguration("nav2").perform(context).lower() == "true"
     overrides = {"map_server": {"yaml_filename": map_yaml}} if mode == "localization" else None
     nav = _params_file(share, "nav2.yaml", ns, overrides)
 
@@ -83,6 +85,8 @@ def _setup(context: LaunchContext) -> list:
                  [{"autostart": autostart, "node_names": LOCALIZATION_NODES}]),
         ]
 
+    if not nav2:
+        return actions
     nav_cmd = [("cmd_vel", "cmd_vel_nav")]
     actions += [
         node("nav2_controller", "controller_server", "controller_server", [nav], nav_cmd),
@@ -108,6 +112,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("agv_id", default_value="1", description="AGV number (namespace /agv_<id>)"),
         DeclareLaunchArgument("mode", default_value="localization", description="slam | localization | odom_only"),
         DeclareLaunchArgument("map", default_value="", description="map YAML for mode:=localization"),
+        DeclareLaunchArgument("nav2", default_value="true", description="false = no autonomous driving"),
         DeclareLaunchArgument("use_sim_time", default_value="false"),
         DeclareLaunchArgument("autostart", default_value="true"),
         DeclareLaunchArgument("log_level", default_value="info"),

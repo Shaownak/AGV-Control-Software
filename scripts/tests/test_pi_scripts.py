@@ -67,6 +67,18 @@ def test_setup_refuses_bad_arguments(args: list[str]) -> None:
     assert r.returncode != 0 and "ERROR" in r.stderr
 
 
+@pytest.mark.parametrize("lidar", ["true", "false"])
+def test_setup_testbot_lidar_choice(lidar: str) -> None:
+    r = bash(PI / "setup.sh", "--agv-id", "1", "--robot-type", "testbot", "--lidar", lidar, "--dry-run")
+    assert r.returncode == 0, r.stderr
+    assert f"test bot LiDAR: {lidar}" in r.stdout
+
+
+def test_setup_agv_cannot_drop_its_lidar() -> None:
+    r = bash(PI / "setup.sh", "--agv-id", "1", "--lidar", "false", "--dry-run")
+    assert r.returncode != 0 and "only for the test bot" in r.stderr
+
+
 def test_backup_and_restore_round_trip(tmp_path: Path) -> None:
     data, opt, out = tmp_path / "data", tmp_path / "opt", tmp_path / "out"
     (data / "config").mkdir(parents=True)

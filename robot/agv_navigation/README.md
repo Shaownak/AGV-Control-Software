@@ -32,6 +32,7 @@ Usually this is started through `agv_bringup/agv.launch.py`.
 |---|---|---|
 | `agv_id` | 1 | Namespace `/agv_<id>` (1..999) |
 | `mode` | localization | `slam`, `localization` or `odom_only` |
+| `nav2` | true | false = mapping or localization only, no autonomous driving (test bot) |
 | `map` | "" | Map YAML (required for `localization`) |
 | `use_sim_time` | false | |
 | `autostart` | true | Lifecycle managers activate the nodes |

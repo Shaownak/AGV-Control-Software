@@ -10,7 +10,7 @@ camera, soft E-stop) on real hardware before the AGV exists.
 | Motor drivers | 2 x IBT-2 (BTS7960), PWM from the Mega | hub motor controllers |
 | Mega firmware | `pio run -e testbot` (115200 baud) | `pio run -e mega` (1 Mbaud) |
 | Pi stack | `robot_type:=testbot` | `robot_type:=agv` (default) |
-| Sensors | one USB webcam | LiDAR, 8 sonars, bumpers, IMU, battery monitor, 2 cameras |
+| Sensors | one USB webcam, optional RPLIDAR (section 8) | LiDAR, 8 sonars, bumpers, IMU, battery monitor, 2 cameras |
 | What works | manual drive, dead-man, control lock, STOP ALL / soft E-stop, faults, camera video, audit log | everything |
 
 Without a LiDAR there is no map, SLAM, localization or missions. The position on the map is dead reckoning
@@ -175,9 +175,44 @@ duty = v_cmd * 60 / (pi * wheel_diameter_m) / pwm_full_duty_rpm. If the bot is s
 Skid-steer wheels slip when turning, so the turn rate on the map is less accurate than straight driving.
 The Tuning screen's odometry wizard (angular scale) can improve it.
 
+## 8. Optional: RPLIDAR A2
+
+With a LiDAR the bot can build a map (Map Studio) and locate itself on it **while you drive it by hand**. Goals and
+missions are refused: the navigation setup is for the swerve AGV. The LiDAR does not stop the bot in manual drive.
+
+**Power first.** The LiDAR motor draws a lot of current when it starts. With a supply that does not announce 5 A
+(any plain buck converter), the Pi 5 limits all USB ports together to 600 mA. The LiDAR start then trips the limit,
+and the Mega and the webcam lose power too. Use one of these:
+
+- a powered USB hub for the LiDAR (safest), or
+- if the supply really delivers 5 V 5 A: add `usb_max_current_enable=1` to `/boot/firmware/config.txt` and reboot.
+
+`sudo dmesg | grep over-current` must stay empty after the LiDAR has started.
+
+**Bench test** (on the Pi, motor battery off):
+
+```bash
+docker run --rm -it --name lidar-test --network host -e ROS_DOMAIN_ID=77 \
+  --device "$(readlink -f /dev/agv_lidar)":/dev/agv_lidar fcs/agv-pi:jazzy \
+  ros2 run rplidar_ros rplidar_composition --ros-args -p serial_port:=/dev/agv_lidar \
+  -p serial_baudrate:=256000 -p frame_id:=laser -p angle_compensate:=true -p scan_mode:=Sensitivity
+```
+
+It must print the firmware version and health OK. `RESULT_OPERATION_TIMEOUT` means no answer: check the power, the
+cable between the LiDAR and its USB adapter, and the baud rate (A2M12: 256000, A2M8: 115200).
+
+**Turn it on:** run the installer again with the LiDAR connected (`--lidar true`, and `--lidar-baud 115200` for an
+A2M8), or set `LIDAR=true` in `/opt/fcs/.env` and remove the `#` before `/dev/agv_lidar` in
+`/opt/fcs/pi.compose.yaml`, then `docker compose -f /opt/fcs/pi.compose.yaml up -d`. From then on a silent LiDAR is
+a fault (LIDAR-FAIL) that stops the bot. `--lidar false` turns it off again.
+
+**Mounting:** level, with a free view all round. Enter the position of the LiDAR centre relative to the midpoint
+between the wheels (x forward, y left) and its yaw on the Tuning screen, then restart the stack. Check the yaw: an
+object held in front of the bot must appear in front of it on the map.
+
 ## Limits of the test bot
 
-- No LiDAR, sonars or bumpers. Nothing stops the bot before it hits something except you, the dead-man and
+- No sonars or bumpers, and the optional LiDAR does not stop manual driving. Nothing stops the bot before it hits something except you, the dead-man and
   STOP ALL. Drive slowly, and keep a hand on the kill switch.
 - No battery monitor: the battery shows 0 % (unknown). Watch the 12 V battery yourself.
 - Open loop: the speed changes with battery voltage and load.
@@ -185,4 +220,5 @@ The Tuning screen's odometry wizard (angular scale) can improve it.
 ## Try it without hardware
 
 `ros2 launch agv_bringup agv.launch.py sim:=true robot_type:=testbot` in the dev container runs the same
-profile (skid kinematics, no LiDAR fault, one camera) on the mock Mega.
+profile (skid kinematics, no LiDAR fault, one camera) on the mock Mega. Add `lidar:=true nav_mode:=slam` to try
+mapping with a simulated LiDAR.

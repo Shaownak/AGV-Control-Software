@@ -136,7 +136,8 @@ class AgentParams:
     boot_timeout_s: float = 90.0  # base driver + Nav2 must be up by then, else FAULT
     base_timeout_s: float = 1.0  # base_status older than this = base driver / Mega link lost
     scan_timeout_s: float = 1.0  # LiDAR silent this long while not booting = LIDAR-FAIL (stops navigation)
-    lidar_fitted: bool = True  # False on the test bot (docs/testbot.md): no scan expected, manual drive only
+    lidar_fitted: bool = True  # False on a test bot without LiDAR (docs/testbot.md): no scan expected
+    autonomy: bool = True  # False on the test bot: no Nav2, goals and missions are refused, manual drive only
     cpu_hot_c: float = 80.0
     disk_full_pct: float = 90.0
     battery_low_pct: float = 20.0
@@ -730,6 +731,8 @@ class AgentCore:
         if c in (CommandName.GOTO_POSE, CommandName.GOTO_NODE, CommandName.START_MISSION):
             if self.state not in MOTION_TASK_STATES:
                 return False, f"cannot start motion tasks in {self.state.value}", {}
+            if not self.params.autonomy:
+                return False, "this robot has no autonomous driving (manual drive only)", {}
             if not v.nav_ready:
                 return False, "navigation is not running", {}
             if c is CommandName.GOTO_POSE:
@@ -1272,6 +1275,8 @@ class AgentCore:
             HealthCheck(name="lidar", level=HealthLevel.OK, message="not fitted (test bot)"),
             age_check("odometry", v.odom_age_s, 0.5, "odometry received"),
             age_check("imu", v.imu_age_s, 0.5, "IMU received"),
+            HealthCheck(name="navigation", level=HealthLevel.OK, message="manual drive only (test bot)")
+            if not p.autonomy else
             HealthCheck(name="navigation", level=HealthLevel.OK if v.nav_ready else
                         HealthLevel.ERROR if v.nav_expected else HealthLevel.WARN,
                         message="Nav2 ready" if v.nav_ready else

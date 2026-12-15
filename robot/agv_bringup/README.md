@@ -28,8 +28,10 @@ ros2 launch agv_bringup agv.launch.py sim:=true nav_mode:=slam
 | `nav_mode` | localization | `slam`, `localization` or `odom_only` |
 | `map` | "" | Map YAML for localization |
 | `base_params` | agv_base_driver config | Per-robot base driver parameters |
+| `lidar` | (empty) | RPLIDAR fitted: empty = true for `agv`, false for `testbot` |
+| `lidar_baud` | 256000 | 256000 = A2M12, 115200 = A2M8 |
 | `lidar_port` | /dev/agv_lidar | udev symlink created by the Pi setup |
-| `track_m`, `lidar_x_m`, `lidar_y_m`, `lidar_z_m`, `lidar_yaw_rad` | 0.40, 0, 0, 0.32, π | Mounting (`TODO(hardware)`) |
+| `track_m`, `lidar_x_m`, `lidar_y_m`, `lidar_z_m`, `lidar_yaw_rad` | (base driver file), 0, 0, 0.32, π | Mounting (`TODO(hardware)`) |
 
 ## Frames
 

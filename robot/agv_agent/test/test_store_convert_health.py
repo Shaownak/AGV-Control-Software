@@ -102,6 +102,8 @@ def test_nav_supervisor_starts_restarts_and_switches(tmp_path: Path) -> None:
     from agv_agent.nav_supervisor import NavLaunch, NavSupervisor, ros2_launch_command
 
     assert ros2_launch_command(7, NavLaunch("localization", "/m.yaml"))[-1] == "map:=/m.yaml"
+    assert "nav2:=false" in ros2_launch_command(7, NavLaunch("slam"), nav2=False)
+    assert not any(a.startswith("nav2") for a in ros2_launch_command(7, NavLaunch("slam")))
     with pytest.raises(ValueError):
         NavLaunch("localization")
     marker = tmp_path / "runs.txt"

@@ -13,7 +13,9 @@
 #   --image-tar FILE         image saved by `scripts/robot.ps1 pi-image` (docker load), or
 #   --image NAME             image to pull (default fcs/agv-pi:jazzy, used as is when already present)
 #   --nav-mode MODE          localization (default) | slam | odom_only
-#   --robot-type TYPE        agv (default) | testbot (skid-steer test bot, docs/testbot.md: nav mode odom_only)
+#   --robot-type TYPE        agv (default) | testbot (skid-steer test bot, docs/testbot.md)
+#   --lidar true|false       test bot only: RPLIDAR fitted (default: true when /dev/agv_lidar is connected now)
+#   --lidar-baud N           256000 (default, A2M12) | 115200 (A2M8)
 #   --pc-ntp HOST            time source (the PC); AGV journals and logs carry the AGV clock
 #   --hailort-deb FILE       HailoRT runtime .deb (Hailo developer zone, login needed); repeat for the PCIe driver
 #   --nm-profile FILE        NetworkManager profile (deploy/pi/network/*.nmconnection); repeatable
@@ -23,13 +25,14 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 AGV_ID="" IMAGE_TAR="" IMAGE="fcs/agv-pi:jazzy" NAV_MODE="localization" ROBOT_TYPE="agv" PC_NTP="" DRY=0
+LIDAR="" LIDAR_BAUD=256000
 HAILO_DEBS=() NM_PROFILES=()
 DATA=/var/lib/fcs OPT=/opt/fcs
 BOOT_CONFIG=/boot/firmware/config.txt
 REBOOT_NEEDED=0
 DEVICES=(/dev/agv_mega /dev/agv_rs485 /dev/agv_lidar /dev/video0 /dev/video2 /dev/hailo0)
 
-usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 say() { printf '==> %s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -52,6 +55,8 @@ while [ $# -gt 0 ]; do
     --image) IMAGE="$2"; shift 2 ;;
     --nav-mode) NAV_MODE="$2"; shift 2 ;;
     --robot-type) ROBOT_TYPE="$2"; shift 2 ;;
+    --lidar) LIDAR="$2"; shift 2 ;;
+    --lidar-baud) LIDAR_BAUD="$2"; shift 2 ;;
     --pc-ntp) PC_NTP="$2"; shift 2 ;;
     --hailort-deb) HAILO_DEBS+=("$(readlink -f "$2" 2>/dev/null || echo "$2")"); shift 2 ;;  # apt needs a path
     --nm-profile) NM_PROFILES+=("$2"); shift 2 ;;
@@ -64,7 +69,10 @@ done
 # ------------------------------------------------------------------ checks
 [[ "$AGV_ID" =~ ^[0-9]+$ ]] && [ "$AGV_ID" -ge 1 ] && [ "$AGV_ID" -le 999 ] || die "--agv-id 1..999 is required"
 case "$NAV_MODE" in localization|slam|odom_only) ;; *) die "--nav-mode must be localization, slam or odom_only" ;; esac
-case "$ROBOT_TYPE" in agv) ;; testbot) NAV_MODE=odom_only ;; *) die "--robot-type must be agv or testbot" ;; esac
+case "$ROBOT_TYPE" in agv|testbot) ;; *) die "--robot-type must be agv or testbot" ;; esac
+case "$LIDAR" in ""|true|false) ;; *) die "--lidar must be true or false" ;; esac
+[[ "$LIDAR_BAUD" =~ ^[0-9]+$ ]] || die "--lidar-baud must be a number"
+[ "$ROBOT_TYPE" = testbot ] || [ "$LIDAR" != false ] || die "--lidar false is only for the test bot"
 [ -z "$IMAGE_TAR" ] || [ -f "$IMAGE_TAR" ] || [ "$DRY" = 1 ] || die "image tar $IMAGE_TAR not found"
 for f in "${HAILO_DEBS[@]}" "${NM_PROFILES[@]}"; do [ -f "$f" ] || [ "$DRY" = 1 ] || die "$f not found"; done
 if [ "$DRY" = 0 ]; then
@@ -106,6 +114,15 @@ say "udev rules for the serial devices (TODO(hardware): confirm the adapter IDs)
 run install -m 0644 "$here/99-fcs-agv.rules" /etc/udev/rules.d/99-fcs-agv.rules
 run udevadm control --reload
 run udevadm trigger --subsystem-match=tty
+
+if [ "$ROBOT_TYPE" = testbot ]; then
+  if [ -z "$LIDAR" ]; then
+    [ "$DRY" = 1 ] || udevadm settle --timeout=5 || true
+    if [ -e /dev/agv_lidar ]; then LIDAR=true; else LIDAR=false; fi
+  fi
+  if [ "$LIDAR" = true ]; then NAV_MODE=auto; else NAV_MODE=odom_only; fi  # auto = the stored map, if any
+  say "test bot LiDAR: $LIDAR"
+fi
 
 # ------------------------------------------------------------------ boot config
 say "boot config: PCIe gen 3 (Hailo-8 AI HAT+), hardware watchdog"
@@ -160,6 +177,8 @@ run install -m 0644 "$compose_src" "$OPT/pi.compose.yaml"
 write_file "$OPT/.env" 0644 <<EOF
 AGV_ID=$AGV_ID
 ROBOT_TYPE=$ROBOT_TYPE
+LIDAR=$LIDAR
+LIDAR_BAUD=$LIDAR_BAUD
 NAV_MODE=$NAV_MODE
 MAP_YAML=
 ROS_DOMAIN_ID=0
@@ -167,12 +186,14 @@ FLEET_API_LISTEN=tcp/0.0.0.0:7447
 EOF
 missing=()
 for dev in "${DEVICES[@]}"; do
-  if [ "$DRY" = 1 ] || [ -e "$dev" ]; then continue; fi
+  # --lidar false: leave it out even when connected, so it can be unplugged without blocking the next start
+  if [ "$dev" = /dev/agv_lidar ] && [ "$LIDAR" = false ]; then :
+  elif [ "$DRY" = 1 ] || [ -e "$dev" ]; then continue; fi
   missing+=("$dev")
   # compose refuses to start with a missing device: leave it out until it is connected (run setup again then)
-  run sed -i "s#^\(\s*\)- $dev:$dev#\1\# - $dev:$dev  (not connected at setup)#" "$OPT/pi.compose.yaml"
+  run sed -i "s#^\(\s*\)- $dev:$dev#\1\# - $dev:$dev  (not used at setup)#" "$OPT/pi.compose.yaml"
 done
-[ "${#missing[@]}" -eq 0 ] || warn "not connected, left out of the stack: ${missing[*]}"
+[ "${#missing[@]}" -eq 0 ] || warn "not connected or turned off, left out of the stack: ${missing[*]}"
 
 # ------------------------------------------------------------------ image + start
 if [ -n "$IMAGE_TAR" ]; then

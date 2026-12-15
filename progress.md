@@ -1,6 +1,6 @@
 # progress.md — Fleet Control Station
 
-_Last updated: 2026-12-03 by Claude Code session 17 (TB.1 test bot)_
+_Last updated: 2026-12-15 (TB.4 test bot LiDAR)_
 
 ## Current phase
 Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptance: GitHub remote added 2026-12-07; first CI run failed in the Python jobs, fixed in FIX.3 (needs a green run). Phase 4 tasks P4.1-P4.5 done; Phase 4 acceptance needs a real PC and Pi set up from the docs (see Next up).
@@ -502,6 +502,21 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   `boot_delay_s` (quiet after open and after every link restart), base driver param `mega_boot_delay_s` 2.5 s for
   serial hardware (real, testbot; 0 for mocks). Affects the real AGV too. Base driver tests 79. Verified on the
   user's Pi: hello -> testbot firmware -> config -> contactor open in 2.5 s.
+- [~] TB.4 Test bot LiDAR (RPLIDAR A2M12) — **software DONE (sim), LiDAR not working on the bot yet (power)**.
+  - Found on the bot: starting the LiDAR motor trips the Pi's USB current limit (kernel "over-current change"); Mega
+    and webcam drop off USB too (base driver restarts by itself, motion stays blocked). The Pi runs from a phone
+    charger that announces 900 mA, so USB is limited to 600 mA. Needs a 5 A supply or a powered hub.
+  - The LiDAR has not given a scan yet: no answer at 256000 baud; one valid reply at 115200 right after a USB reset.
+    Retest after the power fix, then check the LiDAR-adapter cable.
+  - Fixed (affects the real AGV too): agv.launch.py started `rplidar_node`, which ros-jazzy-rplidar-ros 2.1.0 does not
+    have; the executable is `rplidar_composition`. `track_m` in the per-robot base_driver.yaml was always
+    overridden by the launch default; now only an explicit launch argument or the tuned value overrides it.
+  - New: launch `lidar`, `lidar_baud`; navigation `nav2:=false`; agent `autonomy` (false on the test bot: goals and
+    missions refused, SLAM + localization allowed); setup.sh `--lidar`, `--lidar-baud`; .env LIDAR, LIDAR_BAUD.
+  - Tests: container 231 (0 failures), `robot.ps1 sim-testbot` now also checks SLAM with a simulated LiDAR (3 of 3
+    runs pass). The old check was flaky (2 of 3 runs failed on the previous commit too): it now retries with a limit.
+  - Installed on the bot with `--lidar false`: IDLE, Mega link ready, webcam 8 fps. Rollback: image
+    `fcs/agv-pi:before-lidar` and `~/fcs-rollback` on the Pi.
 
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
@@ -605,6 +620,8 @@ per second of telemetry).
 - Dock design: the marker (currently assumed: a free-standing flat plate 0.40 m wide at LiDAR height, 0.7 m ahead of the docked base so the front sonar stays beyond the Mega's 250 mm stop distance and the collision-monitor stop zone), the charging contact geometry (floor spring contacts under the AGV?), the charger current and the charging-current threshold (0.5 A). (Mechanical / electrical team.)
 
 ## Hardware tests pending
+- TB.4 test bot LiDAR: after the power fix, scan rate and coverage, no over-current in dmesg, then `--lidar true`, the
+  mounting position and yaw, and a map of a room driven by hand.
 - TB.1 test bot — wheels off the ground: directions per side (motor_invert), dead-man stop, STOP ALL, Mega USB pull,
   EN pull-downs keep the bridges off during flashing; on the floor: pwm_full_duty_rpm calibration, webcam video.
 
