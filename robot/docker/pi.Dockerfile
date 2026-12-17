@@ -13,6 +13,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3-colcon-common-extensions \
         ros-jazzy-vision-msgs \
     && rm -rf /var/lib/apt/lists/*
+# RPLIDAR driver from Slamtec's release, not apt: the packaged 2.1.0 writes past its buffer when angle_compensate is on
+# in a dense scan mode (A2M12 "Sensitivity") and dies on the first scan; 2.1.4 has the bounds check.
+ARG RPLIDAR_ROS_VERSION=2.1.4
+ARG RPLIDAR_ROS_COMMIT=f0ace62de964af87f8b47f2d91cbd7b5d677f2ca
+RUN git clone --quiet --depth 1 --branch "${RPLIDAR_ROS_VERSION}" https://github.com/Slamtec/rplidar_ros.git /rplidar/src/rplidar_ros \
+    && test "$(git -C /rplidar/src/rplidar_ros rev-parse HEAD)" = "${RPLIDAR_ROS_COMMIT}" \
+    && source /opt/ros/${ROS_DISTRO}/setup.bash && cd /rplidar \
+    && colcon build --merge-install --install-base /opt/fcs/ws --cmake-args -DCMAKE_BUILD_TYPE=Release
 WORKDIR /ws
 COPY robot/agv_interfaces src/agv_interfaces
 COPY robot/agv_base_driver src/agv_base_driver
@@ -55,6 +63,10 @@ RUN arch="$(dpkg --print-architecture)"; case "$arch" in amd64) m=amd64;; arm64)
 COPY fleet_api /opt/fcs/fleet_api
 RUN pip3 install --no-cache-dir --break-system-packages "/opt/fcs/fleet_api[zenoh]"
 COPY --from=build /opt/fcs/ws /opt/fcs/ws
+# The workspace's rplidar_ros must win over the apt one, with the executable agv.launch.py starts.
+RUN source /opt/ros/${ROS_DISTRO}/setup.bash && source /opt/fcs/ws/setup.bash \
+    && test "$(ros2 pkg prefix rplidar_ros)" = /opt/fcs/ws \
+    && ros2 pkg executables rplidar_ros | grep -qx "rplidar_ros rplidar_composition"
 COPY robot/docker/pi_entrypoint.sh /usr/local/bin/pi_entrypoint.sh
 RUN chmod +x /usr/local/bin/pi_entrypoint.sh
 

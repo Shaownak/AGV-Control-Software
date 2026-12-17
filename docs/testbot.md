@@ -184,10 +184,15 @@ missions are refused: the navigation setup is for the swerve AGV. The LiDAR does
 (any plain buck converter), the Pi 5 limits all USB ports together to 600 mA. The LiDAR start then trips the limit,
 and the Mega and the webcam lose power too. Use one of these:
 
-- a powered USB hub for the LiDAR (safest), or
+- a separate 5.0 V supply (2 A or more, never above 5.2 V) on the 5 V port of the LiDAR's USB adapter, with the
+  adapter's USB port on the Pi (safest), or a powered USB hub, or
 - if the supply really delivers 5 V 5 A: add `usb_max_current_enable=1` to `/boot/firmware/config.txt` and reboot.
 
 `sudo dmesg | grep over-current` must stay empty after the LiDAR has started.
+
+**Speed switch.** The USB adapter has a switch for 115200 / 256000. Set it to **256000** for the A2M12 (115200 for the
+A2M8), then unplug and replug the adapter: it reads the switch at power-up. On the wrong setting the LiDAR can spin
+but never sends data.
 
 **Bench test** (on the Pi, motor battery off):
 
@@ -198,8 +203,9 @@ docker run --rm -it --name lidar-test --network host -e ROS_DOMAIN_ID=77 \
   -p serial_baudrate:=256000 -p frame_id:=laser -p angle_compensate:=true -p scan_mode:=Sensitivity
 ```
 
-It must print the firmware version and health OK. `RESULT_OPERATION_TIMEOUT` means no answer: check the power, the
-cable between the LiDAR and its USB adapter, and the baud rate (A2M12: 256000, A2M8: 115200).
+It must print the firmware version and health OK. `RESULT_OPERATION_TIMEOUT` means no answer: check the speed
+switch first, then the power, the cable between the LiDAR and its USB adapter, and the baud rate (A2M12: 256000,
+A2M8: 115200). `malloc(): invalid size` means an image older than TB.5 (driver 2.1.0): install a newer one.
 
 **Turn it on:** run the installer again with the LiDAR connected (`--lidar true`, and `--lidar-baud 115200` for an
 A2M8), or set `LIDAR=true` in `/opt/fcs/.env` and remove the `#` before `/dev/agv_lidar` in

@@ -1,6 +1,6 @@
 # progress.md — Fleet Control Station
 
-_Last updated: 2026-12-15 (TB.4 test bot LiDAR)_
+_Last updated: 2026-12-17 (TB.5 LiDAR works on the test bot)_
 
 ## Current phase
 Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptance: GitHub remote added 2026-12-07; first CI run failed in the Python jobs, fixed in FIX.3 (needs a green run). Phase 4 tasks P4.1-P4.5 done; Phase 4 acceptance needs a real PC and Pi set up from the docs (see Next up).
@@ -502,7 +502,7 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   `boot_delay_s` (quiet after open and after every link restart), base driver param `mega_boot_delay_s` 2.5 s for
   serial hardware (real, testbot; 0 for mocks). Affects the real AGV too. Base driver tests 79. Verified on the
   user's Pi: hello -> testbot firmware -> config -> contactor open in 2.5 s.
-- [~] TB.4 Test bot LiDAR (RPLIDAR A2M12) — **software DONE (sim), LiDAR not working on the bot yet (power)**.
+- [~] TB.4 Test bot LiDAR (RPLIDAR A2M12) — **software DONE (sim); LiDAR working since TB.5, driven map pending**.
   - Found on the bot: starting the LiDAR motor trips the Pi's USB current limit (kernel "over-current change"); Mega
     and webcam drop off USB too (base driver restarts by itself, motion stays blocked). The Pi runs from a phone
     charger that announces 900 mA, so USB is limited to 600 mA. Needs a 5 A supply or a powered hub.
@@ -517,6 +517,16 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
     runs pass). The old check was flaky (2 of 3 runs failed on the previous commit too): it now retries with a limit.
   - Installed on the bot with `--lidar false`: IDLE, Mega link ready, webcam 8 fps. Rollback: image
     `fcs/agv-pi:before-lidar` and `~/fcs-rollback` on the Pi.
+- [x] TB.5 LiDAR running on the test bot.
+  - No data: the speed switch on the LiDAR's USB adapter was at 115200; the A2M12 needs 256000 (replug after changing).
+    Power: 5 V from a bench supply on the adapter's 5 V port; no USB over-current any more.
+  - Driver crash (affects the real AGV too): apt rplidar_ros 2.1.0 writes past its buffer with angle_compensate in
+    Sensitivity mode (`malloc(): invalid size`, every start). pi.Dockerfile now builds Slamtec's 2.1.4, pinned by commit,
+    and the build checks that it is the one used. The dev image keeps the apt version (no LiDAR hardware there).
+  - Measured on the bot: 10.2 Hz, 1800 points, health OK, state IDLE, LiDAR check ok; SLAM started from the PC and built
+    a 128 x 75 cell map standing still (not saved). No returns at -80..-40 and +40..+100 deg: check for obstruction.
+  - Installed with `--lidar true`. Rollback: image `fcs/agv-pi:before-tb5`, `~/fcs-rollback/tb5`.
+  - The Pi's SD card (no-name, reports "SD16G" for 58.6 GB, manufacturer ID 0) hung once, power cycle needed: replace it.
 
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission
@@ -620,8 +630,7 @@ per second of telemetry).
 - Dock design: the marker (currently assumed: a free-standing flat plate 0.40 m wide at LiDAR height, 0.7 m ahead of the docked base so the front sonar stays beyond the Mega's 250 mm stop distance and the collision-monitor stop zone), the charging contact geometry (floor spring contacts under the AGV?), the charger current and the charging-current threshold (0.5 A). (Mechanical / electrical team.)
 
 ## Hardware tests pending
-- TB.4 test bot LiDAR: after the power fix, scan rate and coverage, no over-current in dmesg, then `--lidar true`, the
-  mounting position and yaw, and a map of a room driven by hand.
+- TB.4/TB.5 test bot LiDAR: the blind sectors, the mounting position and yaw, and a map of a room driven by hand.
 - TB.1 test bot — wheels off the ground: directions per side (motor_invert), dead-man stop, STOP ALL, Mega USB pull,
   EN pull-downs keep the bridges off during flashing; on the floor: pwm_full_duty_rpm calibration, webcam video.
 
