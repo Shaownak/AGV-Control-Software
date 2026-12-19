@@ -108,6 +108,9 @@ def _setup(context: LaunchContext) -> list:
                          "angle_compensate": True,
                          "scan_mode": "Sensitivity"}],
             respawn=True, respawn_delay=2.0))
+        # The driver hangs on a dead port after a USB drop: end it so that respawn reconnects.
+        actions.append(Node(package="agv_bringup", executable="lidar_guard", name="lidar_guard", namespace=ns,
+                            output="screen", respawn=True, respawn_delay=2.0))
     if LaunchConfiguration("vision").perform(context).lower() == "true":
         vision = get_package_share_directory("agv_vision")
         actions.append(IncludeLaunchDescription(

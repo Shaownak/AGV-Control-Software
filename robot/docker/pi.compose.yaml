@@ -21,12 +21,13 @@ services:
       FLEET_API_LISTEN: ${FLEET_API_LISTEN:-tcp/0.0.0.0:7447}   # PC: zenoh_connect = ["tcp/<agv-ip>:7447"]
     volumes:
       - /var/lib/fcs:/data      # maps, per-robot config, logs (survives image updates)
-    devices:
-      # udev symlinks created by the Pi setup (TODO(hardware): vendor/product IDs of the actual adapters)
-      - /dev/agv_mega:/dev/agv_mega
-      - /dev/agv_rs485:/dev/agv_rs485
-      - /dev/agv_lidar:/dev/agv_lidar
-      # cameras (TODO(hardware): udev names for the two Rapoo C260) and the Hailo-8 on the AI HAT+
-      - /dev/video0:/dev/video0
-      - /dev/video2:/dev/video2
-      - /dev/hailo0:/dev/hailo0
+      # The live /dev, so a USB device that drops out and returns as another ttyUSB/ttyACM/video is found again through
+      # its udev symlink (/dev/agv_mega, /dev/agv_lidar, /dev/agv_rs485; `devices:` would freeze it at start).
+      # Access is still limited to the device types below.
+      - /dev:/dev
+    device_cgroup_rules:
+      - "c 166:* rmw"           # ttyACM: Mega
+      - "c 188:* rmw"           # ttyUSB: LiDAR, RS485 adapter
+      - "c 81:* rmw"            # video4linux: cameras
+    # Hailo-8 on the AI HAT+ (PCIe, does not come and go). One line: setup.sh comments it out when not fitted.
+    devices: ["/dev/hailo0:/dev/hailo0"]

@@ -48,6 +48,22 @@ The steering modules are fixed joints; their measured angles are in `steering_st
 `TODO(hardware)`: measure all mounting positions and pass them as launch arguments or per-robot parameters. The agent's
 config store will provide these per robot (P1.4).
 
+## lidar_guard
+
+Runs next to the real LiDAR driver. `rplidar_ros` waits forever on a dead serial port after a USB drop; when scans stop,
+this node ends the driver and the launch file starts it again (back in about 10 s). LIDAR-FAIL still blocks motion
+meanwhile, and nothing resumes by itself.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `timeout_s` | 3 | No scan for this long: end the driver (SIGTERM) |
+| `start_grace_s` | 15 | A new driver may take this long until its first scan |
+| `kill_after_s` | 5 | Still running this long after SIGTERM: SIGKILL |
+| `check_period_s` | 0.5 | How often it checks |
+
+On the Pi, extra launch arguments for one robot (e.g. the measured `lidar_x_m:=0.11`) go into
+`/var/lib/fcs/config/launch_args`, one per line; the file survives reinstalls.
+
 ## sim_scan parameters
 
 | Parameter | Default | Meaning |

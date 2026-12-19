@@ -24,6 +24,7 @@ setup(
     license="Proprietary",
     tests_require=["pytest"],
     entry_points={"console_scripts": ["sim_scan = agv_bringup.sim_scan:main",
+                                  "lidar_guard = agv_bringup.lidar_guard_node:main",
                                   "sim_nav_check = agv_bringup.sim_nav_check:main",
                                   "seed_sim = agv_bringup.seed_sim:main"]},
 )

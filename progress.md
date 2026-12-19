@@ -1,6 +1,6 @@
 # progress.md — Fleet Control Station
 
-_Last updated: 2026-12-17 (TB.5 LiDAR works on the test bot)_
+_Last updated: 2026-12-19 (TB.6 USB drop recovery)_
 
 ## Current phase
 Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptance: GitHub remote added 2026-12-07; first CI run failed in the Python jobs, fixed in FIX.3 (needs a green run). Phase 4 tasks P4.1-P4.5 done; Phase 4 acceptance needs a real PC and Pi set up from the docs (see Next up).
@@ -527,9 +527,18 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
     a 128 x 75 cell map standing still (not saved). No returns at -80..-40 and +40..+100 deg: check for obstruction.
   - Installed with `--lidar true`. Rollback: image `fcs/agv-pi:before-tb5`, `~/fcs-rollback/tb5`.
   - Measured by the user (2026-12-19), entered on the Pi: track 0.255 m, wheel 0.070 m (base_driver.yaml); LiDAR
-    x 0.11, y 0, z 0.18 m as launch arguments (`command:` in /opt/fcs/pi.compose.yaml). setup.sh rewrites that file:
-    enter the LiDAR position again after a reinstall. Yaw: default pi confirmed with the cable to the back.
+    x 0.11, y 0, z 0.18 m as launch arguments in /var/lib/fcs/config/launch_args (survives a reinstall). Yaw: default pi confirmed with the cable to the back.
   - The Pi's SD card (no-name, reports "SD16G" for 58.6 GB, manufacturer ID 0) hung once, power cycle needed: replace it.
+
+- [x] TB.6 Recovery from USB drops (seen on the bot: LiDAR and webcam left USB together for 0.5 s, cause unknown, the
+  LiDAR returned as ttyUSB1 and stayed silent).
+  - pi.compose.yaml mounts the live /dev with device_cgroup_rules (ttyACM, ttyUSB, video) instead of a fixed device
+    list; also fits the real AGV. Only the Hailo-8 stays under `devices:`; setup.sh comments that line out if not fitted.
+  - agv_bringup lidar_guard: no scan for 3 s -> ends the driver (it hangs on a dead port), launch respawns it.
+  - Per-robot launch arguments in /var/lib/fcs/config/launch_args.
+  - Tested on the bot by de/re-authorizing USB: LiDAR + webcam (LiDAR as another ttyUSB) back after 9.5 s, Mega
+    after about 5 s, webcam 8 fps. During a LiDAR loss the bot is in FAULT, manual control is dropped and must be taken
+    again. Rollback: image `fcs/agv-pi:before-tb6`, `~/fcs-rollback/tb6`.
 
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission

@@ -186,14 +186,14 @@ FLEET_API_LISTEN=tcp/0.0.0.0:7447
 EOF
 missing=()
 for dev in "${DEVICES[@]}"; do
-  # --lidar false: leave it out even when connected, so it can be unplugged without blocking the next start
-  if [ "$dev" = /dev/agv_lidar ] && [ "$LIDAR" = false ]; then :
-  elif [ "$DRY" = 1 ] || [ -e "$dev" ]; then continue; fi
+  if [ "$DRY" = 1 ] || [ -e "$dev" ]; then continue; fi
+  if [ "$dev" = /dev/agv_lidar ] && [ "$LIDAR" = false ]; then continue; fi
   missing+=("$dev")
-  # compose refuses to start with a missing device: leave it out until it is connected (run setup again then)
-  run sed -i "s#^\(\s*\)- $dev:$dev#\1\# - $dev:$dev  (not used at setup)#" "$OPT/pi.compose.yaml"
+  # USB devices are found through the live /dev whenever they are connected. Compose refuses to start with a missing
+  # entry under `devices:` (Hailo-8): leave it out until it is fitted (run setup again then).
+  run sed -i "s|^\( *\)devices: \[\"$dev:|\1# not fitted at setup: &|" "$OPT/pi.compose.yaml"
 done
-[ "${#missing[@]}" -eq 0 ] || warn "not connected or turned off, left out of the stack: ${missing[*]}"
+[ "${#missing[@]}" -eq 0 ] || warn "not connected now: ${missing[*]}"
 
 # ------------------------------------------------------------------ image + start
 if [ -n "$IMAGE_TAR" ]; then

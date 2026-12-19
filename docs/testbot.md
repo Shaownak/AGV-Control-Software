@@ -208,12 +208,15 @@ switch first, then the power, the cable between the LiDAR and its USB adapter, a
 A2M8: 115200). `malloc(): invalid size` means an image older than TB.5 (driver 2.1.0): install a newer one.
 
 **Turn it on:** run the installer again with the LiDAR connected (`--lidar true`, and `--lidar-baud 115200` for an
-A2M8), or set `LIDAR=true` in `/opt/fcs/.env` and remove the `#` before `/dev/agv_lidar` in
-`/opt/fcs/pi.compose.yaml`, then `docker compose -f /opt/fcs/pi.compose.yaml up -d`. From then on a silent LiDAR is
+A2M8), or set `LIDAR=true` in `/opt/fcs/.env`, then `docker compose -f /opt/fcs/pi.compose.yaml up -d`. From then on a silent LiDAR is
 a fault (LIDAR-FAIL) that stops the bot. `--lidar false` turns it off again.
 
-**Mounting:** level, with a free view all round. Enter the position of the LiDAR centre relative to the midpoint
-between the wheels (x forward, y left) and its yaw on the Tuning screen, then restart the stack. Check the yaw: an
+**USB drop:** when the LiDAR disappears from USB and comes back, the driver restarts by itself within about 10 s. The
+bot is in fault meanwhile and does not move on by itself.
+
+**Mounting:** level, with a free view all round; the default yaw fits a LiDAR with its cable to the back. Enter the
+position of the LiDAR centre relative to the midpoint between the wheels (x forward, y left) on the Tuning screen, or
+as `lidar_x_m:=0.11` lines in `/var/lib/fcs/config/launch_args`, then restart the stack. Check the yaw: an
 object held in front of the bot must appear in front of it on the map.
 
 ## Limits of the test bot

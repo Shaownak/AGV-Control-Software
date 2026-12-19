@@ -21,6 +21,9 @@ if [ "${1:-launch}" = "launch" ]; then
   if [ -f "${FCS_DATA}/config/base_driver.yaml" ]; then
     args+=("base_params:=${FCS_DATA}/config/base_driver.yaml")   # per-robot measured values
   fi
+  if [ -f "${FCS_DATA}/config/launch_args" ]; then   # per-robot launch arguments, e.g. lidar_x_m:=0.11 (# = comment)
+    mapfile -t -O "${#args[@]}" args < <(sed 's/#.*//' "${FCS_DATA}/config/launch_args" | tr -s '[:space:]' '\n' | sed '/^$/d')
+  fi
   exec ros2 launch agv_bringup agv.launch.py "${args[@]}" "$@"
 fi
 exec "$@"
