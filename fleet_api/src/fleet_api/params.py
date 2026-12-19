@@ -289,7 +289,7 @@ PARAM_SPECS: tuple[ParamSpec, ...] = (
         _U,
         "lidar_yaw_rad",
         False,
-        "LiDAR mounting yaw (RPLIDAR cable to the front = pi)",
+        "LiDAR mounting yaw (RPLIDAR cable to the back = pi)",
     ),
     *(s for cam in CAMERAS for s in _camera_specs(cam)),
 )

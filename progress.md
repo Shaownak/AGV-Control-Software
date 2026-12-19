@@ -528,7 +528,7 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   - Installed with `--lidar true`. Rollback: image `fcs/agv-pi:before-tb5`, `~/fcs-rollback/tb5`.
   - Measured by the user (2026-12-19), entered on the Pi: track 0.255 m, wheel 0.070 m (base_driver.yaml); LiDAR
     x 0.11, y 0, z 0.18 m as launch arguments (`command:` in /opt/fcs/pi.compose.yaml). setup.sh rewrites that file:
-    enter the LiDAR position again after a reinstall. Yaw still the default pi (cable to the front), to be confirmed.
+    enter the LiDAR position again after a reinstall. Yaw: default pi confirmed with the cable to the back.
   - The Pi's SD card (no-name, reports "SD16G" for 58.6 GB, manufacturer ID 0) hung once, power cycle needed: replace it.
 
 ### UI Transformation summary (2026-12-01)
