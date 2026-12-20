@@ -25,6 +25,7 @@ class Topic(StrEnum):
     STATUS = "status"
     PATH = "path"
     SCAN = "scan"
+    LIVE_MAP = "live_map"  # SLAM map while mapping
     SONAR = "sonar"
     HEALTH = "health"
     ALARM = "alarm"

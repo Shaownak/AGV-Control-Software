@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import time
 from collections.abc import Callable, Iterator
@@ -75,6 +76,19 @@ def test_1_slam_creates_map_on_pc(env: dict[str, Any]) -> None:
     assert c.post("/api/v1/agvs/1/mapping/start", headers=op).status_code == 403
     r = c.post("/api/v1/agvs/1/mapping/start", headers=eng)
     assert r.status_code == 200 and r.json()["ok"], r.text
+    # The map grows on the PC while mapping; `after` only returns a newer one.
+    url = "/api/v1/agvs/1/live-map"
+    assert wait_for(lambda: c.get(url, headers=op).status_code == 200)
+    live = c.get(url, headers=op).json()
+    with Image.open(io.BytesIO(base64.b64decode(live["image_base64"]))) as img:
+        assert img.size == (live["width"], live["height"])
+        assert {0, 205, 254} <= set(img.tobytes())  # walls, unexplored, free floor
+    assert status(env, 1)["mapping"] is True
+    assert wait_for(lambda: c.get(url, headers=op, params={"after": live["stamp"]}).status_code == 200)
+    newest = c.get(url, headers=op).json()["stamp"]
+    assert newest > live["stamp"]
+    assert c.get(url, headers=op, params={"after": newest}).status_code == 204
+    assert c.get("/api/v1/agvs/2/live-map", headers=op).status_code == 404  # not mapping
     r = c.post("/api/v1/agvs/1/mapping/stop", headers=eng, json={"map_id": MAP_ID, "name": "Main hall"})
     assert r.status_code == 200, r.text
     meta = r.json()
@@ -83,6 +97,7 @@ def test_1_slam_creates_map_on_pc(env: dict[str, Any]) -> None:
     img = c.get(f"/api/v1/maps/{MAP_ID}/image", headers=op)
     with Image.open(io.BytesIO(img.content)) as decoded:
         assert decoded.size == (meta["width"], meta["height"])
+    assert wait_for(lambda: c.get(url, headers=op).status_code == 404)  # no stale live map after saving
     # Stopping again: mapping is no longer running on the AGV.
     assert c.post("/api/v1/agvs/1/mapping/stop", headers=eng, json={"map_id": MAP_ID}).status_code == 409
 

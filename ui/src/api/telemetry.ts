@@ -24,6 +24,9 @@ export const MAX_EVENTS = 200;
 export const FLUSH_MS = 50;
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 5000;
+/** Driven path while mapping: one point per 5 cm, the oldest dropped after about 500 m. */
+const TRAIL_STEP_M = 0.05;
+const MAX_TRAIL = 10_000;
 const DEFAULT_CONFIG: TelemetryConfig = {
   telemetry_hz: 10,
   stale_after_s: 1,
@@ -50,6 +53,8 @@ export interface TelemetryData {
   /** Latest sonar ranges per AGV (stream "sonar:<id>", subscribed by Manual Drive). */
   sonars: Record<number, SonarMsg>;
   paths: Record<number, PathMsg>;
+  /** Where an AGV has driven since it started mapping (map frame); gone when mapping ends. */
+  trails: Record<number, [number, number][]>;
   /** Latest detections by "agvId:camera", with the local receive time (ms) for staleness. */
   detections: Record<string, { msg: DetectionsMsg; rx: number }>;
   /** Active alarms by "agvId:code". */
@@ -66,6 +71,7 @@ export const emptyTelemetry = (): TelemetryData => ({
   scans: {},
   sonars: {},
   paths: {},
+  trails: {},
   detections: {},
   alarms: {},
   events: [],
@@ -83,6 +89,15 @@ function ensure(d: TelemetryData, agvId: number): AgvLive {
   return d.agvs[agvId] ?? { agv_id: agvId, name: `AGV-${String(agvId).padStart(2, "0")}`, online: false, info: null, status: null, rx: 0 };
 }
 
+function nextTrails(trails: TelemetryData["trails"], agvId: number, st: AgvStatus): TelemetryData["trails"] {
+  const old = trails[agvId];
+  if (!st.mapping) return old ? Object.fromEntries(Object.entries(trails).filter(([id]) => Number(id) !== agvId)) : trails;
+  const p: [number, number] = [st.pose?.x ?? 0, st.pose?.y ?? 0];
+  const last = old?.[old.length - 1];
+  if (last && Math.hypot(p[0] - last[0], p[1] - last[1]) < TRAIL_STEP_M) return trails;
+  return { ...trails, [agvId]: [...(old ?? []).slice(1 - MAX_TRAIL), p] };
+}
+
 /** Pure reducer: returns a new state for one message. */
 export function applyMessage(d: TelemetryData, msg: TelemetryMessage, now: number): TelemetryData {
   switch (msg.type) {
@@ -97,7 +112,8 @@ export function applyMessage(d: TelemetryData, msg: TelemetryMessage, now: numbe
     }
     case "status": {
       const prev = ensure(d, msg.agv_id);
-      return { ...d, agvs: { ...d.agvs, [msg.agv_id]: { ...prev, status: msg.status, rx: now, online: true } } };
+      const trails = nextTrails(d.trails, msg.agv_id, msg.status);
+      return { ...d, trails, agvs: { ...d.agvs, [msg.agv_id]: { ...prev, status: msg.status, rx: now, online: true } } };
     }
     case "online":
     case "offline": {

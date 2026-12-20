@@ -219,6 +219,18 @@ position of the LiDAR centre relative to the midpoint between the wheels (x forw
 as `lidar_x_m:=0.11` lines in `/var/lib/fcs/config/launch_args`, then restart the stack. Check the yaw: an
 object held in front of the bot must appear in front of it on the map.
 
+**Make a map and routes:**
+
+1. Map Studio -> Mapping (SLAM) -> choose the bot -> Start mapping. The map appears at once.
+2. Drive slowly through the whole area in Manual Drive. The walls and the floor grow in 2D and 3D; the blue line is
+   the driven path. Dark areas have not been seen yet.
+3. Back in Map Studio, enter a map id and press "Stop and save map".
+4. Route editor -> "Suggest routes": enter the bot's widest width. Lanes are laid through the middle of the free floor,
+   never through unexplored space. Check them, move or delete what does not fit, then save.
+
+The LiDAR sees one height only: table tops, cables and stairs are not on the map. The test bot cannot follow the routes
+by itself.
+
 ## Limits of the test bot
 
 - No sonars or bumpers, and the optional LiDAR does not stop manual driving. Nothing stops the bot before it hits something except you, the dead-man and

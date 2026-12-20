@@ -32,6 +32,7 @@ from fleet_api.models import (
     ConfigKind,
     ConfigOp,
     ConfigRequest,
+    LiveMapMsg,
     Pose2D,
 )
 from pydantic import BaseModel, Field, model_validator
@@ -204,6 +205,37 @@ class MappingStop(BaseModel):
 @router.post("/agvs/{agv_id}/mapping/start", response_model=CommandReply)
 def start_mapping(agv_id: int, p: EngineerDep, st: StateDep) -> CommandReply:
     return run_command(st, p, agv_id, CommandName.START_MAPPING)
+
+
+class LiveMapOut(BaseModel):
+    stamp: float  # AGV time of this map; pass it as `after` to get only a newer one
+    resolution_m: float
+    origin: Pose2D
+    width: int
+    height: int
+    occupied_thresh: float = DEFAULT_OCCUPIED_THRESH
+    free_thresh: float = DEFAULT_FREE_THRESH
+    image_base64: str  # in the same answer as the size and origin: both change while the map grows
+
+
+@router.get(
+    "/agvs/{agv_id}/live-map", response_model=LiveMapOut, responses={204: {"description": "nothing newer"}}
+)
+def live_map(agv_id: int, _: UserDep, st: StateDep, after: float | None = None) -> LiveMapOut | Response:
+    """The SLAM map so far while the AGV is mapping (404 when it is not, or has not sent one yet)."""
+    msg, _age = st.registry.stream(agv_id, LiveMapMsg.TOPIC)
+    if not isinstance(msg, LiveMapMsg):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"AGV {agv_id} has no live map")
+    if after is not None and msg.stamp == after:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return LiveMapOut(
+        stamp=msg.stamp,
+        resolution_m=msg.resolution_m,
+        origin=msg.origin,
+        width=msg.width,
+        height=msg.height,
+        image_base64=base64.b64encode(msg.image_png).decode("ascii"),
+    )
 
 
 @router.post("/agvs/{agv_id}/mapping/stop")

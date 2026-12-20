@@ -102,8 +102,9 @@ class MapDoc(FleetModel):
         return (255 - value) / 255.0
 
 
-def encode_gray_png(width: int, height: int, pixels: bytes) -> bytes:
-    """Minimal 8-bit grayscale PNG encoder (stdlib only). `pixels` is row-major, row 0 at the top."""
+def encode_gray_png(width: int, height: int, pixels: bytes, level: int = 9) -> bytes:
+    """Minimal 8-bit grayscale PNG encoder (stdlib only). `pixels` is row-major, row 0 at the top.
+    `level`: zlib compression (1 = fast, 9 = small)."""
     if width <= 0 or height <= 0 or len(pixels) != width * height:
         raise ValueError("pixel buffer does not match width x height")
 
@@ -118,4 +119,5 @@ def encode_gray_png(width: int, height: int, pixels: bytes) -> bytes:
     bit_depth, color_type_gray, no_interlace, filter_none = 8, 0, 0, b"\x00"
     ihdr = struct.pack(">IIBBBBB", width, height, bit_depth, color_type_gray, 0, 0, no_interlace)
     raw = b"".join(filter_none + pixels[r * width : (r + 1) * width] for r in range(height))
-    return PNG_SIGNATURE + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+    idat = zlib.compress(raw, level)
+    return PNG_SIGNATURE + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")

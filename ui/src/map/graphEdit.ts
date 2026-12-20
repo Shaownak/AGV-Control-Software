@@ -178,3 +178,15 @@ export function redo(h: History): History {
   const next = h.future[0];
   return next ? { past: [...h.past, h.present], present: next, future: h.future.slice(1) } : h;
 }
+
+/** Warnings that differ only in the lane or intersection they name, as one line each: "... (and 12 more like this)". */
+export function groupWarnings(warnings: string[]): string[] {
+  const groups = new Map<string, { first: string; more: number }>();
+  for (const w of warnings) {
+    const kind = w.replace(/\b(lane|intersection) \S+/g, "$1").replace(/\d+(\.\d+)?/g, "#");
+    const g = groups.get(kind);
+    if (g) g.more++;
+    else groups.set(kind, { first: w, more: 0 });
+  }
+  return [...groups.values()].map((g) => (g.more ? `${g.first} (and ${g.more} more like this)` : g.first));
+}

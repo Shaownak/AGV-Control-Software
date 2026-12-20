@@ -14,6 +14,7 @@ import { isStale, useTelemetry } from "../api/telemetry";
 import { Button } from "../components/ui/button";
 import { apiBase } from "../lib/config";
 import { laneAt, type Selection } from "./graphEdit";
+import { emptyExtent, useLiveMap, useMappingAgv, useRealFleet, type LiveMap } from "./liveMap";
 import { mergeRects, occupancyFromGray, type Rect } from "./mapData";
 import { factoryLayout, type FactoryLayout } from "../three/factory";
 import { usePrefs } from "../prefs";
@@ -69,6 +70,8 @@ export interface FleetMapProps {
   editor?: GraphEditorHooks;
   /** Replay: called every frame; the AGVs it returns are drawn (with trails) instead of the live fleet. */
   replay?: () => ReplayAgv[];
+  /** Show the live SLAM map of this AGV instead of `map` (default: chosen automatically when `map` is not given). */
+  live?: number | null;
 }
 
 interface DrawnAgv {
@@ -148,14 +151,16 @@ interface MapMeta {
 }
 
 /** Map image styled for the theme: free floor transparent (the glass panel and grid show through), unknown space a
- * faint veil, walls and obstacles in a crisp light (dark theme) or ink (light theme) colour. */
-export function styleMapPixels(gray: Uint8ClampedArray, dark: boolean, occupiedThresh = 0.65, freeThresh = 0.196): Uint8ClampedArray {
+ * faint veil, walls and obstacles in a crisp light (dark theme) or ink (light theme) colour. `measured`: scanned floor is
+ * filled too, so it stands out from what the LiDAR has not seen. */
+export function styleMapPixels(gray: Uint8ClampedArray, dark: boolean, occupiedThresh = 0.65, freeThresh = 0.196, measured = false): Uint8ClampedArray {
   const out = new Uint8ClampedArray(gray.length);
-  const wall = dark ? [120, 120, 126, 255] : [92, 92, 98, 235];
+  const wall = measured ? (dark ? [205, 209, 216, 255] : [52, 54, 60, 255]) : dark ? [120, 120, 126, 255] : [92, 92, 98, 235];
+  const floor = measured ? (dark ? [58, 58, 62, 255] : [255, 255, 255, 255]) : null;
   const unknown = dark ? [0, 0, 0, 120] : [161, 161, 170, 55];
   for (let i = 0; i < gray.length; i += 4) {
     const p = (255 - (gray[i] ?? 0)) / 255; // ROS map_server occupancy probability
-    const c = p >= occupiedThresh ? wall : p <= freeThresh ? null : unknown;
+    const c = p >= occupiedThresh ? wall : p <= freeThresh ? floor : unknown;
     if (c) {
       out[i] = c[0] ?? 0;
       out[i + 1] = c[1] ?? 0;
@@ -166,7 +171,7 @@ export function styleMapPixels(gray: Uint8ClampedArray, dark: boolean, occupiedT
   return out;
 }
 
-async function loadMapTexture(mapId: string, version: number | undefined, token: string, dark: boolean): Promise<{ meta: MapMeta; texture: Texture; rects: Rect[] | null } | null> {
+async function loadMapTexture(mapId: string, version: number | undefined, token: string, dark: boolean, measured: boolean): Promise<{ meta: MapMeta; texture: Texture; rects: Rect[] | null } | null> {
   const headers = { Authorization: `Bearer ${token}` };
   const q = version ? `?version=${version}` : "";
   const metaRes = await fetch(`${apiBase()}/api/v1/maps/${encodeURIComponent(mapId)}${q}`, { headers });
@@ -184,17 +189,33 @@ async function loadMapTexture(mapId: string, version: number | undefined, token:
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
   // Occupied cells as rectangles for the "Factory" floor style (walls and racks drawn as a hall).
   const rects = mergeRects(occupancyFromGray(img.data, canvas.width, canvas.height, meta, 2));
-  img.data.set(styleMapPixels(img.data, dark));
+  img.data.set(styleMapPixels(img.data, dark, undefined, undefined, measured));
   ctx.putImageData(img, 0, 0);
   return { meta, texture: Texture.from(canvas), rects };
 }
 
-function mapBounds(m: MapMeta): Bounds {
+function liveTexture(m: LiveMap, dark: boolean): Texture | null {
+  const canvas = document.createElement("canvas");
+  canvas.width = m.meta.width;
+  canvas.height = m.meta.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const img = new ImageData(m.meta.width, m.meta.height);
+  img.data.set(styleMapPixels(m.rgba, dark, m.meta.occupied_thresh, m.meta.free_thresh, true));
+  ctx.putImageData(img, 0, 0);
+  return Texture.from(canvas);
+}
+
+function mapBounds(m: Pick<MapMeta, "origin" | "width" | "height" | "resolution_m">): Bounds {
   return [m.origin.x, m.origin.y, m.origin.x + m.width * m.resolution_m, m.origin.y + m.height * m.resolution_m];
 }
 
-export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, editor, replay }: FleetMapProps) {
+export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, editor, replay, live }: FleetMapProps) {
   const host = useRef<HTMLDivElement>(null);
+  const auto = useMappingAgv();
+  const liveId = replay || editor ? null : live !== undefined ? live : map === undefined ? auto : null;
+  const liveMap = useLiveMap(liveId);
+  const real = useRealFleet();
   // Latest props for the per-frame draw loop (updated after render, never during it).
   const propsRef = useRef<{
     map: FleetMapProps["map"];
@@ -204,9 +225,13 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
     editor?: GraphEditorHooks;
     replay?: () => ReplayAgv[];
     toolbar: boolean;
-  }>({ map, graph: graph ?? null, goal, onPick, editor, replay, toolbar });
+    liveId: number | null;
+    liveMap: LiveMap | null;
+    real: boolean;
+  }>({ map, graph: graph ?? null, goal, onPick, editor, replay, toolbar, liveId, liveMap, real });
   useEffect(() => {
-    propsRef.current = { map, graph: graph ?? null, goal, onPick, editor, replay, toolbar };
+    // Lanes and goals belong to a stored map, not to the one being made.
+    propsRef.current = { map, graph: liveId == null ? (graph ?? null) : null, goal: liveId == null ? goal : null, onPick: liveId == null ? onPick : undefined, editor, replay, toolbar, liveId, liveMap, real };
   });
   const pointerWorld = useRef<[number, number] | null>(null);
   const viewRef = useRef<View>({ cx: 15, cy: 10, scale: 20, width: 800, height: 600 });
@@ -227,6 +252,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
     let mapSprite: Sprite | null = null;
     let mapMeta: MapMeta | null = null;
     let loadingMap = "";
+    let shownLive: number | null = null;
     const labels = new Map<number, Text>();
 
     const world = new Container();
@@ -248,6 +274,16 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
 
     const isDark = () => document.documentElement.classList.contains("dark");
 
+    const placeMap = (view: View) => {
+    if (mapSprite && mapMeta) {
+      const [left, top] = worldToScreen(view, mapMeta.origin.x, mapMeta.origin.y + mapMeta.height * mapMeta.resolution_m);
+      mapSprite.position.set(left, top);
+      mapSprite.width = mapMeta.width * mapMeta.resolution_m * view.scale;
+      mapSprite.height = mapMeta.height * mapMeta.resolution_m * view.scale;
+      mapSprite.alpha = 1;
+    }
+    };
+
     const draw = () => {
       const v = viewRef.current;
       const tel = useTelemetry.getState();
@@ -266,6 +302,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
             const st = agv.status;
             if (!st?.pose) return [];
             const { x = 0, y = 0, theta = 0 } = st.pose;
+            if (propsRef.current.liveId != null && agv.agv_id !== propsRef.current.liveId) return []; // another map frame
             return [{ agv_id: agv.agv_id, name: agv.name, x, y, theta, state: st.state, online: agv.online, stale: isStale(agv, tel.config, now), map_id: st.map_id ?? "" }];
           });
       const dark = isDark();
@@ -275,9 +312,19 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
       // "Factory" floor style (fleet and cockpit views; Map Studio keeps the schematic map for editing).
       // A synthetic plant needs something to build around (the route graph or the occupancy map): without either it
       // would place machines where AGVs drive, so the plain map is shown instead.
+      const measured = propsRef.current.real || propsRef.current.liveId != null;
       const factory =
-        usePrefs.getState().floorStyle === "factory" && propsRef.current.map === undefined && !propsRef.current.editor && (propsRef.current.graph != null || (mapRects?.length ?? 0) > 0);
+        !measured && usePrefs.getState().floorStyle === "factory" && propsRef.current.map === undefined && !propsRef.current.editor && (propsRef.current.graph != null || (mapRects?.length ?? 0) > 0);
       factoryLayer.clear();
+      if (!factory) setSynthetic(false);
+      const first = drawn[0];
+      if (measured && !mapMeta && first && !userMoved.current) {
+        const around = emptyExtent(first.x, first.y); // no map yet: the empty grid around the AGV
+        if (around.some((v, i) => v !== boundsRef.current[i])) {
+          boundsRef.current = around;
+          fitRequested.current = true;
+        }
+      }
       if (factory) {
         const graphNow = propsRef.current.graph;
         const ext: Rect | null = mapMeta ? mapBounds(mapMeta) : null;
@@ -406,13 +453,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
 
       // Map image
       if (mapSprite) mapSprite.visible = !factory;
-      if (mapSprite && mapMeta) {
-        const [left, top] = worldToScreen(view, mapMeta.origin.x, mapMeta.origin.y + mapMeta.height * mapMeta.resolution_m);
-        mapSprite.position.set(left, top);
-        mapSprite.width = mapMeta.width * mapMeta.resolution_m * view.scale;
-        mapSprite.height = mapMeta.height * mapMeta.resolution_m * view.scale;
-        mapSprite.alpha = 1;
-      }
+      placeMap(view);
 
       // Grid (1 m) when zoomed in enough
       grid.clear();
@@ -453,6 +494,16 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
           });
           paths.stroke({ width: 2, color: ink(dark), alpha: dark ? 0.6 : 0.7, cap: "round", join: "round" });
         }
+      }
+
+      const trail = propsRef.current.liveId != null ? tel.trails[propsRef.current.liveId] : undefined;
+      if (trail && trail.length > 1) {
+        trail.forEach(([tx, ty], i) => {
+          const [sx, sy] = worldToScreen(view, tx, ty);
+          if (i === 0) paths.moveTo(sx, sy);
+          else paths.lineTo(sx, sy);
+        });
+        paths.stroke({ width: 2, color: dark ? 0x38bdf8 : 0x0369a1, alpha: 0.85, cap: "round", join: "round" });
       }
 
       // Route-graph overlay (read-only)
@@ -728,6 +779,30 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
         }
       }
 
+      // Live SLAM map: replaced in place on every update; the view follows it until the user pans or zooms.
+      const lm = propsRef.current.liveMap;
+      if (propsRef.current.liveId != null) {
+        const liveKey = lm ? `live:${lm.agvId}@${lm.stamp}@${dark ? "d" : "l"}` : "live:";
+        if (liveKey === loadingMap) return;
+        loadingMap = liveKey;
+        const texture = lm ? liveTexture(lm, dark) : null;
+        mapSprite?.destroy({ texture: true, textureSource: true });
+        mapSprite = null;
+        mapMeta = null;
+        mapRects = null;
+        if (lm && texture) {
+          mapMeta = { ...lm.meta, checksum: "" };
+          mapSprite = new Sprite(texture);
+          world.addChildAt(mapSprite, 0);
+          boundsRef.current = mapBounds(lm.meta);
+          if (!userMoved.current || shownLive !== lm.agvId) fitRequested.current = true;
+          placeMap(view); // at once: the new sprite is rendered in this frame
+          shownLive = lm.agvId;
+        }
+        return;
+      }
+      shownLive = null;
+
       // Map image: the explicit `map` prop, else the map most AGVs are on (loaded once per id/version).
       const explicit = propsRef.current.map;
       let wantedId: string;
@@ -742,7 +817,7 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
         }
         wantedId = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
       }
-      const wantedKey = wantedId ? `${wantedId}@${wantedVersion ?? "latest"}@${isDark() ? "d" : "l"}` : "";
+      const wantedKey = wantedId ? `${wantedId}@${wantedVersion ?? "latest"}@${isDark() ? "d" : "l"}${measured ? "m" : ""}` : "";
       const token = useAuth.getState().token;
       if (wantedKey !== loadingMap && token) {
         loadingMap = wantedKey;
@@ -750,9 +825,10 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
           mapSprite?.destroy();
           mapSprite = null;
           mapMeta = null;
+          mapRects = null;
           return;
         }
-        void loadMapTexture(wantedId, wantedVersion, token, isDark()).then((res) => {
+        void loadMapTexture(wantedId, wantedVersion, token, isDark(), measured).then((res) => {
           if (destroyed || loadingMap !== wantedKey) return;
           mapSprite?.destroy();
           mapSprite = null;
@@ -892,9 +968,14 @@ export function FleetMap({ className, map, graph, goal, onPick, toolbar = true, 
           No floor map yet: synthetic factory layout around the route graph
         </div>
       )}
+      {liveId != null && toolbar && (
+        <div className="absolute bottom-3 left-3 rounded-md border border-border bg-panel-3/90 px-2.5 py-1 text-xs text-muted" role="status">
+          {liveMap ? "Live map" : "Mapping started: waiting for the first map"}
+        </div>
+      )}
       {toolbar && (
       <div className="absolute right-2 top-2 flex gap-1">
-        {map === undefined && (
+        {map === undefined && !real && liveId == null && (
           <Button size="sm" variant="toggle" onClick={() => setFloorStyle(floorStyle === "factory" ? "schematic" : "factory")} aria-pressed={floorStyle === "factory"} title="Realistic factory floor (synthetic when there is no floor map) or the schematic map">
             <Factory className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">Factory</span>
           </Button>

@@ -28,6 +28,7 @@ from fleet_api.models import (
     JournalChunk,
     JournalKind,
     JournalQuery,
+    LiveMapMsg,
     LogChunk,
     LogQuery,
     Role,
@@ -40,6 +41,7 @@ from fleet_api.session import ZenohSettings, open_session
 from agv_agent.bridge import BridgeRates, FleetBridge
 from agv_agent.config_store import ConfigStore
 from agv_agent.core import AgentCore
+from agv_agent.maps import grid_to_live_map
 from agv_agent.robot import HOMED, FakeRobot, RobotView
 
 PORT = 17_461
@@ -199,3 +201,17 @@ def test_journal_upload_after_cursor(agent_and_pc: tuple[Agent, Any]) -> None:
     assert any(r.kind is JournalKind.EVENT and r.event is not None and r.event.kind == "state" for r in recs)
     assert any(r.kind is JournalKind.TRACK and r.track is not None and r.track.state.value == "IDLE" for r in recs)
     assert rest.last_seq >= rest.records[-1].seq and rest.first_seq == 1
+
+
+def test_live_map_goes_out_once_per_update(agent_and_pc: tuple[Agent, Any]) -> None:
+    agent, pc = agent_and_pc
+    got: list[LiveMapMsg] = []
+    sub = pc.declare_subscriber(keys.agv_key(3, Topic.LIVE_MAP),
+                                lambda s: got.append(decode(s.payload.to_bytes(), LiveMapMsg)))
+    time.sleep(0.3)
+    msg = grid_to_live_map(3, 7.0, 2, 1, 0.05, 0.0, 0.0, [0, 100])
+    with agent.lock:
+        agent.bridge.publish(None, None, None, live_map=msg)
+    time.sleep(0.5)
+    sub.undeclare()
+    assert got == [msg]

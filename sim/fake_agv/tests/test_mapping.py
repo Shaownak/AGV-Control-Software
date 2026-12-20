@@ -1,8 +1,10 @@
+import io
 from typing import Any
 
 import pytest
 from fleet_api.maps import MapDoc
 from fleet_api.models import CommandName, CommandRequest, ConfigKind, ConfigOp, ConfigRequest, Role
+from PIL import Image
 
 from fake_agv import demo_site
 from fake_agv.mapping import FREE, OCCUPIED, generate_map
@@ -89,3 +91,20 @@ def test_rejected_rollback_does_not_activate(agv: SimAgv) -> None:
     r = cfg(agv, op=ConfigOp.PUT, kind=ConfigKind.ROUTE_GRAPH, body=v2.to_doc())
     assert not r.ok
     assert agv.graph.version == 5  # still the newer graph
+
+
+def test_live_map_uncovers_the_hall_around_the_driven_path(agv: SimAgv) -> None:
+    assert agv.live_map() is None
+    cmd(agv, CommandName.START_MAPPING)
+    first = agv.live_map()
+    assert first is not None and agv.status().mapping
+    with Image.open(io.BytesIO(first.image_png)) as img:
+        assert img.size == (first.width, first.height)
+        free1 = img.histogram()[FREE]
+    agv.x += 4.0
+    second = agv.live_map()
+    assert second is not None
+    with Image.open(io.BytesIO(second.image_png)) as img:
+        assert img.histogram()[FREE] > free1 > 0
+    cmd(agv, CommandName.STOP_MAPPING, map_id="done")
+    assert agv.live_map() is None and not agv.status().mapping

@@ -1227,7 +1227,7 @@ class AgentCore:
             battery=Battery(pct=max(0.0, min(100.0, v.battery_pct)), voltage_v=max(0.0, v.battery_v),
                             current_a=v.battery_a, charging=v.charging),
             motion_enabled=v.contactor_closed, estop_latched=self.estop_latched, speed_limit_m_s=self.speed_limit,
-            map_id=self.store.active_id(ConfigKind.MAP),
+            map_id=self.store.active_id(ConfigKind.MAP), mapping=self.mapping,
             route_graph_version=self.graph.version if self.graph else 0,
             loaded=self.loaded, localization_score=max(0.0, min(1.0, v.localization_score)),
             fault_bits=v.fault_bits, active_alarms=len(self.alarms), control_session=self.control_session,

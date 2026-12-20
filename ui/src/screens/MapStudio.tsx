@@ -16,7 +16,7 @@ import {
   useRouteGraphs,
   useStopMapping,
 } from "../api/queries";
-import { useAgvRoster } from "../api/telemetry";
+import { useAgvRoster, useTelemetry } from "../api/telemetry";
 import type { MapMeta } from "../api/types";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
@@ -25,6 +25,7 @@ import { Tabs } from "../design-system/Tabs";
 import { ConfirmDialog } from "../components/ui/dialog";
 import { cn } from "../lib/utils";
 import { FleetMap, type MapPick } from "../map/FleetMap";
+import { useMappingAgv } from "../map/liveMap";
 import { useRouteEditor } from "../map/useRouteEditor";
 import { toast, useUi } from "../store";
 import { RouteEditorPanel, ToolPalette } from "./RouteEditorPanel";
@@ -68,7 +69,7 @@ function MapList({ selected, onSelect }: { selected: string | null; onSelect: (i
                 <MapIcon className="h-4 w-4 text-muted" aria-hidden /> {m.name || m.map_id}
               </div>
               <div className="text-xs text-muted">
-                {m.map_id} · v{m.version} · {m.size_m[0].toFixed(1)} × {m.size_m[1].toFixed(1)} m · {m.resolution_m} m/px
+                {m.map_id} · v{m.version} · {m.size_m[0].toFixed(1)} × {m.size_m[1].toFixed(1)} m · {Number(m.resolution_m.toFixed(4))} m/px
               </div>
               <div className="text-xs text-muted">
                 {m.source_agv ? `SLAM on AGV ${m.source_agv}` : "imported"} by {m.created_by}
@@ -202,12 +203,11 @@ function ImportMap({ onImported }: { onImported: (id: string) => void }) {
 
 // ------------------------------------------------------------------ SLAM
 
-function MappingCard({ onSaved }: { onSaved: (id: string) => void }) {
+function MappingCard({ mappingOn, onSaved }: { mappingOn: number | null; onSaved: (id: string) => void }) {
   const agvs = useAgvOptions();
   const canEdit = useCan("edit_maps");
   const stop = useStopMapping();
   const [agvId, setAgvId] = useState<number | null>(null);
-  const [mappingOn, setMappingOn] = useState<number | null>(null);
   const [mapId, setMapId] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -219,7 +219,6 @@ function MappingCard({ onSaved }: { onSaved: (id: string) => void }) {
     try {
       const reply = await startMapping(agvId);
       if (reply.ok) {
-        setMappingOn(agvId);
         toast.ok(`Mapping started on AGV ${agvId}. Drive it around the area (Manual Drive), then save.`);
       } else toast.error(`AGV ${agvId}: ${reply.message}`);
     } catch (err) {
@@ -234,8 +233,7 @@ function MappingCard({ onSaved }: { onSaved: (id: string) => void }) {
       { agvId: mappingOn, mapId, name },
       {
         onSuccess: (meta) => {
-          toast.ok(`Saved ${meta.map_id} v${meta.version} from AGV ${mappingOn}`);
-          setMappingOn(null);
+          toast.ok(`Saved ${meta.map_id} v${meta.version} from AGV ${mappingOn}. Next: Route editor → Suggest routes`);
           onSaved(meta.map_id);
         },
         onError: (e) => toast.error(`Saving the map failed: ${errText(e)}`),
@@ -268,6 +266,7 @@ function MappingCard({ onSaved }: { onSaved: (id: string) => void }) {
           </>
         ) : (
           <>
+            <p className="text-xs text-muted">Drive it around in Manual Drive. The map keeps growing while you are on other screens; come back here to save it.</p>
             <div className="grid grid-cols-2 gap-2">
               <input className={field} placeholder="map id, e.g. hall_a" value={mapId} onChange={(e) => setMapId(e.target.value)} aria-label="New map id" />
               <input className={field} placeholder="name (optional)" value={name} onChange={(e) => setName(e.target.value)} aria-label="New map name" />
@@ -419,6 +418,9 @@ function GoalCard({ goal, onClear }: { goal: Goal | null; onClear: () => void })
 
 export function MapStudio() {
   const maps = useMaps();
+  // From the AGV's own status, so it is still known after driving on another screen or restarting the app.
+  const mappingOn = useMappingAgv(true);
+  const mappingName = useTelemetry((s) => (mappingOn == null ? "" : (s.agvs[mappingOn]?.name ?? `AGV ${mappingOn}`)));
   const [selected, setSelected] = useState<string | null>(null);
   const [goal, setGoal] = useState<Goal | null>(null);
   const effective = selected ?? maps.data?.[0]?.map_id ?? null;
@@ -451,14 +453,14 @@ export function MapStudio() {
         <div className="flex items-center gap-3 text-sm text-muted">
           <span className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-border bg-panel-2/60 px-3 py-1.5 font-medium text-fg">
             <span className="h-2 w-2 rounded-full bg-fg/70" aria-hidden />
-            {meta ? `${meta.name || meta.map_id} · v${meta.version}` : "No map selected"}
+            {mappingOn != null && !editing ? `Live map · ${mappingName}` : meta ? `${meta.name || meta.map_id} · v${meta.version}` : "No map selected"}
           </span>
-          {meta && (
+          {meta && (mappingOn == null || editing) && (
             <span className="hidden whitespace-nowrap font-mono text-xs 2xl:inline">
-              {meta.size_m[0].toFixed(1)} × {meta.size_m[1].toFixed(1)} m · {meta.resolution_m} m/px
+              {meta.size_m[0].toFixed(1)} × {meta.size_m[1].toFixed(1)} m · {Number(meta.resolution_m.toFixed(4))} m/px
             </span>
           )}
-          {!editing && graph.data && (
+          {!editing && mappingOn == null && graph.data && (
             <span className="hidden truncate xl:inline">
               Route graph {graph.data.graph_id} v{graph.data.version}
             </span>
@@ -478,6 +480,7 @@ export function MapStudio() {
         <div className="relative min-h-0 grow">
           <FleetMap
             className="h-full"
+            live={editing ? null : mappingOn}
             map={effective ? { id: effective, version: meta?.version } : null}
             graph={editing ? editor.graph : (graph.data ?? null)}
             goal={editing ? null : goal}
@@ -501,7 +504,7 @@ export function MapStudio() {
         <RouteEditorPanel ed={editor} graphIds={graphIds} />
       ) : (
         <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
-          <MappingCard onSaved={setSelected} />
+          <MappingCard mappingOn={mappingOn} onSaved={setSelected} />
           <PublishCard map={meta} />
           <GoalCard goal={goal} onClear={() => setGoal(null)} />
         </div>

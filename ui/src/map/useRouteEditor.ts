@@ -3,7 +3,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api } from "../api/client";
+import { useAuth } from "../api/auth";
 import { mapKeys } from "../api/queries";
+import { useTelemetry } from "../api/telemetry";
 import type { DocInfo } from "../api/types";
 import type { components } from "../generated/api";
 import type { RouteGraph } from "../generated/fleet_api";
@@ -24,6 +26,8 @@ import {
   type NodeType,
   type Selection,
 } from "./graphEdit";
+import { fetchMapPixels } from "./mapData";
+import { suggestRoutes } from "./suggestRoutes";
 
 type ValidationOut = components["schemas"]["ValidationOut"];
 type DocSaved = components["schemas"]["DocSaved"];
@@ -64,6 +68,9 @@ export interface RouteEditor {
   laneFrom: string | null;
   /** Apply an edit (one undo step). Errors from the edit (e.g. a taken id) become a toast. */
   edit: (fn: (g: RouteGraph) => RouteGraph) => boolean;
+  /** Replace the working copy with routes made from the free floor of the map (one undo step, nothing is saved). */
+  suggest: (vehicleWidthM: number) => Promise<void>;
+  suggesting: boolean;
   canUndo: boolean;
   canRedo: boolean;
   undo: () => void;
@@ -108,6 +115,44 @@ export function useRouteEditor(mapId: string | null, initialGraphId: string | nu
       return false;
     }
   }, []);
+
+  const [suggesting, setSuggesting] = useState(false);
+  const openMap = useRef(mapId);
+  useEffect(() => {
+    openMap.current = mapId;
+  });
+  const suggest = useCallback(
+    async (vehicleWidthM: number) => {
+      const token = useAuth.getState().token;
+      if (!mapId || !token) return;
+      setSuggesting(true);
+      try {
+        const map = await fetchMapPixels(mapId, token);
+        if (openMap.current !== mapId) return; // another map was opened meanwhile
+        if (!map) throw new Error(`map ${mapId} could not be loaded`);
+        // Routes belong where the AGV can get to: around an AGV on this map, else where its SLAM started (0, 0).
+        const seeds = Object.values(useTelemetry.getState().agvs).flatMap((a): [number, number][] =>
+          a.online && a.status?.map_id === mapId && a.status.pose ? [[a.status.pose.x ?? 0, a.status.pose.y ?? 0]] : [],
+        );
+        if (map.meta.source_agv != null) seeds.push([0, 0]);
+        const out = suggestRoutes({ rgba: map.img.data, width: map.img.width, height: map.img.height, meta: map.meta, vehicleWidthM, seeds });
+        if (!out.ok) {
+          toast.error(out.reason);
+          return;
+        }
+        edit((g) => ({ ...g, nodes: out.nodes, lanes: out.lanes }));
+        setSelection(null);
+        setLaneFrom(null);
+        setTool("select");
+        toast.ok(`Suggested ${out.lanes.length} lane${out.lanes.length === 1 ? "" : "s"}. Check them, then save.`);
+      } catch (err) {
+        toast.error(`No suggestion: ${errorText(err)}`);
+      } finally {
+        setSuggesting(false);
+      }
+    },
+    [mapId, edit],
+  );
 
   const refreshVersions = useCallback(async (graphId: string) => {
     try {
@@ -319,6 +364,8 @@ export function useRouteEditor(mapId: string | null, initialGraphId: string | nu
     select: setSelection,
     laneFrom,
     edit,
+    suggest,
+    suggesting,
     canUndo: hist.past.length > 0,
     canRedo: hist.future.length > 0,
     undo: doUndo,

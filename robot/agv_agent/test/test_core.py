@@ -240,7 +240,9 @@ def test_roles_and_events(rig: Rig) -> None:
 
 
 def test_mapping_saves_stores_and_activates_map(rig: Rig) -> None:
+    assert not rig.core.status().mapping
     assert rig.cmd(CommandName.START_MAPPING).ok and rig.robot.mapping
+    assert rig.core.status().mapping
     reply = rig.cmd(CommandName.STOP_MAPPING, map_id="hall", name="Hall")
     assert reply.ok and reply.data["version"] == 1
     assert rig.robot.active_map == "hall" and rig.core.status().map_id == "hall"

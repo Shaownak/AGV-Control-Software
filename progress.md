@@ -1,6 +1,6 @@
 # progress.md — Fleet Control Station
 
-_Last updated: 2026-12-19 (TB.6 USB drop recovery)_
+_Last updated: 2026-12-20 (TB.7 live mapping view and suggested routes)_
 
 ## Current phase
 Phases 1-3 accepted in simulation; hardware acceptance pending. Phase 0 acceptance: GitHub remote added 2026-12-07; first CI run failed in the Python jobs, fixed in FIX.3 (needs a green run). Phase 4 tasks P4.1-P4.5 done; Phase 4 acceptance needs a real PC and Pi set up from the docs (see Next up).
@@ -539,6 +539,14 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   - Tested on the bot by de/re-authorizing USB: LiDAR + webcam (LiDAR as another ttyUSB) back after 9.5 s, Mega
     after about 5 s, webcam 8 fps. During a LiDAR loss the bot is in FAULT, manual control is dropped and must be taken
     again. Rollback: image `fcs/agv-pi:before-tb6`, `~/fcs-rollback/tb6`.
+- [x] TB.7 Live mapping view and suggested routes — **DONE (sim); driven map on the bot pending**.
+  - While mapping the agent publishes `live_map` on every SLAM update; `AgvStatus.mapping`; `GET /agvs/{id}/live-map`.
+  - 2D, 3D, Map Studio and chase view show the measured walls and floor, and the driven path. With a real AGV the synthetic
+    hall is never shown. Leaving Map Studio no longer loses "Stop and save map".
+  - Route editor "Suggest routes": centre lines of the free floor with clearance max(0.30 m, width/2 + 0.10 m), unexplored
+    space blocked, one undoable unsaved edit. Repeated route warnings are grouped.
+  - Checked in the app with the real robot stack (test bot profile, slam_toolbox, simulated LiDAR): drive, save, suggest,
+    save routes. Container tests 238, sim-testbot, fleet_api 65, server 66, fake_agv 30, UI, scenarios 21, e2e 43.
 
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission

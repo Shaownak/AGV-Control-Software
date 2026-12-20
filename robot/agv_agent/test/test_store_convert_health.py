@@ -1,4 +1,5 @@
 import math
+import time
 from pathlib import Path
 
 import pytest
@@ -154,3 +155,19 @@ def test_link_monitor_picks_lowest_metric_up_route(tmp_path: Path) -> None:
     assert st.info.type is LinkType.WIFI and st.info.rssi_dbm == -63.0 and not st.wired_up
     (sysnet / "wlan0" / "operstate").write_text("down\n")
     assert mon.sample().info.type is LinkType.UNKNOWN
+
+
+def test_live_map_message_matches_the_saved_map_and_is_fast_for_a_large_hall() -> None:
+    from array import array
+
+    from agv_agent.maps import FREE_PX, OCCUPIED_PX, UNKNOWN_PX, grid_to_live_map, occupancy_to_pixels
+
+    msg = grid_to_live_map(1, 5.0, 3, 2, 0.05, -1.0, -2.0, array("b", [0, 100, -1, 50, 10, 100]))
+    assert (msg.agv_id, msg.stamp, msg.width, msg.height, msg.origin.x, msg.origin.y) == (1, 5.0, 3, 2, -1.0, -2.0)
+    assert msg.image_png.startswith(b"\x89PNG")
+    # every occupancy value, thresholds included (25 and 65 are still unknown)
+    px = occupancy_to_pixels(102, 1, array("b", range(-1, 101)))
+    assert px == bytes([UNKNOWN_PX] + [FREE_PX] * 25 + [UNKNOWN_PX] * 41 + [OCCUPIED_PX] * 35)
+    t = time.perf_counter()
+    grid_to_live_map(1, 5.0, 2000, 2000, 0.05, 0.0, 0.0, array("b", bytes(4_000_000)))
+    assert time.perf_counter() - t < 1.0  # 100 m x 100 m; the per-cell loop took several seconds

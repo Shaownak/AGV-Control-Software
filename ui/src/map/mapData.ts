@@ -10,12 +10,17 @@ export interface MapInfo {
   width: number;
   height: number;
   occupied_thresh?: number;
+  free_thresh?: number;
+  /** AGV that made the map (null = imported image). */
+  source_agv?: number | null;
 }
 
 export interface OccGrid {
   meta: MapInfo;
   /** Row-major, row 0 = top of the image (max y), 1 = occupied. */
   cells: Uint8Array;
+  /** Same layout, 1 = scanned free floor (0 = occupied or unexplored). */
+  free: Uint8Array;
   w: number;
   h: number;
   /** Cell size in metres (after downsampling). */
@@ -26,38 +31,57 @@ export interface OccGrid {
 export type Rect = [number, number, number, number];
 
 const DEFAULT_OCCUPIED = 0.65;
+const DEFAULT_FREE = 0.196; // 205 (unexplored) is not free
 
-export async function fetchOccupancy(mapId: string, token: string, signal?: AbortSignal, downsample = 2): Promise<OccGrid | null> {
+/** A stored map with its gray pixels (latest version unless given). */
+export async function fetchMapPixels(mapId: string, token: string, signal?: AbortSignal, version?: number): Promise<{ meta: MapInfo; img: ImageData } | null> {
+  const q = version ? `?version=${version}` : "";
   const headers = { Authorization: `Bearer ${token}` };
-  const metaRes = await fetch(`${apiBase()}/api/v1/maps/${encodeURIComponent(mapId)}`, { headers, signal });
+  const metaRes = await fetch(`${apiBase()}/api/v1/maps/${encodeURIComponent(mapId)}${q}`, { headers, signal });
   if (!metaRes.ok) return null;
   const meta = (await metaRes.json()) as MapInfo;
-  const imgRes = await fetch(`${apiBase()}/api/v1/maps/${encodeURIComponent(mapId)}/image`, { headers, signal });
+  const imgRes = await fetch(`${apiBase()}/api/v1/maps/${encodeURIComponent(mapId)}/image${q}`, { headers, signal });
   if (!imgRes.ok) return null;
-  const bmp = await createImageBitmap(await imgRes.blob());
+  const img = await decodeGray(await imgRes.blob());
+  return img && { meta, img };
+}
+
+export async function fetchOccupancy(mapId: string, token: string, signal?: AbortSignal, downsample = 2): Promise<OccGrid | null> {
+  const m = await fetchMapPixels(mapId, token, signal);
+  return m && occupancyFromGray(m.img.data, m.img.width, m.img.height, m.meta, downsample);
+}
+
+/** The pixels of a map image. */
+export async function decodeGray(png: Blob): Promise<ImageData | null> {
+  const bmp = await createImageBitmap(png);
   const canvas = document.createElement("canvas");
   canvas.width = bmp.width;
   canvas.height = bmp.height;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
   ctx.drawImage(bmp, 0, 0);
-  const rgba = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
-  return occupancyFromGray(rgba, bmp.width, bmp.height, meta, downsample);
+  return ctx.getImageData(0, 0, bmp.width, bmp.height);
 }
 
-/** Downsample an RGBA gray image into occupied / not cells (a cell is occupied if any source pixel is). Pure. */
+/** Downsample an RGBA gray image into cells: occupied if any source pixel is, free if any is free and none occupied. Pure. */
 export function occupancyFromGray(rgba: Uint8ClampedArray, width: number, height: number, meta: MapInfo, downsample = 2): OccGrid {
   const thr = meta.occupied_thresh ?? DEFAULT_OCCUPIED;
   const w = Math.ceil(width / downsample);
   const h = Math.ceil(height / downsample);
+  const freeThr = meta.free_thresh ?? DEFAULT_FREE;
   const cells = new Uint8Array(w * h);
+  const free = new Uint8Array(w * h);
   for (let py = 0; py < height; py++) {
     for (let px = 0; px < width; px++) {
       const v = rgba[(py * width + px) * 4] ?? 255;
-      if ((255 - v) / 255 >= thr) cells[Math.floor(py / downsample) * w + Math.floor(px / downsample)] = 1;
+      const i = Math.floor(py / downsample) * w + Math.floor(px / downsample);
+      const occ = (255 - v) / 255;
+      if (occ >= thr) cells[i] = 1;
+      else if (occ < freeThr) free[i] = 1;
     }
   }
-  return { meta, cells, w, h, cell: meta.resolution_m * downsample };
+  for (let i = 0; i < free.length; i++) if (cells[i]) free[i] = 0;
+  return { meta, cells, free, w, h, cell: meta.resolution_m * downsample };
 }
 
 /** Greedy merge of occupied cells into rectangles (world metres). Pure, tested. */

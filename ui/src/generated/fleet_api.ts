@@ -30,6 +30,7 @@ export interface AgvStatus {
   estop_latched?: boolean;
   speed_limit_m_s?: number;
   map_id?: string;
+  mapping?: boolean;
   route_graph_version?: number;
   mission?: MissionProgress;
   current_node?: string;

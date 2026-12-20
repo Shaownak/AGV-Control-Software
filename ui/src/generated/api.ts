@@ -177,6 +177,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agvs/{agv_id}/live-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Live Map
+         * @description The SLAM map so far while the AGV is mapping (404 when it is not, or has not sent one yet).
+         */
+        get: operations["live_map_api_v1_agvs__agv_id__live_map_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agvs/{agv_id}/mapping/start": {
         parameters: {
             query?: never;
@@ -1314,6 +1334,30 @@ export interface components {
              */
             v?: number;
         };
+        /** LiveMapOut */
+        LiveMapOut: {
+            /**
+             * Free Thresh
+             * @default 0.196
+             */
+            free_thresh?: number;
+            /** Height */
+            height: number;
+            /** Image Base64 */
+            image_base64: string;
+            /**
+             * Occupied Thresh
+             * @default 0.65
+             */
+            occupied_thresh?: number;
+            origin: components["schemas"]["Pose2D"];
+            /** Resolution M */
+            resolution_m: number;
+            /** Stamp */
+            stamp: number;
+            /** Width */
+            width: number;
+        };
         /**
          * LogLevel
          * @enum {string}
@@ -1468,6 +1512,24 @@ export interface components {
             new_password: string;
             /** Old Password */
             old_password: string;
+        };
+        /** Pose2D */
+        Pose2D: {
+            /**
+             * Theta
+             * @default 0
+             */
+            theta?: number;
+            /**
+             * X
+             * @default 0
+             */
+            x?: number;
+            /**
+             * Y
+             * @default 0
+             */
+            y?: number;
         };
         /** PublishBody */
         PublishBody: {
@@ -2138,6 +2200,46 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["GoalOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    live_map_api_v1_agvs__agv_id__live_map_get: {
+        parameters: {
+            query?: {
+                after?: number | null;
+            };
+            header?: never;
+            path: {
+                agv_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveMapOut"];
+                };
+            };
+            /** @description nothing newer */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

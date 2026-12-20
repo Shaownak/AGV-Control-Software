@@ -62,6 +62,8 @@ class Registry:
             e.status = msg
             e.status_rx = self.clock()
             e.status_seq += 1
+            if not msg.mapping:  # mapping ended (or the AGV restarted): its live map is no longer valid
+                e.streams.pop("live_map", None)
 
     def update_info(self, msg: AgvInfo) -> bool:
         """Returns True if the info changed in a way worth persisting."""

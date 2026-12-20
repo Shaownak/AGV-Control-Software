@@ -61,7 +61,8 @@ export function TextSprite({ text, color = "#9aa8bd", bg = "rgba(18,18,18,0.85)"
   return <sprite material={mat} position={position} scale={[height * aspect, height, 1]} renderOrder={5} />;
 }
 
-export const Walls = memo(function Walls({ grid, dark }: { grid: OccGrid; dark: boolean }) {
+/** `measured`: brighter, so the walls the LiDAR saw stand out from the scanned floor. */
+export const Walls = memo(function Walls({ grid, dark, measured = false }: { grid: OccGrid; dark: boolean; measured?: boolean }) {
   const rects = useMemo(() => mergeRects(grid), [grid]);
   const ref = useRef<THREE.InstancedMesh>(null);
   useEffect(() => {
@@ -82,10 +83,42 @@ export const Walls = memo(function Walls({ grid, dark }: { grid: OccGrid; dark: 
   return (
     <instancedMesh ref={ref} args={[undefined, undefined, rects.length]} castShadow receiveShadow>
       <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial color={dark ? "#2b2b2b" : "#c8c8cc"} roughness={0.8} metalness={0.1} />
+      <meshStandardMaterial color={measured ? (dark ? "#9aa0aa" : "#70747c") : dark ? "#2b2b2b" : "#c8c8cc"} roughness={0.8} metalness={0.1} />
     </instancedMesh>
   );
 });
+
+/** Floor the LiDAR has scanned, exactly where it was free; unexplored space stays empty. */
+export const ScannedFloor = memo(function ScannedFloor({ grid, dark }: { grid: OccGrid; dark: boolean }) {
+  const { w, h, cell, free, meta } = grid;
+  const tex = useMemo(() => {
+    const px = new Uint8Array(w * h * 4);
+    const v = dark ? 74 : 255;
+    // DataTexture row 0 is the bottom, the grid's row 0 is the top.
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (free[y * w + x]) px.set([v, v, v + (dark ? 4 : 0), 255], ((h - 1 - y) * w + x) * 4);
+    const t = new THREE.DataTexture(px, w, h);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.needsUpdate = true;
+    return t;
+  }, [w, h, free, dark]);
+  useEffect(() => () => tex.dispose(), [tex]);
+  // The grid hangs from the top edge of the map (its last row / column may reach past the image).
+  const top = meta.origin.y + meta.height * meta.resolution_m;
+  return (
+    <mesh position={[meta.origin.x + (w * cell) / 2, 0.003, -(top - (h * cell) / 2)]} rotation={[-Math.PI / 2, 0, 0]} scale={[w * cell, h * cell, 1]} receiveShadow>
+      <planeGeometry args={[1, 1]} />
+      <meshStandardMaterial map={tex} alphaTest={0.5} roughness={0.95} metalness={0} />
+    </mesh>
+  );
+});
+
+/** Where the mapping AGV has driven. */
+export function Trail({ agvId, color }: { agvId: number; color: string }) {
+  const trail = useTelemetry((s) => s.trails[agvId]);
+  const pts = useMemo(() => (trail ?? []).map(([x, y]) => new THREE.Vector3(x, 0.025, -y)), [trail]);
+  if (pts.length < 2) return null;
+  return <Line points={pts} color={color} lineWidth={2.5} transparent opacity={0.85} depthWrite={false} toneMapped={false} />;
+}
 
 /** Free floor area of the map (slightly lighter than the void around it). */
 export function MapFloor({ extent, dark }: { extent: Rect; dark: boolean }) {

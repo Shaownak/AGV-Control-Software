@@ -47,6 +47,7 @@ class FleetRates:
     sonar_hz: float = 4.0
     slow_hz: float = 1.0  # info, path, health
     alarm_repeat_s: float = 10.0
+    live_map_period_s: float = 2.0  # while mapping, as slam_toolbox updates its map
 
     def __post_init__(self) -> None:
         for name, value in vars(self).items():
@@ -273,6 +274,7 @@ class FakeFleet:
         tick = 0
         div_status = max(1, round(r.sim_hz / r.status_hz))
         div_scan = max(1, round(r.sim_hz / r.scan_hz))
+        div_map = max(1, round(r.sim_hz * r.live_map_period_s))
         div_sonar = max(1, round(r.sim_hz / r.sonar_hz))
         div_slow = max(1, round(r.sim_hz / r.slow_hz))
         div_alarm = max(1, round(r.sim_hz * r.alarm_repeat_s))
@@ -289,7 +291,9 @@ class FakeFleet:
                         io.agv.drain_outbox()  # the real agent would buffer; logs remain queryable
                         continue
                     try:
-                        self._publish(io, tick, peers, div_status, div_scan, div_sonar, div_slow, div_alarm)
+                        self._publish(
+                            io, tick, peers, div_status, div_scan, div_map, div_sonar, div_slow, div_alarm
+                        )
                     except Exception:
                         log.exception("publish failed for AGV %d", agv_id)
             tick += 1
@@ -307,6 +311,7 @@ class FakeFleet:
         peers: list[tuple[float, float]],
         div_status: int,
         div_scan: int,
+        div_map: int,
         div_sonar: int,
         div_slow: int,
         div_alarm: int,
@@ -320,6 +325,8 @@ class FakeFleet:
             self._put(keys.agv_key(aid, Topic.STATUS), a.status())
         if tick % div_scan == 0 and (scan := a.scan(peers)) is not None:
             self._put(keys.agv_key(aid, Topic.SCAN), scan)
+        if tick % div_map == 0 and (live := a.live_map()) is not None:
+            self._put(keys.agv_key(aid, Topic.LIVE_MAP), live)
         if tick % div_sonar == 0 and (sonar := a.sonar(peers)) is not None:
             self._put(keys.agv_key(aid, Topic.SONAR), sonar)
         if tick % div_slow == 0:

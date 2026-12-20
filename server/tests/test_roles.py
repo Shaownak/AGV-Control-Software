@@ -47,6 +47,7 @@ POLICY: dict[tuple[str, str], str] = {
     ("POST", "/maps/{map_id}/publish"): "engineer",
     ("POST", "/agvs/{agv_id}/mapping/start"): "engineer",
     ("POST", "/agvs/{agv_id}/mapping/stop"): "engineer",
+    ("GET", "/agvs/{agv_id}/live-map"): "operator",
     ("GET", "/route-graphs"): "operator",
     ("GET", "/route-graphs/{doc_id}"): "operator",
     ("GET", "/route-graphs/{doc_id}/versions"): "operator",

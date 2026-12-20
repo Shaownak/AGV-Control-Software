@@ -42,6 +42,7 @@ from fleet_api.models import (
     JournalEvent,
     LinkInfo,
     LinkType,
+    LiveMapMsg,
     LogLevel,
     LogRecord,
     MissionProgress,
@@ -59,7 +60,7 @@ from fleet_api.models import (
 from fleet_api.params import TUNING_DOC_ID, ParamSet
 
 from .kinematics import integrate_pose, limit_accel, swerve_ik, wrap_angle
-from .mapping import generate_map
+from .mapping import LiveMap, generate_map
 from .planner import PathPoint, nearest_node, shortest_path
 from .sensors import Room, cast, to_mm
 
@@ -188,6 +189,7 @@ class SimAgv:
         self.run: _MissionRun | None = None
         self.goto: _Plan | None = None
         self.mapping = False
+        self._live_map: LiveMap | None = None
         self.active_map_id = ""
         self.current_node = ""
         self.current_lane = ""
@@ -482,6 +484,7 @@ class SimAgv:
             if self.state not in (AgvState.IDLE, AgvState.MANUAL, AgvState.PAUSED):
                 return False, f"cannot start mapping in {self.state.value}", {}
             self.mapping = True
+            self._live_map = LiveMap(self.room)
             return True, "mapping started (simulated)", {}
         if c is CommandName.STOP_MAPPING:
             if not self.mapping:
@@ -490,6 +493,7 @@ class SimAgv:
             if not _ID_RE.match(map_id):
                 return False, "stop_mapping needs a valid map_id (letters, digits, _ or -)", {}
             self.mapping = False
+            self._live_map = None
             version = self.versions.get((ConfigKind.MAP, map_id), 0) + 1
             doc = generate_map(self.room, map_id, version, name=str(p.get("name", "")))
             self.configs[ConfigKind.MAP][map_id] = doc.to_wire()
@@ -974,6 +978,13 @@ class SimAgv:
             ),
         )
 
+    def live_map(self) -> LiveMapMsg | None:
+        """The SLAM map so far, or None when not mapping."""
+        if self._live_map is None:
+            return None
+        self._live_map.reveal(self.x, self.y)
+        return self._live_map.message(self.agv_id, self._now)
+
     def status(self) -> AgvStatus:
         run = self.run
         mission = MissionProgress()
@@ -1007,6 +1018,7 @@ class SimAgv:
             estop_latched=self.estop_latched,
             speed_limit_m_s=self.speed_limit,
             map_id=self.active_map_id or (self.graph.map_id if self.graph else ""),
+            mapping=self.mapping,
             route_graph_version=self.graph.version if self.graph else 0,
             mission=mission,
             current_node=self.current_node,

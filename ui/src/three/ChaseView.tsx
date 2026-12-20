@@ -1,14 +1,13 @@
 // Cockpit backdrop when no camera picture is available (no camera, stream starting, simulator): a chase camera in the
 // digital twin, 3 m behind and above the driven AGV, looking ahead. Same floor, walls, lanes and AGVs as the twin.
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import * as THREE from "three";
 
-import { useAuth } from "../api/auth";
 import { useRouteGraphForMap } from "../api/queries";
 import { isStale, useTelemetry } from "../api/telemetry";
 import { STATUS_HEX } from "../design-system/tokens";
-import { fetchOccupancy, mapExtent, mergeRects, type OccGrid } from "../map/mapData";
+import { mapExtent, mergeRects } from "../map/mapData";
 import { motionReduced, usePrefs } from "../prefs";
 import { useMemo } from "react";
 import { statusLook } from "../status";
@@ -16,8 +15,9 @@ import { AgvModel } from "./AgvModel";
 import { useQualitySettings } from "./quality";
 import { factoryLayout } from "./factory";
 import { FactoryFloor } from "./FactoryScene";
-import { Lanes, MapFloor, Pads, Walls } from "./SceneParts";
+import { Lanes, MapFloor, Pads, ScannedFloor, Trail, Walls } from "./SceneParts";
 import { StaticEnvironment } from "./StaticEnvironment";
+import { useSceneMap } from "./useSceneMap";
 
 const BEHIND_M = 2.4;
 const HEIGHT_M = 1.25;
@@ -74,32 +74,26 @@ function Background({ color }: { color: string }) {
 }
 
 export function ChaseView({ agvId, className }: { agvId: number; className?: string }) {
-  const token = useAuth((s) => s.token);
   const mapId = useTelemetry((s) => s.agvs[agvId]?.status?.map_id ?? null);
-  const graph = useRouteGraphForMap(mapId);
-  const [grid, setGrid] = useState<OccGrid | null>(null);
+  const live = useTelemetry((s) => (s.agvs[agvId]?.status?.mapping ? agvId : null));
+  const graph = useRouteGraphForMap(live == null ? mapId : null);
+  const graphDoc = live == null ? (graph.data ?? null) : null;
+  const { grid, extent, measured } = useSceneMap(mapId, live, agvId);
   const ids = useTelemetry((s) => {
     const now = Date.now();
     return Object.values(s.agvs)
-      .filter((a) => a.status?.pose)
+      .filter((a) => a.status?.pose && (live == null || a.agv_id === live))
       .map((a) => `${a.agv_id}:${statusLook(a.status?.state, a.online, isStale(a, s.config, now)).tone}`)
       .join("|");
   });
   const { settings } = useQualitySettings();
   const animate = !motionReduced();
-  useEffect(() => {
-    if (!mapId || !token) return;
-    const ctl = new AbortController();
-    void fetchOccupancy(mapId, token, ctl.signal).then(setGrid).catch(() => undefined);
-    return () => ctl.abort();
-  }, [mapId, token]);
-  const extent = grid ? mapExtent(grid.meta) : ([0, 0, 30, 20] as [number, number, number, number]);
-  const factory = usePrefs((s) => s.floorStyle) === "factory";
+  const factory = usePrefs((s) => s.floorStyle) === "factory" && !measured;
   const layout = useMemo(() => {
     if (!factory) return null;
     const pts = Object.values(useTelemetry.getState().agvs).flatMap((a) => (a.status?.pose ? [[a.status.pose.x ?? 0, a.status.pose.y ?? 0] as [number, number]] : []));
-    return factoryLayout(grid ? mergeRects(grid) : null, grid ? mapExtent(grid.meta) : null, graph.data ?? null, pts);
-  }, [factory, grid, graph.data]);
+    return factoryLayout(grid ? mergeRects(grid) : null, grid ? mapExtent(grid.meta) : null, graphDoc, pts);
+  }, [factory, grid, graphDoc]);
   return (
     <div className={className}>
       <Canvas dpr={[1, Math.min(settings.dpr, 1.25)]} camera={{ fov: 62, near: 0.05, far: 120, position: [0, 2, 0] }} gl={{ antialias: true }} aria-label="Chase view of the driven AGV" role="img">
@@ -108,13 +102,15 @@ export function ChaseView({ agvId, className }: { agvId: number; className?: str
         <directionalLight position={[10, 15, 5]} intensity={factory ? 1.9 : 1.6} />
         {settings.envLights && <StaticEnvironment intensity={0.5} />}
         {layout ? (
-          <FactoryFloor layout={layout} graph={graph.data ?? null} dark />
+          <FactoryFloor layout={layout} graph={graphDoc} dark />
         ) : (
           <>
-            <MapFloor extent={extent} dark />
-            {grid && <Walls grid={grid} dark />}
-            <Lanes graph={graph.data ?? null} accent="#d4d4d4" animate={animate} />
-            <Pads graph={graph.data ?? null} dark />
+            {!measured && <MapFloor extent={extent} dark />}
+            {grid && measured && <ScannedFloor grid={grid} dark />}
+            {grid && <Walls grid={grid} dark measured={measured} />}
+            {live != null && <Trail agvId={live} color="#38bdf8" />}
+            <Lanes graph={graphDoc} accent="#d4d4d4" animate={animate} />
+            <Pads graph={graphDoc} dark />
           </>
         )}
         {ids &&

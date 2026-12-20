@@ -25,6 +25,7 @@ from fleet_api.models import (
     HealthReport,
     JournalChunk,
     JournalQuery,
+    LiveMapMsg,
     LogChunk,
     LogQuery,
     LogRecord,
@@ -54,6 +55,7 @@ SUBSCRIBED_TOPICS = (
     Topic.STATUS,
     Topic.PATH,
     Topic.SCAN,
+    Topic.LIVE_MAP,
     Topic.SONAR,
     Topic.HEALTH,
     Topic.ALARM,
@@ -172,7 +174,7 @@ class FleetLink:
             self.post({"type": "event", "event": msg.model_dump(mode="json")})
         elif isinstance(msg, DetectionsMsg):
             self.registry.update_stream(msg.agv_id, f"detections:{msg.camera}", msg)
-        elif isinstance(msg, PathMsg | ScanMsg | SonarMsg | HealthReport):
+        elif isinstance(msg, PathMsg | ScanMsg | LiveMapMsg | SonarMsg | HealthReport):
             self.registry.update_stream(msg.agv_id, msg.TOPIC, msg)
 
     # ------------------------------------------------------------ outbound

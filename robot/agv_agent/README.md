@@ -13,7 +13,7 @@ when the PC is off.
 | `robot.py` | `RobotView` (inputs) and `RobotPort` (actions): the boundary to ROS. `FakeRobot` is used in tests. |
 | `node.py` | rclpy node: implements `RobotPort` with base driver services, the Nav2 `navigate_to_pose` and `follow_path` (route lanes) actions, the peer topics `/fleet/peers` and `/fleet/locks/*`, `cmd_vel_teleop`, `speed_limit` and TF; publishes `status` for the Mega heartbeat |
 | `nav_supervisor.py` | Runs `agv_navigation` as a child process and switches between slam, localization and odom_only |
-| `maps.py` | SLAM `OccupancyGrid` → `MapDoc` (on `stop_mapping`), `MapDoc` → map_server PNG + YAML |
+| `maps.py` | SLAM `OccupancyGrid` → `LiveMapMsg` (each update while mapping) and `MapDoc` (on `stop_mapping`), `MapDoc` → map_server PNG + YAML |
 | `convert.py` | LaserScan / SonarArray → `ScanMsg` / `SonarMsg`, AMCL covariance → localization score |
 | `detection_rules.py` | Detection rules engine: camera detections + LiDAR ranges → slow / stop (hold) / alarm, only ever adding restrictions (docs/traffic_protocol.md §7) |
 | `link.py` | Active network link (wired / Wi-Fi by route metric), IP and Wi-Fi signal; failover events and NETWORK-WEAK (failover itself: deploy/pi/network) |

@@ -972,6 +972,53 @@
         "title": "HealthReport",
         "type": "object"
       },
+      "LiveMapOut": {
+        "properties": {
+          "free_thresh": {
+            "default": 0.196,
+            "title": "Free Thresh",
+            "type": "number"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "image_base64": {
+            "title": "Image Base64",
+            "type": "string"
+          },
+          "occupied_thresh": {
+            "default": 0.65,
+            "title": "Occupied Thresh",
+            "type": "number"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/Pose2D"
+          },
+          "resolution_m": {
+            "title": "Resolution M",
+            "type": "number"
+          },
+          "stamp": {
+            "title": "Stamp",
+            "type": "number"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stamp",
+          "resolution_m",
+          "origin",
+          "width",
+          "height",
+          "image_base64"
+        ],
+        "title": "LiveMapOut",
+        "type": "object"
+      },
       "LogLevel": {
         "enum": [
           "debug",
@@ -1335,6 +1382,27 @@
           "new_password"
         ],
         "title": "PasswordBody",
+        "type": "object"
+      },
+      "Pose2D": {
+        "properties": {
+          "theta": {
+            "default": 0.0,
+            "title": "Theta",
+            "type": "number"
+          },
+          "x": {
+            "default": 0.0,
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "default": 0.0,
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "title": "Pose2D",
         "type": "object"
       },
       "PublishBody": {
@@ -2633,6 +2701,70 @@
           }
         ],
         "summary": "Send Goal"
+      }
+    },
+    "/api/v1/agvs/{agv_id}/live-map": {
+      "get": {
+        "description": "The SLAM map so far while the AGV is mapping (404 when it is not, or has not sent one yet).",
+        "operationId": "live_map_api_v1_agvs__agv_id__live_map_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agv_id",
+            "required": true,
+            "schema": {
+              "title": "Agv Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveMapOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "204": {
+            "description": "nothing newer"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Live Map"
       }
     },
     "/api/v1/agvs/{agv_id}/mapping/start": {

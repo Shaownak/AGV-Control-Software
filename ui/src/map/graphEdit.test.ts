@@ -6,6 +6,7 @@ import {
   commit,
   deleteNode,
   emptyGraph,
+  groupWarnings,
   history,
   laneAt,
   localIssues,
@@ -104,5 +105,16 @@ describe("route graph editing", () => {
     expect(h.present.nodes).toHaveLength(2);
     h = commit(h, moveNode(h.present, "N1", 0, 0));
     expect(h.future).toEqual([]);
+  });
+});
+
+describe("groupWarnings", () => {
+  it("shows one line per kind of warning and keeps different kinds apart", () => {
+    const narrow = [1, 2, 3].map((i) => `lane L${i} is only 0.6${i} m wide`);
+    expect(groupWarnings([...narrow, "intersection N3 (4 lanes) has no lock zone", "intersection N9 (3 lanes) has no lock zone", "lane L1 is 42.0 m long"])).toEqual([
+      "lane L1 is only 0.61 m wide (and 2 more like this)",
+      "intersection N3 (4 lanes) has no lock zone (and 1 more like this)",
+      "lane L1 is 42.0 m long",
+    ]);
   });
 });

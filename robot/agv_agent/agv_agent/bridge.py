@@ -2,7 +2,8 @@
 
 Rates (docs/fleet_api.md section 2), derived from the agent loop (`loop_hz`, default 20 Hz):
 status 10 Hz, scan 5 Hz, sonar 4 Hz, info / path / health 1 Hz, active alarms re-sent every 10 s; events and
-alarm changes as they happen. A liveliness token `fcs/agv/<id>/alive` is held while the agent runs.
+alarm changes as they happen; the live map on every SLAM map update while mapping.
+A liveliness token `fcs/agv/<id>/alive` is held while the agent runs.
 
 The PC is never required: if no PC is listening, puts go nowhere and the robot keeps working.
 """
@@ -27,6 +28,7 @@ from fleet_api.models import (
     Envelope,
     JournalChunk,
     JournalQuery,
+    LiveMapMsg,
     LogChunk,
     LogMsg,
     LogQuery,
@@ -223,7 +225,8 @@ class FleetBridge:
         self._log_sent = len(records)
 
     def publish(self, scan: ScanMsg | None, sonar: SonarMsg | None, sample: SystemSample | None,
-                detections: Mapping[str, DetectionsMsg] | None = None) -> None:
+                detections: Mapping[str, DetectionsMsg] | None = None,
+                live_map: LiveMapMsg | None = None) -> None:
         """Called once per agent loop, after core.tick(), with the lock held by the caller."""
         r, t = self.rates, self._tick
         self._tick += 1
@@ -233,6 +236,8 @@ class FleetBridge:
             self._put(Topic.STATUS, self.core.status())
         if scan is not None and t % r.divisor(r.scan_hz) == 0:
             self._put(Topic.SCAN, scan)
+        if live_map is not None:  # given once per SLAM map update
+            self._put(Topic.LIVE_MAP, live_map)
         if sonar is not None and t % r.divisor(r.sonar_hz) == 0:
             self._put(Topic.SONAR, sonar)
         if detections and t % r.divisor(r.detections_hz) == 0:

@@ -90,3 +90,14 @@ def test_scan_limits() -> None:
 def test_role_order() -> None:
     assert Role.ADMIN.allows(Role.ENGINEER)
     assert not Role.OPERATOR.allows(Role.ENGINEER)
+
+
+def test_live_map_round_trip_and_old_status() -> None:
+    from fleet_api.maps import encode_gray_png
+    from fleet_api.models import AgvStatus, LiveMapMsg
+
+    png = encode_gray_png(2, 1, b"\x00\xfe", 1)
+    msg = LiveMapMsg(agv_id=3, resolution_m=0.05, width=2, height=1, image_png=png)
+    assert decode_for_key("fcs/agv/03/live_map", encode(msg)) == msg
+    # A status from an AGV that does not know `mapping` yet still decodes.
+    assert AgvStatus.model_validate({"agv_id": 1, "state": "IDLE"}).mapping is False

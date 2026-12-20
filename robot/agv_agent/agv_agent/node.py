@@ -20,6 +20,7 @@ import json
 import math
 import threading
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +31,7 @@ from agv_traffic.messages import LockAck, LockGrant, LockRelease, LockRequest, O
 from fleet_api.journal import Journal
 from fleet_api.limits import SafetyLimits
 from fleet_api.maps import MapDoc
-from fleet_api.models import AgvState, DetectionsMsg
+from fleet_api.models import AgvState, DetectionsMsg, LiveMapMsg
 from fleet_api.session import ZenohSettings
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from lifecycle_msgs.msg import State
@@ -63,7 +64,7 @@ from .config_store import ConfigStore
 from .convert import detections_to_msg, localization_score, quaternion_yaw, scan_to_msg, sonar_to_msg
 from .core import AgentCore, AgentParams
 from .link import LinkMonitor
-from .maps import grid_to_mapdoc, write_map_server_files
+from .maps import grid_to_live_map, grid_to_mapdoc, write_map_server_files
 from .nav_supervisor import NavLaunch, NavSupervisor, ros2_launch_command
 from .robot import NavResult, RobotView
 from .system_health import SystemMonitor
@@ -383,6 +384,9 @@ class AgentNode(Node):
         self.lock = threading.RLock()
         self.view = RobotView()
         self.latest_map: OccupancyGrid | None = None
+        self._live_map: LiveMapMsg | None = None  # encoded, not sent yet
+        self._live_job: Future[None] | None = None
+        self._live_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="live-map")
         self.active_map_id = ""
         self.initial_pose: tuple[float, float, float] | None = None
         self._initial_pose_since = 0.0
@@ -606,6 +610,21 @@ class AgentNode(Node):
     def _on_map(self, msg: OccupancyGrid) -> None:
         self.latest_map = msg
         self._last["map"] = time.monotonic()
+        if self.core.mapping and (self._live_job is None or self._live_job.done()):
+            # Encoded on a worker thread: a large hall must not delay the 20 Hz loop.
+            self._live_job = self._live_pool.submit(self._encode_live_map, msg)
+
+    def _encode_live_map(self, msg: OccupancyGrid) -> None:
+        i = msg.info
+        try:
+            self._live_map = grid_to_live_map(self.agv_id, time.time(), i.width, i.height, i.resolution,
+                                              i.origin.position.x, i.origin.position.y, msg.data)
+        except ValueError as exc:
+            self.get_logger().warning(f"live map not sent: {exc}")
+
+    def _take_live_map(self) -> LiveMapMsg | None:
+        out, self._live_map = self._live_map, None
+        return out if self.core.mapping else None
 
     def _age(self, key: str, now: float) -> float:
         t = self._last.get(key)
@@ -804,7 +823,7 @@ class AgentNode(Node):
             self.core.set_perception(dets, self._scan_base(), now)
             dets = {c: self.core.rules.annotate(m) for c, m in dets.items()}  # ranges for the PC overlay
             self.core.tick(now, self.view, self._sample)
-            self.bridge.publish(scan_msg, sonar_msg, self._sample, dets)
+            self.bridge.publish(scan_msg, sonar_msg, self._sample, dets, self._take_live_map())
             state = self.core.state
             traffic = self.core.traffic_out()
         self._publish_traffic(traffic)
@@ -833,6 +852,7 @@ class AgentNode(Node):
                 final = pt.offline_state(time.time())
             if final is not None:  # not while standing in a held zone (peers must keep it blocked)
                 self.pub_peer.publish(peer_to_ros(final))
+        self._live_pool.shutdown(wait=False, cancel_futures=True)
         self.bridge.stop()
         self.nav.stop()
         super().destroy_node()

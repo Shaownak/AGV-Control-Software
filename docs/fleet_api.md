@@ -28,6 +28,7 @@ implemented by the AGV agent's ROS bridge, by `sim/fake_agv`, and consumed by `s
 | `fcs/agv/<id>/status` | `AgvStatus` | **10 Hz** |
 | `fcs/agv/<id>/path` | `PathMsg` | 1 Hz and on change |
 | `fcs/agv/<id>/scan` | `ScanMsg` (≤ 360 points) | 5 Hz |
+| `fcs/agv/<id>/live_map` | `LiveMapMsg` (gray PNG, resolution, origin) | on every SLAM map update (about 2 s), only while mapping |
 | `fcs/agv/<id>/sonar` | `SonarMsg` | ~4 Hz |
 | `fcs/agv/<id>/health` | `HealthReport` | 1 Hz |
 | `fcs/agv/<id>/alarm` | `AlarmMsg` | on raise/clear; active alarms re-sent every 10 s |
@@ -96,7 +97,7 @@ limit (0.3 m/s default) and sends zero if no message arrives for 300 ms or `dead
 ## 5. Models (summary — source of truth is `fleet_api/fleet_api/models.py`)
 
 - `AgvInfo`: name, model, sw/fw versions, capabilities, cameras, `link`.
-- `AgvStatus`: `state` (`AgvState`), `pose {x, y, theta}`, `velocity {vx, vy, wz}`, `battery {pct, voltage_v,
+- `AgvStatus`: `mapping` (true while SLAM builds a map), `state` (`AgvState`), `pose {x, y, theta}`, `velocity {vx, vy, wz}`, `battery {pct, voltage_v,
   current_a, charging}`, `motion_enabled`, `estop_latched`, `speed_limit_m_s`, `map_id`,
   `route_graph_version`, `mission {mission_id, step, step_count, state}`, `current_node`, `current_lane`,
   `loaded`, `localization_score`, `fault_bits`, `active_alarms`, `control_session`, `link {type, rssi_dbm,

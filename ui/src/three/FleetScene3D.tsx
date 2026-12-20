@@ -10,14 +10,14 @@ import { Crosshair, Factory, LocateFixed, Radar, Route, Video } from "lucide-rea
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 
-import { useAuth } from "../api/auth";
 import { useRouteGraphForMap } from "../api/queries";
 import { isStale, useTelemetry } from "../api/telemetry";
 import { Button } from "../components/ui/button";
 import { currentAccent, STATUS_HEX } from "../design-system/tokens";
 import type { RouteGraph } from "../generated/fleet_api";
 import { cn } from "../lib/utils";
-import { fetchOccupancy, mapExtent, mergeRects, type OccGrid, type Rect } from "../map/mapData";
+import { useMappingAgv } from "../map/liveMap";
+import { mapExtent, mergeRects, type OccGrid, type Rect } from "../map/mapData";
 import { motionReduced, usePrefs, type FloorStyle } from "../prefs";
 import { statusLook, type Tone } from "../status";
 import { useUi } from "../store";
@@ -26,9 +26,9 @@ import { useQualitySettings, type QualitySettings } from "./quality";
 import { StaticEnvironment } from "./StaticEnvironment";
 import { factoryLayout } from "./factory";
 import { FactoryFloor } from "./FactoryScene";
-import { LidarField, Lanes, LockZones, MapFloor, Pads, PassingCorridors, PathRibbon, Walls } from "./SceneParts";
+import { LidarField, Lanes, LockZones, MapFloor, Pads, PassingCorridors, PathRibbon, ScannedFloor, Trail, Walls } from "./SceneParts";
+import { useSceneMap } from "./useSceneMap";
 
-const DEFAULT_EXTENT: Rect = [0, 0, 30, 20];
 const MIN_DIST = 2.5;
 const MAX_DIST = 70;
 const FLY_OFFSET: [number, number, number] = [3.2, 3.4, 3.6];
@@ -163,8 +163,11 @@ function agvPosition(id: number): [number, number] | null {
 }
 
 /** Camera: animated intro from top-down (the 2D view) to perspective, fly-to on selection, follow mode, reset. */
-function CameraRig({ extent, follow, resetSignal, reduced }: { extent: Rect; follow: number | null; resetSignal: number; reduced: boolean }) {
+function CameraRig({ extent, calm, follow, resetSignal, reduced }: { extent: Rect; calm: boolean; follow: number | null; resetSignal: number; reduced: boolean }) {
   const ref = useRef<CameraControls>(null);
+  /** The user moved the camera: with `calm` (a growing or measured map) it is not taken away from them. */
+  const moved = useRef(false);
+  const introDone = useRef(false);
   const selected = useUi((s) => s.selected);
   const cx = (extent[0] + extent[2]) / 2;
   const cy = (extent[1] + extent[3]) / 2;
@@ -174,14 +177,22 @@ function CameraRig({ extent, follow, resetSignal, reduced }: { extent: Rect; fol
   useEffect(() => {
     const c = ref.current;
     if (!c) return;
+    if (calm && introDone.current) {
+      if (!moved.current) void c.setLookAt(...home, !reduced);
+      return;
+    }
+    introDone.current = true;
+    moved.current = false;
     // Start straight above (like the 2D map), then tilt into perspective.
     void c.setLookAt(cx, span * 1.05, -cy + 0.01, cx, 0, -cy, false);
     const t = setTimeout(() => void c.setLookAt(...home, !reduced), 60);
     return () => clearTimeout(t);
-  }, [cx, cy, span, home, reduced]);
+  }, [cx, cy, span, home, calm, reduced]);
 
   useEffect(() => {
-    if (resetSignal) void ref.current?.setLookAt(...home, !reduced);
+    if (!resetSignal) return;
+    moved.current = false;
+    void ref.current?.setLookAt(...home, !reduced);
   }, [resetSignal, home, reduced]);
 
   useEffect(() => {
@@ -200,6 +211,7 @@ function CameraRig({ extent, follow, resetSignal, reduced }: { extent: Rect; fol
     <CameraControls
       ref={ref}
       makeDefault
+      onStart={() => (moved.current = true)}
       minDistance={MIN_DIST}
       maxDistance={MAX_DIST}
       maxPolarAngle={Math.PI * 0.46}
@@ -207,20 +219,6 @@ function CameraRig({ extent, follow, resetSignal, reduced }: { extent: Rect; fol
       draggingSmoothTime={reduced ? 0 : 0.12}
     />
   );
-}
-
-function useOccupancy(mapId: string | null): OccGrid | null {
-  const token = useAuth((s) => s.token);
-  const [grid, setGrid] = useState<{ id: string; grid: OccGrid | null } | null>(null);
-  useEffect(() => {
-    if (!mapId || !token) return;
-    const ctl = new AbortController();
-    fetchOccupancy(mapId, token, ctl.signal)
-      .then((g) => setGrid({ id: mapId, grid: g }))
-      .catch(() => setGrid({ id: mapId, grid: null }));
-    return () => ctl.abort();
-  }, [mapId, token]);
-  return grid?.id === mapId ? grid.grid : null;
 }
 
 /** Shadow maps re-render every n-th frame only (the AGVs move at most 0.5 m/s). */
@@ -249,7 +247,7 @@ function SceneBackground({ dark, factory = false }: { dark: boolean; factory?: b
   return null;
 }
 
-function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, quality, animate, showPaths, scanFor, floor }: {
+function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, quality, animate, showPaths, scanFor, floor, live, measured }: {
   graph: RouteGraph | null;
   grid: OccGrid | null;
   extent: Rect;
@@ -262,8 +260,12 @@ function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, qual
   showPaths: boolean;
   scanFor: number | null;
   floor: FloorStyle;
+  live: number | null;
+  measured: boolean;
 }) {
-  const actors = useActors();
+  const everyone = useActors();
+  // A live map has its own origin: the other AGVs' positions mean nothing on it.
+  const actors = live == null ? everyone : everyone.filter((a) => a.id === live);
   const factory = floor === "factory";
   // Factory dressing from the real map, or a synthetic hall around the graph and the AGVs when there is no map.
   const layout = useMemo(() => {
@@ -279,7 +281,7 @@ function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, qual
     <>
       <SceneBackground dark={dark} factory={factory} />
       {quality.shadows && <ShadowThrottle every={quality.shadowEvery} />}
-      <CameraRig extent={layout?.extent ?? extent} follow={follow} resetSignal={resetSignal} reduced={!animate} />
+      <CameraRig extent={layout?.extent ?? extent} calm={measured} follow={follow} resetSignal={resetSignal} reduced={!animate} />
       <hemisphereLight args={[factory ? "#fff6e8" : dark ? "#d4d4d4" : "#ffffff", factory ? "#6a655c" : dark ? "#0a0a0a" : "#d4d4d8", factory ? (dark ? 1.25 : 1.4) : dark ? 0.55 : 1.0]} />
       <directionalLight
         position={[x1 + 6, 18, -(y0 - 6)]}
@@ -312,8 +314,11 @@ function Scene({ graph, grid, extent, dark, follow, setFollow, resetSignal, qual
         <FactoryFloor layout={layout} graph={graph} dark={dark} />
       ) : (
         <>
-          <MapFloor extent={extent} dark={dark} />
-          {grid && <Walls grid={grid} dark={dark} />}
+          {/* measured: unexplored space stays empty, so the scanned floor stands out */}
+          {!measured && <MapFloor extent={extent} dark={dark} />}
+          {grid && measured && <ScannedFloor grid={grid} dark={dark} />}
+          {grid && <Walls grid={grid} dark={dark} measured={measured} />}
+          {live != null && <Trail agvId={live} color={dark ? "#38bdf8" : "#0369a1"} />}
           <Lanes graph={graph} accent={dark ? "#d4d4d4" : "#27272a"} animate={animate} dark={dark} />
           <Pads graph={graph} dark={dark} />
         </>
@@ -355,14 +360,16 @@ export function FleetScene3D({ className }: { className?: string }) {
   const { settings, reduced } = useQualitySettings();
   const animate = !reduced && !motionReduced();
   const mainMap = useTelemetry((s) => Object.values(s.agvs).find((a) => a.status?.map_id)?.status?.map_id ?? null);
-  const graph = useRouteGraphForMap(mainMap);
-  const grid = useOccupancy(mainMap);
-  const extent = grid ? mapExtent(grid.meta) : DEFAULT_EXTENT;
+  const live = useMappingAgv();
+  const graph = useRouteGraphForMap(live == null ? mainMap : null);
+  const { grid, extent, measured } = useSceneMap(mainMap, live);
   const [follow, setFollow] = useState<number | null>(null);
   const [reset, setReset] = useState(0);
   const followName = useTelemetry((s) => (follow != null ? s.agvs[follow]?.name : undefined));
   const dark = theme === "dark";
-  const floor = usePrefs((s) => s.floorStyle);
+  // The factory floor is an invented hall: only for a simulated fleet, never where a real AGV drives.
+  const floorPref = usePrefs((s) => s.floorStyle);
+  const floor: FloorStyle = measured ? "schematic" : floorPref;
   const setFloor = usePrefs((s) => s.setFloorStyle);
 
   return (
@@ -377,7 +384,7 @@ export function FleetScene3D({ className }: { className?: string }) {
         role="img"
       >
         <Scene
-          graph={graph.data ?? null}
+          graph={live == null ? (graph.data ?? null) : null}
           grid={grid}
           extent={extent}
           dark={dark}
@@ -389,13 +396,17 @@ export function FleetScene3D({ className }: { className?: string }) {
           showPaths={showPaths}
           scanFor={showScan ? selected : null}
           floor={floor}
+          live={live}
+          measured={measured}
         />
       </Canvas>
 
       <div className="absolute right-3 top-3 flex gap-1.5">
-        <Button size="sm" variant="toggle" onClick={() => setFloor(floor === "factory" ? "schematic" : "factory")} aria-pressed={floor === "factory"} title="Realistic factory floor (synthetic when there is no floor map) or the schematic map">
-          <Factory className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">Factory</span>
-        </Button>
+        {!measured && (
+          <Button size="sm" variant="toggle" onClick={() => setFloor(floor === "factory" ? "schematic" : "factory")} aria-pressed={floor === "factory"} title="Realistic factory floor (synthetic when there is no floor map) or the schematic map">
+            <Factory className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">Factory</span>
+          </Button>
+        )}
         <Button size="sm" variant="toggle" onClick={togglePaths} aria-pressed={showPaths}>
           <Route className="h-4 w-4" aria-hidden /> <span className="@max-[780px]:sr-only">Paths</span>
         </Button>
@@ -421,6 +432,11 @@ export function FleetScene3D({ className }: { className?: string }) {
       {floor === "factory" && !grid && (
         <div className="absolute bottom-12 left-3 rounded-md border border-border bg-panel-3/90 px-2.5 py-1 text-xs text-muted">
           No floor map yet: synthetic factory layout around the route graph
+        </div>
+      )}
+      {measured && (live != null || !grid) && (
+        <div className="absolute bottom-12 left-3 rounded-md border border-border bg-panel-3/90 px-2.5 py-1 text-xs text-muted" role="status">
+          {live == null ? "No map yet: start mapping in Map Studio" : grid ? "Live map: walls and floor as the LiDAR measures them" : "Mapping started: waiting for the first map"}
         </div>
       )}
       {follow != null && (

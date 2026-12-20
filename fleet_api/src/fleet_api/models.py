@@ -24,6 +24,10 @@ def _uuid() -> str:
     return uuid.uuid4().hex
 
 
+LIVE_MAP_MAX_SIDE_PX = 8000  # as maps.MAX_SIDE_PX
+LIVE_MAP_MAX_BYTES = 8 * 1024 * 1024
+
+
 class FleetModel(BaseModel):
     """Base for all fleet API structures: ignore unknown fields (forward compatible)."""
 
@@ -270,6 +274,7 @@ class AgvStatus(AgvMessage):
     estop_latched: bool = False
     speed_limit_m_s: NonNegFloat = 0.0
     map_id: str = ""
+    mapping: bool = False  # SLAM is running; its map is published on `live_map`
     route_graph_version: int = 0
     mission: MissionProgress = Field(default_factory=MissionProgress)
     current_node: str = ""
@@ -294,6 +299,17 @@ class ScanMsg(AgvMessage):
     angle_increment: float = Field(gt=0.0)
     ranges_mm: list[Annotated[int, Field(ge=0, le=65535)]] = Field(max_length=360)
     pose: Pose2D = Field(default_factory=Pose2D)
+
+
+class LiveMapMsg(AgvMessage):
+    """The SLAM map so far, sent on every SLAM map update while mapping. Image as in MapDoc."""
+
+    TOPIC: ClassVar[str] = "live_map"
+    resolution_m: float = Field(gt=0.0, le=1.0)
+    origin: Pose2D = Field(default_factory=Pose2D)
+    width: int = Field(gt=0, le=LIVE_MAP_MAX_SIDE_PX)
+    height: int = Field(gt=0, le=LIVE_MAP_MAX_SIDE_PX)
+    image_png: bytes = Field(max_length=LIVE_MAP_MAX_BYTES)
 
 
 class SonarMsg(AgvMessage):
@@ -511,6 +527,7 @@ TOPIC_MODELS: dict[str, type[Envelope]] = {
     "status": AgvStatus,
     "path": PathMsg,
     "scan": ScanMsg,
+    "live_map": LiveMapMsg,
     "sonar": SonarMsg,
     "health": HealthReport,
     "alarm": AlarmMsg,

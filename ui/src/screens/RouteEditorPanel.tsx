@@ -1,5 +1,5 @@
 // Side panel of the Map Studio route editor: tools, properties of the selection, validation, save, publish, versions.
-import { CircleAlert, CircleCheck, CircleDot, FilePlus2, History as HistoryIcon, Loader2, MousePointer2, Redo2, Save, Send, Spline, Trash2, TriangleAlert, Undo2 } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleDot, FilePlus2, History as HistoryIcon, Loader2, MousePointer2, Redo2, Save, Send, Spline, Trash2, TriangleAlert, Undo2, WandSparkles } from "lucide-react";
 import { useState } from "react";
 
 import { useCan } from "../api/permissions";
@@ -14,6 +14,7 @@ import {
   deleteNode,
   ID_RE,
   laneLength,
+  groupWarnings,
   LANE_SPEED_MIN_M_S,
   LANE_WIDTH_MAX_M,
   LANE_WIDTH_MIN_M,
@@ -22,6 +23,8 @@ import {
   updateNode,
   type NodeType,
 } from "../map/graphEdit";
+import { clearanceFor } from "../map/suggestRoutes";
+import { AGV_WIDTH_M } from "../map/transform";
 import type { RouteEditor, Tool } from "../map/useRouteEditor";
 import { toast } from "../store";
 import { summarizePublish } from "./mapStudioLogic";
@@ -206,6 +209,38 @@ function LaneProps({ ed, lane }: { ed: RouteEditor; lane: RouteLane }) {
   );
 }
 
+const VEHICLE_WIDTH_MIN_M = 0.1;
+const VEHICLE_WIDTH_MAX_M = 3;
+
+function SuggestCard({ ed }: { ed: RouteEditor }) {
+  const canEdit = useCan("edit_maps");
+  const [width, setWidth] = useState(String(AGV_WIDTH_M));
+  const w = num(width);
+  const ok = w !== null && w >= VEHICLE_WIDTH_MIN_M && w <= VEHICLE_WIDTH_MAX_M;
+  const hasRoutes = (ed.graph.nodes?.length ?? 0) > 0;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Suggest routes</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <Field label="Vehicle width (m)">
+          <input className={input} type="number" step="0.05" min={VEHICLE_WIDTH_MIN_M} max={VEHICLE_WIDTH_MAX_M} value={width} onChange={(e) => setWidth(e.target.value)} />
+        </Field>
+        <p className="text-xs text-muted">
+          {ok
+            ? `Lanes through the middle of the free floor, at least ${clearanceFor(w).toFixed(2)} m from anything the LiDAR saw. It cannot see things above or below its height: check the lanes yourself.`
+            : `Enter a width from ${VEHICLE_WIDTH_MIN_M} to ${VEHICLE_WIDTH_MAX_M} m.`}
+          {hasRoutes && " Replaces the routes shown now (Undo brings them back)."}
+        </p>
+        <Button className="w-full" disabled={!canEdit || !ok || ed.suggesting} onClick={() => ok && void ed.suggest(w)}>
+          <WandSparkles className="h-4 w-4" aria-hidden /> {ed.suggesting ? "Working…" : "Suggest routes"}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function RouteEditorPanel({ ed, graphIds }: { ed: RouteEditor; graphIds: string[] }) {
   const canEdit = useCan("edit_maps");
   const agvList = useAgvRoster();
@@ -266,6 +301,8 @@ export function RouteEditorPanel({ ed, graphIds }: { ed: RouteEditor; graphIds: 
         </CardContent>
       </Card>
 
+      <SuggestCard ed={ed} />
+
       <Card>
         <CardHeader>
           <CardTitle>Edit</CardTitle>
@@ -302,7 +339,7 @@ export function RouteEditorPanel({ ed, graphIds }: { ed: RouteEditor; graphIds: 
                 <span>{e}</span>
               </li>
             ))}
-            {(ed.server?.warnings ?? []).map((w) => (
+            {groupWarnings(ed.server?.warnings ?? []).map((w) => (
               <li key={w} className="flex gap-2 rounded-lg border border-st-warning/40 bg-st-warning/10 p-2 text-fg">
                 <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-st-warning" aria-label="Warning" />
                 <span>{w}</span>
