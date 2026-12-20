@@ -561,6 +561,9 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
     closing the app, STOP and a wall (0.05 m to spare) stop it and it stays stopped. Parts: `drive`, `stops`.
   - Known, older: leaving the Fleet 3D view logs a React `removeChild` error from drei `<Html>` (FleetScene3D.tsx); the
     next screen works.
+  - Installed on the bot 2026-12-20 (image 86a5d830553c, self-driving off; `start_mapping {auto}` refused). Standing still
+    for 45 s: position within 0.008 m / 0.2 deg. CPU 17 %, but the Pi reached 81 C while mapping (no cooler): fit one before
+    self-driving. Rollback: image `fcs/agv-pi:before-tb8`.
   - Open on the bot: wheel test on a box, hand-driven map, `pwm_full_duty_rpm` / `pwm_min_duty`, body size, CPU load.
 
 ### UI Transformation summary (2026-12-01)
