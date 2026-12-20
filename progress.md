@@ -539,7 +539,7 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
   - Tested on the bot by de/re-authorizing USB: LiDAR + webcam (LiDAR as another ttyUSB) back after 9.5 s, Mega
     after about 5 s, webcam 8 fps. During a LiDAR loss the bot is in FAULT, manual control is dropped and must be taken
     again. Rollback: image `fcs/agv-pi:before-tb6`, `~/fcs-rollback/tb6`.
-- [x] TB.7 Live mapping view and suggested routes — **DONE (sim); driven map on the bot pending**.
+- [x] TB.7 Live mapping view and suggested routes — **DONE (sim); installed on the bot, live map arrives every 2 s while standing still (13 in 40 s, 3 KB, CPU 18 %); driven map pending**. Rollback: image `fcs/agv-pi:before-tb7`.
   - While mapping the agent publishes `live_map` on every SLAM update; `AgvStatus.mapping`; `GET /agvs/{id}/live-map`.
   - 2D, 3D, Map Studio and chase view show the measured walls and floor, and the driven path. With a real AGV the synthetic
     hall is never shown. Leaving Map Studio no longer loses "Stop and save map".
