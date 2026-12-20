@@ -7,6 +7,7 @@ from fleet_api.formats import RouteGraph
 from fleet_api.models import (
     AgvState,
     AlarmMsg,
+    AutoMap,
     CommandName,
     CommandRequest,
     ConfigKind,
@@ -19,6 +20,7 @@ from fleet_api.models import (
 
 from agv_agent.config_store import ConfigStore
 from agv_agent.core import AgentCore, AgentParams
+from agv_agent.frontier import Frontier
 from agv_agent.robot import HOMED, FakeRobot, NavResult, RobotView
 from agv_agent.system_health import SystemSample
 
@@ -423,6 +425,152 @@ def test_testbot_without_lidar_boots_and_drives(tmp_path: Path) -> None:
     assert health["lidar"].message.startswith("not fitted")
 
 
+def auto_rig(tmp_path: Path) -> Rig:
+    view = healthy_view()
+    view.contactor_closed, view.scan_odom_age_s = True, 0.1
+    r = Rig(tmp_path, view, scan_odometry=True)
+    r.tick()
+    r.core.on_pc_heartbeat("pc", r.t, 1)
+    return r
+
+
+def watch(r: Rig, seconds: float, apps: int = 1) -> None:
+    for _ in range(round(seconds)):
+        r.core.on_pc_heartbeat("pc", r.t, apps)
+        r.tick(1.0)
+
+
+def start_auto(r: Rig) -> None:
+    v = r.robot.view
+    v.nav_ready = False  # SLAM and Nav2 start
+    res = r.cmd(CommandName.START_MAPPING, auto=True)
+    assert res.ok, res.message
+    assert r.core.state is AgvState.RUNNING_MISSION and r.core.mapping and v.frontiers is None
+    watch(r, 2)
+    assert r.robot.called("navigate_to") == 0
+    v.nav_ready, v.frontiers, v.frontier_map = True, [Frontier(2.0, 1.0, 1.0, 2.2)], 1
+    r.tick()
+    assert r.robot.called("navigate_to") == 1
+    v.nav_result = NavResult.ACTIVE
+    watch(r, 1)
+    assert r.core.status().auto_map is AutoMap.RUNNING and "unexplored" in r.core.status().auto_map_note
+
+
+def test_auto_mapping_drives_until_the_map_is_complete_and_waits_for_saving(tmp_path: Path) -> None:
+    r = auto_rig(tmp_path)
+    start_auto(r)
+    v = r.robot.view
+    v.nav_result, v.frontiers = NavResult.SUCCEEDED, []
+    for n in range(2, 6):
+        v.frontier_map = n
+        watch(r, 3)
+    st = r.core.status()
+    assert st.auto_map is AutoMap.DONE and st.mapping and r.core.state is AgvState.IDLE
+    assert r.robot.called("navigate_to") == 1 and r.robot.called("stop_mapping") == 0
+    assert any("auto mapping finished" in e for e in r.events())
+
+
+@pytest.mark.parametrize(("what", "why", "state"), [
+    ("estop", "soft E-stop", AgvState.ESTOP), ("stop_all", "soft E-stop", AgvState.ESTOP),
+    ("bumper", "BUMPER", AgvState.FAULT), ("lidar", "LiDAR silent", AgvState.FAULT),
+    ("motion", "motion was disabled", AgvState.IDLE), ("app", "no longer connected", AgvState.IDLE),
+    ("pc", "no longer connected", AgvState.IDLE), ("slip", "no longer show", AgvState.IDLE),
+    ("nav", "navigation stopped", AgvState.IDLE), ("cancel", "stopped by tester", AgvState.IDLE),
+    ("pause", "paused by tester", AgvState.IDLE),
+])
+def test_auto_mapping_stops_and_stays_stopped(tmp_path: Path, what: str, why: str, state: AgvState) -> None:
+    r = auto_rig(tmp_path)
+    start_auto(r)
+    v = r.robot.view
+    cancelled = r.robot.called("cancel_navigation")
+    seconds, apps = 1.0, 1
+    if what == "estop":
+        assert r.cmd(CommandName.SOFT_ESTOP).ok
+    elif what == "stop_all":
+        r.core.stop_all("tester", r.t)
+    elif what == "bumper":
+        v.fault_bits = encode_fault_codes(["BUMPER"])
+    elif what == "lidar":
+        v.scan_age_s = 5.0
+    elif what == "motion":
+        v.contactor_closed = False
+    elif what == "app":
+        seconds, apps = 6.0, 0  # backend runs, app closed
+    elif what == "slip":
+        v.scan_odom_ok, seconds = False, 3.0
+    elif what == "nav":
+        v.nav_ready = False
+    elif what == "cancel":
+        assert r.cmd(CommandName.CANCEL_MISSION).ok
+    elif what == "pause":
+        assert r.cmd(CommandName.PAUSE).ok
+    if what == "pc":
+        r.tick(6.0)
+    else:
+        watch(r, seconds, apps)
+    st = r.core.status()
+    assert st.auto_map is AutoMap.STOPPED and why in st.auto_map_note and st.state is state
+    assert r.robot.called("cancel_navigation") > cancelled and st.mapping  # the map so far is kept
+    # The cause goes away: it must not drive again.
+    goals = r.robot.called("navigate_to")
+    v.fault_bits, v.scan_age_s, v.contactor_closed, v.scan_odom_ok, v.nav_ready = 0, 0.1, True, True, True
+    r.cmd(CommandName.RELEASE_ESTOP)
+    for n in range(10, 20):
+        v.frontier_map = n
+        watch(r, 1)
+    assert r.robot.called("navigate_to") == goals and r.core.state is AgvState.IDLE
+
+
+def test_auto_mapping_is_refused_unless_everything_is_ready(tmp_path: Path) -> None:
+    r = auto_rig(tmp_path)
+    v = r.robot.view
+    v.contactor_closed = False
+    assert "enable motion" in r.cmd(CommandName.START_MAPPING, auto=True).message
+    v.contactor_closed = True
+    r.cmd(CommandName.ACQUIRE_CONTROL, session_id="s1")
+    assert "manual control" in r.cmd(CommandName.START_MAPPING, auto=True).message
+    r.cmd(CommandName.RELEASE_CONTROL, session_id="s1")
+    assert not r.cmd(CommandName.START_MAPPING, role=Role.OPERATOR, auto=True).ok
+    r.tick(6.0)
+    assert "stay connected" in r.cmd(CommandName.START_MAPPING, auto=True).message
+    assert not r.core.mapping and r.robot.called("start_mapping") == 0
+    start_auto_after = r.core.on_pc_heartbeat("pc", r.t, 2)
+    assert start_auto_after is None and r.cmd(CommandName.START_MAPPING, auto=True).ok
+    assert not r.cmd(CommandName.ACQUIRE_CONTROL, session_id="s1").ok  # stop it first
+
+
+def test_auto_mapping_continues_a_hand_made_map_and_saving_stops_it(tmp_path: Path) -> None:
+    r = auto_rig(tmp_path)
+    assert r.cmd(CommandName.START_MAPPING).ok and r.robot.called("start_mapping") == 1
+    start_auto(r)
+    assert r.robot.called("start_mapping") == 1
+    assert r.cmd(CommandName.STOP_MAPPING, map_id="flat").ok
+    assert r.core.state is AgvState.IDLE and not r.core.mapping and r.core.status().auto_map is AutoMap.OFF
+
+
+def test_refused_goal_after_auto_mapping_leaves_the_robot_idle(tmp_path: Path) -> None:
+    r = auto_rig(tmp_path)
+    start_auto(r)
+    r.robot.nav_accept = False
+    assert not r.cmd(CommandName.GOTO_POSE, x=1.0, y=1.0, theta=0.0).ok
+    r.tick()
+    assert r.core.state is AgvState.IDLE and r.core.status().auto_map is AutoMap.STOPPED
+
+
+def test_goal_is_given_up_when_the_scans_stop_matching(tmp_path: Path) -> None:
+    r = auto_rig(tmp_path)
+    v = r.robot.view
+    assert r.cmd(CommandName.GOTO_POSE, x=1.0, y=1.0, theta=0.0).ok
+    v.nav_result, v.scan_odom_ok = NavResult.ACTIVE, False
+    r.tick(1.0)
+    assert r.core.state is AgvState.RUNNING_MISSION  # one bad scan is nothing
+    r.tick(1.5)
+    assert r.core.state is AgvState.IDLE and r.robot.called("cancel_navigation") >= 1
+    v.scan_odom_ok = True
+    r.tick(3.0)
+    assert r.core.state is AgvState.IDLE and r.robot.called("navigate_to") == 1
+
+
 def test_testbot_with_lidar_maps_but_never_drives_itself(tmp_path: Path) -> None:
     view = healthy_view()
     r = Rig(tmp_path, view, autonomy=False, capabilities=("skid", "teleop", "slam", "vision"))
@@ -432,6 +580,7 @@ def test_testbot_with_lidar_maps_but_never_drives_itself(tmp_path: Path) -> None
         res = r.cmd(CommandName.GOTO_POSE, x=1.0, y=1.0, theta=0.0)
         assert not res.ok and "manual drive only" in res.message
     view.nav_ready = view.nav_expected = False
+    assert "switched off" in r.cmd(CommandName.START_MAPPING, auto=True).message
     assert r.cmd(CommandName.START_MAPPING).ok and r.core.mapping
     health = {c.name: c for c in r.core.health(None).checks}
     assert "manual drive only" in health["navigation"].message

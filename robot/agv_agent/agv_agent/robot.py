@@ -13,6 +13,8 @@ from typing import Any, Protocol
 
 from fleet_api.maps import MapDoc, encode_gray_png
 
+from .frontier import ExploreParams, Frontier
+
 HOMED = 2
 HOMING_FAILED = 3
 
@@ -68,6 +70,10 @@ class RobotView:
     velocity: tuple[float, float, float] = (0.0, 0.0, 0.0)  # base_link frame
     steering_rad: tuple[float, float] = (0.0, 0.0)
     path: list[tuple[float, float, float]] = field(default_factory=list)  # current plan, map frame
+    scan_odom_ok: bool = True  # last LiDAR scan matched the one before (only robots with scan odometry)
+    scan_odom_age_s: float = math.inf
+    frontiers: list[Frontier] | None = None  # answer to find_frontiers for SLAM map number `frontier_map`
+    frontier_map: int = 0
     dock_result: NavResult = NavResult.NONE  # docking / undocking action (Nav2 docking server)
     dock_message: str = ""
     # power
@@ -108,6 +114,7 @@ class RobotPort(Protocol):
     def set_speed_limit(self, speed_m_s: float) -> None: ...
     def start_mapping(self) -> tuple[bool, str]: ...
     def stop_mapping(self, map_id: str, name: str, version: int) -> tuple[MapDoc | None, str]: ...
+    def look_for_frontiers(self, params: ExploreParams) -> None: ...  # newest SLAM map; async, answer in the view
     def activate_map(self, doc: MapDoc) -> tuple[bool, str]: ...
     def reboot(self) -> tuple[bool, str]: ...
     def start_video(self, camera: str) -> tuple[bool, str]: ...  # (ok, stream path or error)
@@ -202,6 +209,9 @@ class FakeRobot:
         self._call("start_mapping")
         self.mapping = True
         return True, "SLAM started"
+
+    def look_for_frontiers(self, params: ExploreParams) -> None:
+        self._call("look_for_frontiers")
 
     def stop_mapping(self, map_id: str, name: str, version: int) -> tuple[MapDoc | None, str]:
         self._call("stop_mapping", map_id, version)

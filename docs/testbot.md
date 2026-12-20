@@ -1,4 +1,4 @@
-# Test bot: manual-drive testing on a small skid-steer robot
+# Test bot: testing on a small skid-steer robot
 
 A cheap way to try the whole system (Fleet Control Station, backend, Pi stack, Mega firmware, manual drive,
 camera, soft E-stop) on real hardware before the AGV exists.
@@ -228,12 +228,54 @@ object held in front of the bot must appear in front of it on the map.
 4. Route editor -> "Suggest routes": enter the bot's widest width. Lanes are laid through the middle of the free floor,
    never through unexplored space. Check them, move or delete what does not fit, then save.
 
-The LiDAR sees one height only: table tops, cables and stairs are not on the map. The test bot cannot follow the routes
-by itself.
+The LiDAR sees one height only: table tops, cables and stairs are not on the map. Without self-driving (section 9) the
+test bot cannot follow the routes by itself.
+
+## 9. Self-driving and auto mapping (off by default, attended only)
+
+With self-driving on, the bot can drive to a point on the map, follow saved routes, and map a floor by itself. It
+drives at 0.15 m/s at most and turns on the spot. It has no encoders, so its movement is measured by comparing LiDAR
+scans (`agv_navigation/scan_odometry.py`).
+
+**It does not see** stairs, steps or drops, cables, table tops, or anything lower or higher than the LiDAR. Use it only
+on one flat floor with stairs blocked, with people and pets out, and stay within reach of the motor power switch. A
+front bumper wired to the Mega is strongly recommended.
+
+**Before switching it on:**
+
+1. Wheels off the ground: forward, backward, left and right turn the right way in Manual Drive; STOP ALL stops them.
+2. On the floor, by hand: set `pwm_full_duty_rpm` so that the bot really moves at the speed shown, and raise
+   `pwm_min_duty` if the motors hum without turning at 0.06 m/s or during a slow turn.
+3. Map one room by hand. The walls must come out straight and single. Doubled walls mean that the movement is not
+   measured well: do not go on.
+4. Diagnostics -> `scan_odometry` must say "movement measured by the LiDAR" while driving.
+5. Measure the outer length and width of the bot, wheels and cables included.
+
+**Switch it on** for this bot in `/var/lib/fcs/config/launch_args`, then restart the stack:
+
+```
+autonomy:=true
+body_length_m:=0.40   # measured!
+body_width_m:=0.32    # measured!
+```
+
+Without the two sizes self-driving stays off (message in the container log). Remove the lines to switch it off.
+
+**Auto map:** Fleet -> click the bot -> Enable motion, then Map Studio -> "Auto map (drives by itself)". The bot drives to the nearest large piece
+of unexplored floor until nothing reachable is left, then waits for you to name and save the map. It also continues
+a map you began by hand. It skips openings narrower than its diagonal plus 8 cm.
+
+**It stops, and never goes on by itself,** after STOP ALL, an E-stop or any fault, "Stop driving", motion disabled, a
+silent LiDAR, scans that do not match for 2 s, the app closed or disconnected for 5 s, 5 unreachable places in a row,
+or 30 minutes. The map so far is kept in all these cases. Driving to a point or along a route does not need the app;
+it stops for the other reasons. Obstacles at LiDAR height slow it down and stop it.
+Within 5 cm of something it no longer moves at all, not even to turn away: move it back by hand or in Manual Drive.
+
+Simulation check of all this: `.\scripts\robot.ps1 sim-testbot-auto`.
 
 ## Limits of the test bot
 
-- No sonars or bumpers, and the optional LiDAR does not stop manual driving. Nothing stops the bot before it hits something except you, the dead-man and
+- No sonars or bumpers, and the optional LiDAR does not stop manual driving (it does stop self-driving). Nothing stops the bot before it hits something except you, the dead-man and
   STOP ALL. Drive slowly, and keep a hand on the kill switch.
 - No battery monitor: the battery shows 0 % (unknown). Watch the 12 V battery yourself.
 - Open loop: the speed changes with battery voltage and load.

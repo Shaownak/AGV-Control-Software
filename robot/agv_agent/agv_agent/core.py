@@ -64,6 +64,7 @@ from fleet_api.models import (
     AgvState,
     AgvStatus,
     AlarmMsg,
+    AutoMap,
     Battery,
     CommandName,
     CommandReply,
@@ -111,6 +112,8 @@ from fleet_api.params import (
 from .calibration import CalibParams, CalibrationError, Session
 from .config_store import ConfigStore, identity, parse_document
 from .detection_rules import CameraGeometry, Effect, RulesEngine
+from .explore import Explorer
+from .frontier import ExploreParams
 from .robot import NavResult, RobotPort, RobotView
 from .system_health import SystemSample
 
@@ -138,6 +141,10 @@ class AgentParams:
     scan_timeout_s: float = 1.0  # LiDAR silent this long while not booting = LIDAR-FAIL (stops navigation)
     lidar_fitted: bool = True  # False on a test bot without LiDAR (docs/testbot.md): no scan expected
     autonomy: bool = True  # False on the test bot: no Nav2, goals and missions are refused, manual drive only
+    scan_odometry: bool = False  # movement is measured by matching LiDAR scans: no autonomous driving without a match
+    scan_odometry_lost_s: float = 2.0  # scans not matching for this long end autonomous driving
+    explore: ExploreParams = field(default_factory=ExploreParams)  # auto mapping
+    explore_watch_s: float = 5.0  # auto mapping stops when no PC app has been connected for this long
     cpu_hot_c: float = 80.0
     disk_full_pct: float = 90.0
     battery_low_pct: float = 20.0
@@ -169,7 +176,8 @@ class AgentParams:
             raise ValueError(f"journal_min_level must be one of {', '.join(LOG_LEVELS)}")
         if not 0 < self.journal_track_moving_s <= self.journal_track_idle_s:
             raise ValueError("need 0 < journal_track_moving_s <= journal_track_idle_s")
-        for name in ("boot_timeout_s", "base_timeout_s", "scan_timeout_s", "control_pc_timeout_s"):
+        for name in ("boot_timeout_s", "base_timeout_s", "scan_timeout_s", "control_pc_timeout_s",
+                     "scan_odometry_lost_s", "explore_watch_s"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be > 0")
         if self.log_buffer < 100:
@@ -210,6 +218,9 @@ class AgentCore:
         self.last_teleop = -math.inf
         self.goal: _Goal | None = None
         self.mapping = False
+        self.explorer = Explorer(self.params.explore)
+        self._watched_t = -math.inf  # last PC heartbeat with an open app
+        self._scan_odom_good_t = self.now
         self.view = RobotView()
         self.alarms: dict[str, AlarmMsg] = {}
         self._agent_alarms: set[str] = set()
@@ -394,6 +405,7 @@ class AgentCore:
             self._clear_alarm(code)
 
     def _stop_motion_tasks(self, reason: str) -> None:
+        self._end_explore(reason, idle=False)
         if self.view.nav_result is NavResult.ACTIVE or self.goal is not None:
             self.robot.cancel_navigation()
         self._drop_control(reason)
@@ -563,6 +575,8 @@ class AgentCore:
             self._set_state(AgvState.HOMING, "steering not homed")
 
         self._tick_rules()
+        self._tick_scan_odometry()
+        self._tick_explore()
         self._tick_route()
         self._tick_battery()
         self._traffic_tick()
@@ -610,10 +624,13 @@ class AgentCore:
                              mission_id=prog.mission_id, step=prog.step)
         self._journal(lambda j: j.append(self.now, track=sample))
 
-    def on_pc_heartbeat(self, instance_id: str, now: float) -> None:
+    def on_pc_heartbeat(self, instance_id: str, now: float, apps: int | None = None) -> None:
         """A PC heartbeat (informational: nothing but manual control depends on the PC). Manual control is granted
         through one backend instance; once that instance is silent for `control_pc_timeout_s` the control lock is
-        dropped (the dead-man has already stopped the AGV), so a restarted PC can take control again."""
+        dropped (the dead-man has already stopped the AGV), so a restarted PC can take control again. Auto mapping
+        also needs an open app (`apps`; None = the PC does not say)."""
+        if apps is None or apps > 0:
+            self._watched_t = now
         if instance_id not in self.pc_heard and self.pc_heard:
             self._event("link", "PC backend instance changed" if any(
                 now - t <= self.params.control_pc_timeout_s for t in self.pc_heard.values()) else "PC heard again")
@@ -700,6 +717,8 @@ class AgentCore:
         if c is CommandName.DISABLE_MOTION:
             self.robot.set_motion_enabled(False)
             return True, "motion disabled", {}
+        if c is CommandName.PAUSE and self._end_explore(f"paused by {user or 'operator'}"):
+            return True, "auto mapping stopped", {}
         if c is CommandName.PAUSE:
             if self.state not in RUN_STATES:
                 return False, f"nothing to pause in {self.state.value}", {}
@@ -741,9 +760,12 @@ class AgentCore:
                 goal = self._goal_from(c, p)
                 if isinstance(goal, str):
                     return False, goal, {}
+                self._end_explore("replaced by goto_pose")
                 self._end_run("replaced by goto_pose")
                 return self._start_goal(goal, user, c.value)
             return self._start_run(c, p, user)
+        if c is CommandName.CANCEL_MISSION and self._end_explore(f"stopped by {user or 'operator'}"):
+            return True, "auto mapping stopped; the map so far is kept until you save it", {}
         if c is CommandName.CANCEL_MISSION:
             running = self.runner is not None and not self.runner.finished
             if self.goal is None and not running and self.state not in (*RUN_STATES, AgvState.PAUSED):
@@ -779,6 +801,8 @@ class AgentCore:
                 return False, "not the control holder", {}
             self._drop_control("released")
             return True, "control released", {}
+        if c is CommandName.START_MAPPING and p.get("auto"):
+            return self._start_explore(user)
         if c is CommandName.START_MAPPING:
             if self.mapping:
                 return False, "mapping already running", {}
@@ -786,6 +810,7 @@ class AgentCore:
                 return False, f"cannot start mapping in {self.state.value}", {}
             ok, msg = self.robot.start_mapping()
             self.mapping = ok
+            self.explorer = Explorer(self.params.explore)
             return ok, msg, {}
         if c is CommandName.STOP_MAPPING:
             return self._stop_mapping(p, user)
@@ -941,6 +966,7 @@ class AgentCore:
                 return False, f"mission {mid} does not fit route graph {self.graph.graph_id}: " + \
                     "; ".join(check.errors), {}
             program, label = found, mid
+        self._end_explore(f"replaced by {label}")
         self._end_run(f"replaced by {label}")
         if self.goal is not None:
             self.robot.cancel_navigation()
@@ -1075,6 +1101,7 @@ class AgentCore:
     def _stop_mapping(self, p: dict[str, Any], user: str) -> tuple[bool, str, dict[str, Any]]:
         if not self.mapping:
             return False, "mapping is not running", {}
+        self._end_explore("map is being saved")
         map_id = str(p.get("map_id", ""))
         version = self.store.next_version(ConfigKind.MAP, map_id) if map_id else 0
         doc, msg = self.robot.stop_mapping(map_id, str(p.get("name", "")), version)
@@ -1084,6 +1111,7 @@ class AgentCore:
         if not ok:
             return False, smsg, {}
         self.mapping = False
+        self.explorer = Explorer(self.params.explore)
         aok, amsg = self.robot.activate_map(doc)
         if aok:
             self.store.set_active(ConfigKind.MAP, doc.map_id)
@@ -1091,6 +1119,102 @@ class AgentCore:
         return True, "map saved" + ("" if aok else f"; localization not started: {amsg}"), {
             "map_id": doc.map_id, "version": doc.version, "width": doc.width, "height": doc.height,
             "checksum": doc.checksum}
+
+    # ------------------------------------------------------------------ auto mapping
+    def _watched(self) -> bool:
+        return self.now - self._watched_t <= self.params.explore_watch_s
+
+    def _start_explore(self, user: str) -> tuple[bool, str, dict[str, Any]]:
+        if not self.params.autonomy:
+            return False, "self-driving is switched off on this robot: map by driving it by hand", {}
+        if self.explorer.active:
+            return False, "auto mapping is already running", {}
+        if self.state is not AgvState.IDLE:
+            return False, f"cannot start auto mapping in {self.state.value}" + (
+                ": release manual control first" if self.state is AgvState.MANUAL else ""), {}
+        if not self.view.contactor_closed:
+            return False, "enable motion first", {}
+        if not self._watched():
+            return False, "auto mapping needs the Fleet Control Station app to stay connected", {}
+        if self.docked:
+            return False, f"docked at {self.docked}: undock first", {}
+        if not self.mapping:
+            ok, msg = self.robot.start_mapping()
+            if not ok:
+                return False, msg, {}
+            self.mapping = True
+        self._end_run("replaced by auto mapping")
+        self._clear_sticky()
+        self.goal = None
+        self.explorer = Explorer(self.params.explore)
+        self.explorer.start(self.now)
+        self.view.frontiers = None  # of an earlier map
+        self._set_state(AgvState.RUNNING_MISSION, "auto mapping", user)
+        self._event("mapping", "auto mapping started", user)
+        return True, "auto mapping started", {}
+
+    def _end_explore(self, reason: str, idle: bool = True) -> bool:
+        """Stop driving by itself (the map stays). False when auto mapping was not running."""
+        if not self.explorer.active:
+            return False
+        self.explorer.stop(reason)
+        self._explore_over(idle)
+        return True
+
+    def _explore_over(self, idle: bool = True) -> None:
+        self.robot.cancel_navigation()
+        done = self.explorer.phase is AutoMap.DONE
+        self._event("mapping", f"auto mapping {'finished' if done else 'stopped'}: {self.explorer.note}")
+        if idle and self.state is AgvState.RUNNING_MISSION:
+            self._set_state(AgvState.IDLE, "auto mapping ended")
+
+    def _tick_explore(self) -> None:
+        ex, v = self.explorer, self.view
+        if not ex.active:
+            return
+        if not v.contactor_closed:
+            self._end_explore("motion was disabled")
+        elif not self._watched():
+            self._end_explore("the Fleet Control Station app is no longer connected")
+        elif self.rule_effect.hold:
+            self._end_explore("a detection rule stopped the robot")
+        elif ex.phase is AutoMap.RUNNING and not v.nav_ready:
+            self._end_explore("navigation stopped running")
+        if not ex.active:
+            return
+        if ex.wants_map(self.now) and self.mapping:
+            self.robot.look_for_frontiers(self.params.explore)
+        out = ex.tick(self.now, v.nav_ready and v.pose_ok and v.frontiers is not None, v.nav_result, v.frontier_map,
+                      v.frontiers)
+        if not ex.active:
+            self._explore_over()
+        elif out == "cancel":
+            self.robot.cancel_navigation()
+        elif isinstance(out, tuple):
+            x, y = out
+            ok, msg = self.robot.navigate_to(x, y, math.atan2(y - v.pose[1], x - v.pose[0]))
+            if not ok:
+                self._end_explore(msg)
+
+    def _tick_scan_odometry(self) -> None:
+        """Without matching scans nobody knows how the robot moves: end autonomous driving (no auto-resume)."""
+        p = self.params
+        if not p.scan_odometry or (self.view.scan_odom_ok and self.view.scan_odom_age_s <= p.scan_timeout_s):
+            self._scan_odom_good_t = self.now
+            return
+        starting = self.explorer.phase is AutoMap.STARTING  # restarted together with SLAM
+        if self.state is not AgvState.RUNNING_MISSION or starting or \
+                self.now - self._scan_odom_good_t <= p.scan_odometry_lost_s:
+            return
+        reason = "the LiDAR scans no longer show how the robot moves"
+        if self._end_explore(reason):
+            return
+        self._event("mission", f"stopped: {reason}")
+        self._pause_run(reason)
+        self.robot.cancel_navigation()
+        self.goal = None
+        paused = self.runner is not None and self.runner.state is MissionRunState.PAUSED
+        self._set_state(AgvState.PAUSED if paused else AgvState.IDLE, reason)
 
     def handle_video(self, req: VideoRequest, now: float) -> VideoReply:
         """Start / keep alive / stop a camera stream (WebRTC via MediaMTX). Streams run only while someone watches:
@@ -1228,6 +1352,7 @@ class AgentCore:
                             current_a=v.battery_a, charging=v.charging),
             motion_enabled=v.contactor_closed, estop_latched=self.estop_latched, speed_limit_m_s=self.speed_limit,
             map_id=self.store.active_id(ConfigKind.MAP), mapping=self.mapping,
+            auto_map=self.explorer.phase, auto_map_note=self.explorer.note,
             route_graph_version=self.graph.version if self.graph else 0,
             loaded=self.loaded, localization_score=max(0.0, min(1.0, v.localization_score)),
             fault_bits=v.fault_bits, active_alarms=len(self.alarms), control_session=self.control_session,
@@ -1275,7 +1400,11 @@ class AgentCore:
             HealthCheck(name="lidar", level=HealthLevel.OK, message="not fitted (test bot)"),
             age_check("odometry", v.odom_age_s, 0.5, "odometry received"),
             age_check("imu", v.imu_age_s, 0.5, "IMU received"),
-            HealthCheck(name="navigation", level=HealthLevel.OK, message="manual drive only (test bot)")
+            *([HealthCheck(name="scan_odometry", level=HealthLevel.OK if v.scan_odom_ok and v.scan_odom_age_s <=
+                           p.scan_timeout_s else HealthLevel.WARN, message="movement measured by the LiDAR" if
+                           v.scan_odom_ok and v.scan_odom_age_s <= p.scan_timeout_s else "LiDAR scans do not match")]
+              if p.scan_odometry else []),
+            HealthCheck(name="navigation", level=HealthLevel.OK, message="manual drive only (self-driving is off)")
             if not p.autonomy else
             HealthCheck(name="navigation", level=HealthLevel.OK if v.nav_ready else
                         HealthLevel.ERROR if v.nav_expected else HealthLevel.WARN,

@@ -547,6 +547,21 @@ Commits: `UI.<n>: <summary>`. Resume at the first unchecked task. Live checks: `
     space blocked, one undoable unsaved edit. Repeated route warnings are grouped.
   - Checked in the app with the real robot stack (test bot profile, slam_toolbox, simulated LiDAR): drive, save, suggest,
     save routes. Container tests 238, sim-testbot, fleet_api 65, server 66, fake_agv 30, UI, scenarios 21, e2e 43.
+- [x] TB.8 Self-driving and auto mapping for the test bot — **DONE (sim) – needs hardware test**. Off by default;
+  per robot `autonomy:=true body_length_m:= body_width_m:=` in launch_args (docs/testbot.md section 9, attended only).
+  - Movement from LiDAR scans (agv_navigation `scan_odometry`, numpy ICP): on for every test bot with a LiDAR, also while
+    mapping by hand. No released Jazzy package does this without PCL/VTK (rf2o, laser_scan_matcher: source only).
+  - `nav2_testbot.yaml` over `nav2.yaml`: differential drive, regulated pure pursuit, 0.15 m/s, LiDAR only.
+  - Auto mapping: agent `frontier.py` + `explore.py`, `start_mapping {auto}`, `AgvStatus.auto_map(_note)`, heartbeat
+    `apps`; "Auto map" in Map Studio with a safety confirmation.
+  - Found on the way, also on the real AGV: since P3.2 every goto_pose failed, because nav2.yaml has two goal checkers
+    and Nav2's stock behaviour tree names none. The launch file now names it; `sim-agent` passes again.
+  - `sim-testbot-auto` (flat of 8 x 6 m, wheels reporting 30 % too much): ALL PASS. Auto map in 128 s,
+    94 % of the flat, nearest gap 0.18 m, max 0.150 m/s, position error <= 0.03 m; point and route end within 0.08 m;
+    closing the app, STOP and a wall (0.05 m to spare) stop it and it stays stopped. Parts: `drive`, `stops`.
+  - Known, older: leaving the Fleet 3D view logs a React `removeChild` error from drei `<Html>` (FleetScene3D.tsx); the
+    next screen works.
+  - Open on the bot: wheel test on a box, hand-driven map, `pwm_full_duty_rpm` / `pwm_min_duty`, body size, CPU load.
 
 ### UI Transformation summary (2026-12-01)
 **What changed.** The whole Tauri UI was rebuilt on a new design system (dark-first glass "Precision Mission

@@ -1,6 +1,6 @@
 // Map Studio: maps on the PC (list, import, delete), SLAM on an AGV, publish a map to AGVs, navigation goals by
 // clicking the map (P1.7), and the route-graph editor (P3.1: nodes, lanes, validation, versioned save, publish).
-import { Crosshair, FileUp, Map as MapIcon, Play, Send, Square, Trash2, X } from "lucide-react";
+import { Bot, Crosshair, FileUp, Map as MapIcon, Play, Send, Square, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { useCan } from "../api/permissions";
@@ -27,7 +27,9 @@ import { cn } from "../lib/utils";
 import { FleetMap, type MapPick } from "../map/FleetMap";
 import { useMappingAgv } from "../map/liveMap";
 import { useRouteEditor } from "../map/useRouteEditor";
+import { runCommand } from "../hooks";
 import { toast, useUi } from "../store";
+import { autoMapView } from "./autoMap";
 import { RouteEditorPanel, ToolPalette } from "./RouteEditorPanel";
 import { describeGoal, goalBody, ID_PATTERN, readFileBase64, summarizePublish, validateImport, type Goal, type ImportForm } from "./mapStudioLogic";
 
@@ -211,15 +213,23 @@ function MappingCard({ mappingOn, onSaved }: { mappingOn: number | null; onSaved
   const [mapId, setMapId] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmAuto, setConfirmAuto] = useState(false);
   const idOk = ID_PATTERN.test(mapId);
+  const target = mappingOn ?? agvId; // the AGV that maps, or the one picked in the list
+  const selfDriving = useTelemetry((s) => target != null && (s.agvs[target]?.info?.capabilities ?? []).includes("nav2"));
+  const phase = useTelemetry((s) => (mappingOn == null ? undefined : s.agvs[mappingOn]?.status?.auto_map));
+  const note = useTelemetry((s) => (mappingOn == null ? undefined : s.agvs[mappingOn]?.status?.auto_map_note));
+  const auto = autoMapView(phase, note);
 
-  const start = async () => {
+  const start = async (agvId: number | null, auto = false) => {
     if (agvId == null) return;
     setBusy(true);
     try {
-      const reply = await startMapping(agvId);
+      const reply = await startMapping(agvId, auto);
       if (reply.ok) {
-        toast.ok(`Mapping started on AGV ${agvId}. Drive it around the area (Manual Drive), then save.`);
+        toast.ok(auto
+          ? `AGV ${agvId} maps by itself now. Keep this app open and stay within reach of its power switch.`
+          : `Mapping started on AGV ${agvId}. Drive it around the area (Manual Drive), then save.`);
       } else toast.error(`AGV ${agvId}: ${reply.message}`);
     } catch (err) {
       toast.error(`Start mapping failed: ${errText(err)}`);
@@ -260,13 +270,24 @@ function MappingCard({ mappingOn, onSaved }: { mappingOn: number | null; onSaved
                 </option>
               ))}
             </select>
-            <Button className="w-full" variant="primary" disabled={!canEdit || agvId == null || busy} onClick={() => void start()}>
+            <Button className="w-full" variant="primary" disabled={!canEdit || agvId == null || busy} onClick={() => void start(agvId)}>
               <Play className="h-4 w-4" aria-hidden /> Start mapping
             </Button>
           </>
         ) : (
           <>
-            <p className="text-xs text-muted">Drive it around in Manual Drive. The map keeps growing while you are on other screens; come back here to save it.</p>
+            {auto ? (
+              <p role="status" className={cn("text-xs", auto.tone === "warn" ? "text-st-paused" : auto.tone === "ok" ? "text-st-running" : "text-fg")}>
+                {auto.text}
+              </p>
+            ) : (
+              <p className="text-xs text-muted">Drive it around in Manual Drive. The map keeps growing while you are on other screens; come back here to save it.</p>
+            )}
+            {auto?.driving && (
+              <Button className="w-full" variant="danger" onClick={() => void runCommand({ agvId: mappingOn, command: "cancel_mission" }, `AGV ${mappingOn}: auto mapping stopped, the map so far is kept`)}>
+                <Square className="h-4 w-4" aria-hidden /> Stop driving, keep the map
+              </Button>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <input className={field} placeholder="map id, e.g. hall_a" value={mapId} onChange={(e) => setMapId(e.target.value)} aria-label="New map id" />
               <input className={field} placeholder="name (optional)" value={name} onChange={(e) => setName(e.target.value)} aria-label="New map name" />
@@ -277,7 +298,31 @@ function MappingCard({ mappingOn, onSaved }: { mappingOn: number | null; onSaved
             </Button>
           </>
         )}
+        {selfDriving && !auto?.driving && (
+          <Button className="w-full" disabled={!canEdit || busy} onClick={() => setConfirmAuto(true)}>
+            <Bot className="h-4 w-4" aria-hidden /> {mappingOn == null ? "Auto map (drives by itself)" : "Continue by itself"}
+          </Button>
+        )}
       </CardContent>
+      <ConfirmDialog
+        open={confirmAuto}
+        onOpenChange={setConfirmAuto}
+        title={`Let AGV ${target ?? ""} drive by itself?`}
+        description={
+          <>
+            <p>It drives slowly to every place it has not seen yet, then stops. Before you start:</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              <li>One flat floor: block stairs, steps and drops. It cannot see them.</li>
+              <li>Pick up cables and anything lower or higher than its LiDAR. It cannot see those either.</li>
+              <li>Keep people and pets out, and stay within reach of its motor power switch.</li>
+              <li>Keep this app open. It stops if the app closes.</li>
+              <li>Its motors must be on: Fleet, click the AGV, Enable motion.</li>
+            </ul>
+          </>
+        }
+        confirmLabel="Start driving"
+        onConfirm={() => void start(target, true)}
+      />
     </Card>
   );
 }

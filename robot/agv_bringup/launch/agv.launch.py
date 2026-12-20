@@ -4,11 +4,14 @@ On the AGV:   ros2 launch agv_bringup agv.launch.py agv_id:=3          (agent + 
 Headless sim: ros2 launch agv_bringup agv.launch.py sim:=true nav_mode:=slam
 Without the agent (navigation only): ... agent:=false nav_mode:=localization map:=/data/maps/hall.yaml
 Test bot (docs/testbot.md): ... robot_type:=testbot  (skid drive on two IBT-2, one USB webcam, manual drive only;
-  lidar:=true adds an RPLIDAR: mapping and localization, still no autonomous driving; sim:=true works too)
+  lidar:=true adds an RPLIDAR: mapping and localization; sim:=true works too)
+  autonomy:=true body_length_m:=... body_width_m:=... : slow self-driving and auto mapping (section 9, attended only)
   sim:=true uses the mock Mega + hub motors and sim_scan (2D raycast of worlds/hall.yaml) instead of the RPLIDAR.
 """
 
+import math
 import os
+import sys
 
 import xacro
 from ament_index_python.packages import get_package_share_directory
@@ -28,8 +31,11 @@ ROBOT_TYPES = ("agv", "testbot")
 DEFAULT_TRACK_M = {"agv": "0.40", "testbot": "0.20"}  # TODO(hardware): measure per robot
 # Test bot (docs/testbot.md): one USB webcam; 640x480 works on practically every webcam.
 TESTBOT_CAMERA = {"cameras": "front", "devices": "/dev/video0", "width": "640", "height": "480", "detector": "none"}
+TESTBOT_BODY_M = (0.40, 0.32)  # only used while self-driving is off
 TESTBOT_CAPABILITIES = ["skid", "teleop", "vision"]
-TESTBOT_LIDAR_CAPABILITIES = ["skid", "teleop", "slam", "vision"]  # no "nav2": its setup is for the swerve AGV
+TESTBOT_LIDAR_CAPABILITIES = ["skid", "teleop", "slam", "vision"]
+TESTBOT_AUTO_SPEED_M_S = 0.15  # = velocity_smoother in nav2_testbot.yaml
+EXPLORE_MARGIN_M = 0.04  # auto mapping goals: room to turn on the spot + this
 
 
 def _setup(context: LaunchContext) -> list:
@@ -54,6 +60,17 @@ def _setup(context: LaunchContext) -> list:
     lidar = lidar_txt == "true"
     if not lidar and not testbot:
         raise ValueError("lidar:=false is only for robot_type:=testbot: the AGV needs its LiDAR")
+    autonomy = LaunchConfiguration("autonomy").perform(context).lower() == "true"
+    body_txt = [LaunchConfiguration(k).perform(context) for k in ("body_length_m", "body_width_m")]
+    testbot_auto = testbot and autonomy
+    if testbot_auto and (not lidar or not all(body_txt)):
+        # Keep the robot usable by hand instead of failing the launch.
+        print("[agv.launch] SELF-DRIVING STAYS OFF: autonomy:=true needs lidar:=true and the measured body_length_m "
+              "and body_width_m (docs/testbot.md section 9)", file=sys.stderr, flush=True)
+        testbot_auto = False
+    body = [float(v) if v else d for v, d in zip(body_txt, TESTBOT_BODY_M, strict=True)]
+    nav_args = {"profile": "testbot", "scan_odometry": str(lidar).lower(),
+                "body_length_m": str(body[0]), "body_width_m": str(body[1])} if testbot else {}
     clock = {"use_sim_time": gazebo}  # Gazebo drives /clock; every node of the AGV uses it
     driver_hw: dict[str, object] = {"hardware": "mock"} if sim else {"hardware": "gazebo"} if gazebo else {}
     if sim:  # simulated battery (drains, charges on the world's dock contacts) and sensor errors
@@ -122,8 +139,12 @@ def _setup(context: LaunchContext) -> list:
     if not lidar:
         nav_mode = "odom_only"  # no SLAM or localization; odometry (EKF) for the pose only
     testbot_agent: dict[str, object] = {
-        "lidar_fitted": lidar, "autonomy": False,
-        "capabilities": TESTBOT_LIDAR_CAPABILITIES if lidar else TESTBOT_CAPABILITIES,
+        "lidar_fitted": lidar, "autonomy": testbot_auto, "scan_odometry": lidar,
+        "auto_max_speed_m_s": TESTBOT_AUTO_SPEED_M_S,
+        "explore_clearance_m": math.hypot(*body) / 2 + EXPLORE_MARGIN_M,
+        "nav_args": [f"{k}:={v}" for k, v in nav_args.items()],
+        "capabilities": [*(TESTBOT_LIDAR_CAPABILITIES if lidar else TESTBOT_CAPABILITIES),
+                         *(["nav2", "collision_monitor"] if testbot_auto else [])],
         "cameras": [TESTBOT_CAMERA["cameras"]],
         "camera_width": int(TESTBOT_CAMERA["width"]), "camera_height": int(TESTBOT_CAMERA["height"]),
         "auto_charge": False} if testbot else {}
@@ -151,7 +172,7 @@ def _setup(context: LaunchContext) -> list:
         PythonLaunchDescriptionSource(os.path.join(nav, "launch", "navigation.launch.py")),
         launch_arguments={"agv_id": str(agv_id), "mode": "localization" if nav_mode == "auto" else nav_mode,
                           "map": LaunchConfiguration("map").perform(context),
-                          "nav2": str(not testbot).lower(),
+                          "nav2": str(not testbot or testbot_auto).lower(), **nav_args,
                           "use_sim_time": str(gazebo).lower()}.items()))
     return actions
 
@@ -197,6 +218,11 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("base_params", default_value="", description="base driver params file (per robot)"),
         DeclareLaunchArgument("lidar", default_value="",
                               description="true | false: RPLIDAR fitted (empty = true for agv, false for testbot)"),
+        DeclareLaunchArgument("autonomy", default_value="false",
+                              description="robot_type:=testbot: true = self-driving and auto mapping (attended only)"),
+        DeclareLaunchArgument("body_length_m", default_value="",
+                              description="testbot: measured outer length (x); needed for autonomy:=true"),
+        DeclareLaunchArgument("body_width_m", default_value="", description="testbot: measured outer width (y)"),
         DeclareLaunchArgument("lidar_baud", default_value="256000", description="A2M12: 256000, A2M8: 115200"),
         DeclareLaunchArgument("lidar_port", default_value="/dev/agv_lidar", description="udev symlink (deploy/pi)"),
         # Mounting. TODO(hardware): measure per robot; track_m must match the base driver.

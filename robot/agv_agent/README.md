@@ -52,7 +52,8 @@ loop. A failing disk only loses journal records (one error log), never stops the
 
 - `initial_nav_mode:=auto` (default): localization on the active stored map, starting from the last saved pose.
   With no map stored yet, it runs odom_only, and the AGV still boots to IDLE so it can be mapped or driven by hand.
-- `start_mapping` switches to slam_toolbox.
+- `start_mapping` switches to slam_toolbox. With `{auto: true}` the agent also explores: `frontier.py` finds reachable
+  edges of unexplored floor, `explore.py` picks the next one, `core.py` stops it (docs/testbot.md section 9).
 - `stop_mapping {map_id}`:
   1. converts the live SLAM map to a `MapDoc` and stores it as the next version;
   2. activates it, which restarts localization on it from the current pose.

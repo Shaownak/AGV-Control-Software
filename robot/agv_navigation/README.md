@@ -34,9 +34,19 @@ Usually this is started through `agv_bringup/agv.launch.py`.
 | `mode` | localization | `slam`, `localization` or `odom_only` |
 | `nav2` | true | false = mapping or localization only, no autonomous driving (test bot) |
 | `map` | "" | Map YAML (required for `localization`) |
+| `profile` | agv | `testbot` lays `nav2_testbot.yaml` over `nav2.yaml`: differential drive, 0.15 m/s, LiDAR only, no docking, never through unexplored space |
+| `scan_odometry` | false | Movement from LiDAR scans instead of wheels and IMU (`ekf_scan.yaml`) |
+| `body_length_m`, `body_width_m` | 0.40, 0.32 | `profile:=testbot`: footprint and collision zones |
 | `use_sim_time` | false | |
 | `autostart` | true | Lifecycle managers activate the nodes |
 | `log_level` | info | |
+
+## Scan odometry
+
+`scan_odometry` matches every LiDAR scan with a recent one (point-to-line ICP, numpy) and publishes `odom_scan` and
+`odom_scan_ok`. The commanded movement in `odom` is only the first guess, so wheel slip does not matter. Along a bare
+corridor, where the scan says nothing about the distance, the commanded distance is kept. The agent ends autonomous
+driving when the scans do not match for 2 s. Parameters: `ScanOdomParams`.
 
 ## Docking (P3.4)
 
@@ -47,7 +57,7 @@ Usually this is started through `agv_bringup/agv.launch.py`.
 
 ## Parameters
 
-The configs are in `config/`: `nav2.yaml`, `ekf.yaml` and `slam_toolbox.yaml`.
+The configs are in `config/`: `nav2.yaml`, `ekf.yaml` and `slam_toolbox.yaml`, plus the differences in `nav2_testbot.yaml` and `ekf_scan.yaml`.
 
 - Each file is written for one robot without a namespace.
 - `agv_navigation/params.py` nests it under the namespace. It also turns the `<robot_namespace>` placeholder into the namespace, for topics that costmap plugins subscribe to.

@@ -31,6 +31,8 @@ export interface AgvStatus {
   speed_limit_m_s?: number;
   map_id?: string;
   mapping?: boolean;
+  auto_map?: AutoMap;
+  auto_map_note?: string;
   route_graph_version?: number;
   mission?: MissionProgress;
   current_node?: string;
@@ -54,6 +56,8 @@ export interface AlarmMsg {
   suggested_fix?: string;
   active?: boolean;
 }
+
+export type AutoMap = "off" | "starting" | "running" | "done" | "stopped";
 
 export interface Battery {
   pct?: number;

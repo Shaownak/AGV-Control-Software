@@ -479,6 +479,8 @@ class SimAgv:
             self._drop_control("released")
             return True, "control released", {}
         if c is CommandName.START_MAPPING:
+            if p.get("auto"):
+                return False, "auto mapping needs the full robot simulation (scripts/robot.ps1 sim-serve)", {}
             if self.mapping:
                 return False, "mapping already running", {}
             if self.state not in (AgvState.IDLE, AgvState.MANUAL, AgvState.PAUSED):

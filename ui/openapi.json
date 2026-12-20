@@ -1155,6 +1155,17 @@
         "title": "MapImport",
         "type": "object"
       },
+      "MappingStart": {
+        "properties": {
+          "auto": {
+            "default": false,
+            "title": "Auto",
+            "type": "boolean"
+          }
+        },
+        "title": "MappingStart",
+        "type": "object"
+      },
       "MappingStop": {
         "properties": {
           "map_id": {
@@ -2769,6 +2780,7 @@
     },
     "/api/v1/agvs/{agv_id}/mapping/start": {
       "post": {
+        "description": "Start SLAM. `auto`: the AGV then explores by itself until nothing reachable is left.",
         "operationId": "start_mapping_api_v1_agvs__agv_id__mapping_start_post",
         "parameters": [
           {
@@ -2781,6 +2793,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MappingStart"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

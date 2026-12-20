@@ -1,0 +1,17 @@
+# Furnished 8 x 6 m flat for the small test bot (docker/testbot_auto_check.sh): three rooms, doors 0.9 m wide.
+# Coordinates in metres; the bot starts at start_pose (its odom origin).
+name: flat
+start_pose: [1.0, 0.8, 0.0]
+walls:
+  - [[0, 0], [8, 0], [8, 6], [0, 6], [0, 0]]
+  - [[0, 3.5], [1.2, 3.5]]        # wall between the lower and the upper rooms, two doors
+  - [[2.1, 3.5], [5.6, 3.5]]
+  - [[6.5, 3.5], [8, 3.5]]
+  - [[4.5, 3.5], [4.5, 6]]        # upper rooms apart
+boxes:
+  - [2.4, 1.3, 3.2, 1.9]          # table
+  - [5.4, 0.0, 7.4, 0.7]          # sofa
+  - [0.0, 5.2, 1.6, 6.0]          # bed
+  - [6.2, 2.0, 6.3, 2.1]          # chair legs
+  - [6.6, 2.0, 6.7, 2.1]
+  - [7.3, 4.6, 8.0, 5.6]          # cupboard

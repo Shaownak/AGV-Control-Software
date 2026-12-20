@@ -202,9 +202,17 @@ class MappingStop(BaseModel):
     name: str = ""
 
 
+class MappingStart(BaseModel):
+    auto: bool = False
+
+
 @router.post("/agvs/{agv_id}/mapping/start", response_model=CommandReply)
-def start_mapping(agv_id: int, p: EngineerDep, st: StateDep) -> CommandReply:
-    return run_command(st, p, agv_id, CommandName.START_MAPPING)
+def start_mapping(
+    agv_id: int, p: EngineerDep, st: StateDep, body: MappingStart | None = None
+) -> CommandReply:
+    """Start SLAM. `auto`: the AGV then explores by itself until nothing reachable is left."""
+    params = {"auto": True} if body is not None and body.auto else {}
+    return run_command(st, p, agv_id, CommandName.START_MAPPING, params)
 
 
 class LiveMapOut(BaseModel):

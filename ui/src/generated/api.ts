@@ -206,7 +206,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start Mapping */
+        /**
+         * Start Mapping
+         * @description Start SLAM. `auto`: the AGV then explores by itself until nothing reachable is left.
+         */
         post: operations["start_mapping_api_v1_agvs__agv_id__mapping_start_post"];
         delete?: never;
         options?: never;
@@ -1425,6 +1428,14 @@ export interface components {
             /** Resolution M */
             resolution_m: number;
         };
+        /** MappingStart */
+        MappingStart: {
+            /**
+             * Auto
+             * @default false
+             */
+            auto?: boolean;
+        };
         /** MappingStop */
         MappingStop: {
             /** Map Id */
@@ -2261,7 +2272,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MappingStart"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

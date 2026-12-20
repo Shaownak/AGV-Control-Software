@@ -264,6 +264,14 @@ class AgvInfo(AgvMessage):
     simulated: bool = False
 
 
+class AutoMap(StrEnum):
+    OFF = "off"
+    STARTING = "starting"  # mapping and navigation software starting
+    RUNNING = "running"  # the AGV drives by itself
+    DONE = "done"  # nothing reachable is left to explore; the map is not saved yet
+    STOPPED = "stopped"  # ended early; never goes on by itself
+
+
 class AgvStatus(AgvMessage):
     TOPIC: ClassVar[str] = "status"
     state: AgvState
@@ -275,6 +283,8 @@ class AgvStatus(AgvMessage):
     speed_limit_m_s: NonNegFloat = 0.0
     map_id: str = ""
     mapping: bool = False  # SLAM is running; its map is published on `live_map`
+    auto_map: AutoMap = AutoMap.OFF  # auto mapping: the AGV explores by itself (start_mapping {auto: true})
+    auto_map_note: str = Field(default="", max_length=300)  # what it is doing, or why it stopped
     route_graph_version: int = 0
     mission: MissionProgress = Field(default_factory=MissionProgress)
     current_node: str = ""
@@ -381,6 +391,7 @@ class PcHeartbeat(Envelope):
     instance_id: str = (
         ""  # new random id every backend start: AGVs drop manual control granted by a gone instance
     )
+    apps: int | None = Field(default=None, ge=0)  # open Fleet Control Station apps; None = not reported
 
 
 class CommandRequest(Envelope):

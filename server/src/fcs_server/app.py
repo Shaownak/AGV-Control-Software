@@ -38,6 +38,7 @@ def build_state(settings: Settings) -> AppState:
     registry = Registry(settings.stale_after_s, settings.offline_timeout_s)
     hub = TelemetryHub(registry, store, settings.telemetry_hz, settings.ws_event_queue)
     fleet = FleetLink(settings, registry, store, hub.post)
+    fleet.apps = lambda: hub.client_count
     tokens = TokenService(settings.resolved_jwt_secret(), settings.jwt_expiry_s)
     maps = MapStore(db)
     return AppState(

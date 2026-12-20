@@ -1,0 +1,18 @@
+# Differences from ekf.yaml when scan_odometry:=true (test bot): movement comes from the LiDAR (scan_odometry node)
+# only. The wheels of the test bot are not measured and its IMU is not fitted reliably.
+ekf_filter_node:
+  ros__parameters:
+    sensor_timeout: 0.3            # 10 Hz scans
+    predict_to_current_time: true  # 50 Hz transforms up to now; else Nav2 waits for the next scan
+    odom0: odom_scan
+    odom0_config: [true,  true,  false,
+                   false, false, true,
+                   true,  true,  false,
+                   false, false, true,
+                   false, false, false]
+    imu0: null
+    imu0_config: null
+    imu0_queue_size: null
+    imu0_differential: null
+    imu0_relative: null
+    imu0_remove_gravitational_acceleration: null

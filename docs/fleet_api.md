@@ -46,7 +46,7 @@ The PC marks an AGV `OFFLINE` when its liveliness token disappears or no `status
 |---|---|---|
 | `fcs/agv/<id>/teleop` | `TeleopMsg` | 20 Hz while driving; AGV dead-man 300 ms |
 | `fcs/fleet/stop_all` | `StopAllMsg` | on STOP ALL, repeated 5× at 10 Hz |
-| `fcs/pc/heartbeat` | `PcHeartbeat` | 1 Hz (informational only — AGVs never depend on it; `instance_id` is new at every backend start, and manual control ends once the granting instance is silent for 10 s) |
+| `fcs/pc/heartbeat` | `PcHeartbeat` | 1 Hz (informational — AGVs keep working without it; auto mapping stops when no heartbeat with `apps` > 0 came for 5 s, `apps` = open app windows; `instance_id` is new at every backend start, and manual control ends once the granting instance is silent for 10 s) |
 
 ### Queryables on the AGV (PC issues `get` with a payload)
 
@@ -80,7 +80,7 @@ the result to its local audit log and emits an `EventMsg`. The backend also audi
 | `signal` | `name` | operator | for `wait_for_signal` steps |
 | `set_loaded` | `loaded` | operator | |
 | `acquire_control` / `release_control` | `session_id` | operator | exclusive manual-control lock |
-| `start_mapping` / `stop_mapping` | `map_id` | engineer | slam_toolbox |
+| `start_mapping` / `stop_mapping` | `auto` (optional) / `map_id`, `name` | engineer | slam_toolbox. `auto: true`: the AGV explores by itself (state `RUNNING_MISSION`); needs self-driving, motion enabled, state IDLE and an open app. `cancel_mission` or `pause` ends the driving and keeps the map |
 | `home_steering` | `module_mask` | engineer | |
 | `self_test` | `checks` | engineer | reply carries a `HealthReport` |
 | `calibrate` | `action` (start/next/input/cancel/status), `session_id`, `procedure`, `inputs` | engineer | calibration wizard inside manual control (control holder only); reply `data.calibration` = wizard status (docs/tuning.md §4) |
@@ -97,7 +97,7 @@ limit (0.3 m/s default) and sends zero if no message arrives for 300 ms or `dead
 ## 5. Models (summary — source of truth is `fleet_api/fleet_api/models.py`)
 
 - `AgvInfo`: name, model, sw/fw versions, capabilities, cameras, `link`.
-- `AgvStatus`: `mapping` (true while SLAM builds a map), `state` (`AgvState`), `pose {x, y, theta}`, `velocity {vx, vy, wz}`, `battery {pct, voltage_v,
+- `AgvStatus`: `mapping` (true while SLAM builds a map), `auto_map` (`off`, `starting`, `running`, `done`, `stopped`) and `auto_map_note` (what it is doing or why it stopped), `state` (`AgvState`), `pose {x, y, theta}`, `velocity {vx, vy, wz}`, `battery {pct, voltage_v,
   current_a, charging}`, `motion_enabled`, `estop_latched`, `speed_limit_m_s`, `map_id`,
   `route_graph_version`, `mission {mission_id, step, step_count, state}`, `current_node`, `current_lane`,
   `loaded`, `localization_score`, `fault_bits`, `active_alarms`, `control_session`, `link {type, rssi_dbm,

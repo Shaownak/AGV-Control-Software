@@ -47,6 +47,7 @@ from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import BatteryState, Imu, LaserScan
+from std_msgs.msg import Bool
 from std_srvs.srv import SetBool, Trigger
 from tf2_ros import Buffer, TransformException, TransformListener
 from vision_msgs.msg import Detection2DArray
@@ -63,6 +64,7 @@ from .calibration import parse_reply
 from .config_store import ConfigStore
 from .convert import detections_to_msg, localization_score, quaternion_yaw, scan_to_msg, sonar_to_msg
 from .core import AgentCore, AgentParams
+from .frontier import ExploreParams, find_frontiers
 from .link import LinkMonitor
 from .maps import grid_to_live_map, grid_to_mapdoc, write_map_server_files
 from .nav_supervisor import NavLaunch, NavSupervisor, ros2_launch_command
@@ -157,7 +159,8 @@ class RosRobot:
         self.n.pub_teleop.publish(msg)
 
     def set_speed_limit(self, speed_m_s: float) -> None:
-        self.n.pub_speed.publish(SpeedLimit(percentage=False, speed_limit=float(speed_m_s)))
+        self.n.pub_speed.publish(SpeedLimit(
+            percentage=False, speed_limit=min(float(speed_m_s), float(self.n.p["auto_max_speed_m_s"]))))
 
     # ---- navigation ----------------------------------------------------------------------------
     def _pose(self, x: float, y: float, theta: float) -> PoseStamped:
@@ -289,6 +292,7 @@ class RosRobot:
     # ---- maps ----------------------------------------------------------------------------------
     def start_mapping(self) -> tuple[bool, str]:
         self.n.latest_map = None
+        self.n.map_run += 1
         self.n.switch_navigation(NavLaunch("slam"))
         return True, "SLAM starting"
 
@@ -306,6 +310,9 @@ class RosRobot:
         except ValueError as exc:
             return None, f"map conversion failed: {exc}"
         return doc, "saved"
+
+    def look_for_frontiers(self, params: ExploreParams) -> None:
+        self.n.look_for_frontiers(params)
 
     def activate_map(self, doc: MapDoc) -> tuple[bool, str]:
         yaml_path = write_map_server_files(doc, self.n.data_dir / "maps")
@@ -384,6 +391,9 @@ class AgentNode(Node):
         self.lock = threading.RLock()
         self.view = RobotView()
         self.latest_map: OccupancyGrid | None = None
+        self.map_run = 0  # counts mapping runs: an answer about an earlier run's map is dropped
+        self.map_no = 0  # counts received maps
+        self._frontier_job: Future[None] | None = None
         self._live_map: LiveMapMsg | None = None  # encoded, not sent yet
         self._live_job: Future[None] | None = None
         self._live_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="live-map")
@@ -400,8 +410,8 @@ class AgentNode(Node):
         self.monitor = SystemMonitor(str(self.data_dir))
         self.link_monitor = LinkMonitor(list(p["wired_interfaces"]), list(p["wifi_interfaces"]))
         sim_time = bool(self.get_parameter("use_sim_time").value)
-        sim_arg = f"use_sim_time:={str(sim_time).lower()}"
-        self.nav = NavSupervisor(lambda nl: [*ros2_launch_command(self.agv_id, nl, bool(p["autonomy"])), sim_arg],
+        nav_args = [*(a for a in p["nav_args"] if a), f"use_sim_time:={str(sim_time).lower()}"]
+        self.nav = NavSupervisor(lambda nl: ros2_launch_command(self.agv_id, nl, bool(p["autonomy"]), nav_args),
                                  log_path=str(self.data_dir / "logs" / "navigation.log"))
         (self.data_dir / "logs").mkdir(parents=True, exist_ok=True)
 
@@ -413,6 +423,8 @@ class AgentNode(Node):
                               AgentParams(name=p["name"], simulated=p["simulated"],
                                           boot_timeout_s=p["boot_timeout_s"],
                                           lidar_fitted=bool(p["lidar_fitted"]), autonomy=bool(p["autonomy"]),
+                                          scan_odometry=bool(p["scan_odometry"]),
+                                          explore=ExploreParams(clearance_m=float(p["explore_clearance_m"])),
                                           capabilities=tuple(c for c in p["capabilities"] if c),
                                           cameras=tuple(c for c in p["cameras"] if c),
                                           expect_hailo=bool(p["expect_hailo"]), video_host=p["video_host"],
@@ -443,6 +455,7 @@ class AgentNode(Node):
         self.create_subscription(SteeringState, "steering_state", lambda m: self._store("steer", m), 10)
         self.create_subscription(PathMsg, "plan", lambda m: self._store("plan", m), 10)
         self.create_subscription(PoseWithCovarianceStamped, "amcl_pose", lambda m: self._store("amcl", m), 10)
+        self.create_subscription(Bool, "odom_scan_ok", lambda m: self._store("scan_odom", m), 10)
         self.create_subscription(OccupancyGrid, "map", self._on_map, latched)
         self.pub_teleop = self.create_publisher(Twist, "cmd_vel_teleop", 10)
         self.pub_speed = self.create_publisher(SpeedLimit, "speed_limit", latched)
@@ -496,6 +509,10 @@ class AgentNode(Node):
             "laser_frame": "laser", "manage_navigation": True,
             "lidar_fitted": True,  # False on a test bot without LiDAR (docs/testbot.md): no LIDAR-FAIL
             "autonomy": True,  # False on the test bot: no Nav2, goals and missions are refused
+            "auto_max_speed_m_s": 0.5,  # speed limits sent to Nav2 never exceed this (test bot: 0.15)
+            "scan_odometry": False,  # movement comes from the LiDAR (agv_navigation scan_odometry node)
+            "nav_args": [""],  # more arguments for navigation.launch.py, e.g. "profile:=testbot"
+            "explore_clearance_m": 0.35,  # auto mapping: robot centre to obstacles at the places it drives to
             "capabilities": ["swerve", "teleop", "slam", "nav2", "collision_monitor", "sonar", "vision"],
             "zenoh_mode": "peer", "zenoh_listen": [""], "zenoh_connect": [""], "zenoh_multicast": True,
             "wired_interfaces": ["eth0"], "wifi_interfaces": ["wlan0"],  # TODO(hardware): Pi interface names
@@ -609,10 +626,34 @@ class AgentNode(Node):
 
     def _on_map(self, msg: OccupancyGrid) -> None:
         self.latest_map = msg
+        self.map_no += 1
         self._last["map"] = time.monotonic()
         if self.core.mapping and (self._live_job is None or self._live_job.done()):
             # Encoded on a worker thread: a large hall must not delay the 20 Hz loop.
             self._live_job = self._live_pool.submit(self._encode_live_map, msg)
+
+    def look_for_frontiers(self, params: ExploreParams) -> None:
+        """Auto mapping: unexplored edges of the newest map, computed on the worker thread (up to a second on a Pi)."""
+        msg, v = self.latest_map, self.view
+        if msg is None or not v.pose_ok or (self._frontier_job is not None and not self._frontier_job.done()):
+            return
+        if v.frontiers is not None and v.frontier_map == self.map_no:
+            return
+        self._frontier_job = self._live_pool.submit(self._find_frontiers, msg, self.map_no, self.map_run,
+                                                    (v.pose[0], v.pose[1]), params)
+
+    def _find_frontiers(self, msg: OccupancyGrid, number: int, run: int, robot: tuple[float, float],
+                        params: ExploreParams) -> None:
+        i = msg.info
+        try:
+            found = find_frontiers(msg.data, i.width, i.height, i.resolution,
+                                   (i.origin.position.x, i.origin.position.y), robot, params)
+        except Exception as exc:  # a worker thread would swallow it; auto mapping then times out
+            self.get_logger().error(f"auto mapping: map not usable: {exc}")
+            return
+        with self.lock:
+            if run == self.map_run:
+                self.view.frontiers, self.view.frontier_map = found, number
 
     def _encode_live_map(self, msg: OccupancyGrid) -> None:
         i = msg.info
@@ -642,6 +683,8 @@ class AgentNode(Node):
             v.homing_state = (int(b.homing_state[0]), int(b.homing_state[1]))
             v.motor_faults = (int(b.motor_faults[0]), int(b.motor_faults[1]))
         v.scan_age_s, v.odom_age_s, v.imu_age_s = self._age("scan", now), self._age("odom", now), self._age("imu", now)
+        if (so := m.get("scan_odom")) is not None:
+            v.scan_odom_ok, v.scan_odom_age_s = bool(so.data), self._age("scan_odom", now)
         if (s := m.get("sonar")) is not None:
             v.sonar_mm = [0 if not math.isfinite(r) else round(r * 1000) for r in s.range_m]
         v.nav_ready = self._bt_active and self.nav_client.server_is_ready()

@@ -203,7 +203,7 @@ class FleetBridge:
             return
         self.last_pc_heartbeat = now = self.clock()  # the AGV never depends on the PC (only manual control does)
         with self.lock:
-            self.core.on_pc_heartbeat(hb.instance_id, now)
+            self.core.on_pc_heartbeat(hb.instance_id, now, hb.apps)
 
     # ---- outbound ---------------------------------------------------------------------------------
     def _put(self, topic: Topic, msg: Envelope) -> None:

@@ -130,8 +130,9 @@ export function usePublishMap() {
   });
 }
 
-export function startMapping(agvId: number): Promise<CommandReply> {
-  return api<CommandReply>(`/agvs/${agvId}/mapping/start`, { method: "POST" });
+/** `auto`: the AGV explores by itself until nothing reachable is left. */
+export function startMapping(agvId: number, auto = false): Promise<CommandReply> {
+  return api<CommandReply>(`/agvs/${agvId}/mapping/start`, { method: "POST", body: { auto } });
 }
 
 export function useStopMapping() {

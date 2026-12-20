@@ -7,11 +7,21 @@ import pytest
 import yaml
 from fleet_api.limits import SafetyLimits
 
-from agv_navigation.params import PLACEHOLDER, agv_namespace, namespaced_params, node_params
+from agv_navigation.params import (
+    PLACEHOLDER,
+    agv_namespace,
+    body_overlay,
+    merge_params,
+    namespaced_params,
+    node_params,
+    with_goal_checker,
+    zone_points,
+)
 
 PKG = Path(__file__).resolve().parents[1]
 CONFIG = PKG / "config"
 LIM = SafetyLimits()
+TESTBOT_SPEED_M_S = 0.15
 NAV = (CONFIG / "nav2.yaml").read_text()
 
 
@@ -131,3 +141,65 @@ def test_docking_matches_route_and_dock_geometry() -> None:
     sonar_front_m, sonar_stop_m = 0.30, 0.25  # URDF front sonar x, Mega default sonar_stop_mm
     stop_zone = yaml.safe_load(doc["collision_monitor"]["ros__parameters"]["StopZone"]["points"])
     assert marker_m > sonar_front_m + sonar_stop_m and marker_m > max(p[0] for p in stop_zone)
+
+
+@pytest.fixture(scope="module")
+def testbot() -> str:
+    return merge_params(NAV, (CONFIG / "nav2_testbot.yaml").read_text())
+
+
+def test_testbot_is_slow_and_never_drives_sideways(testbot: str) -> None:
+    ctrl = node_params(testbot, "controller_server")["FollowPath"]
+    assert "RegulatedPurePursuit" in ctrl["plugin"] and "critics" not in ctrl and "vx_max" not in ctrl
+    assert ctrl["desired_linear_vel"] <= TESTBOT_SPEED_M_S and not ctrl["allow_reversing"]
+    vs = node_params(testbot, "velocity_smoother")
+    assert vs["max_velocity"][0] <= TESTBOT_SPEED_M_S and abs(vs["min_velocity"][0]) <= TESTBOT_SPEED_M_S
+    assert vs["max_velocity"][1] == vs["min_velocity"][1] == 0.0
+    assert vs["max_velocity"][2] <= LIM.max_yaw_rate_rad_s
+    assert all(a <= LIM.max_accel_m_s2 for a in vs["max_accel"][:2])
+    assert node_params(testbot, "amcl")["robot_model_type"] == "nav2_amcl::DifferentialMotionModel"
+    assert node_params(testbot, "planner_server")["GridBased"]["allow_unknown"] is False
+
+
+def test_testbot_watches_the_lidar_only(testbot: str) -> None:
+    assert "sonar" not in testbot and "docking_server" not in testbot
+    cm = node_params(testbot, "collision_monitor")
+    assert cm["observation_sources"] == ["scan"] and 0 < cm["source_timeout"] <= 1.0
+    assert {cm[p]["action_type"] for p in cm["polygons"]} == {"stop", "slowdown", "approach"}
+    # A silent LiDAR: at most this far until the monitor stops the robot.
+    assert cm["source_timeout"] * TESTBOT_SPEED_M_S < 0.1
+
+
+def test_body_size_sets_footprint_and_zones() -> None:
+    over = body_overlay(0.40, 0.32)
+    assert yaml.safe_load(over["local_costmap/local_costmap"]["footprint"])[0] == [0.2, 0.16]
+    zones = {k: yaml.safe_load(v) for k, v in zone_points(0.40, 0.32).items()}
+    assert zones["StopZone"][0] == [0.25, 0.21] and zones["SlowZone"][0][0] > zones["StopZone"][0][0]
+    with pytest.raises(ValueError):
+        body_overlay(40, 32)  # centimetres
+
+
+def test_scan_odometry_replaces_wheels_and_imu() -> None:
+    ekf = node_params(merge_params((CONFIG / "ekf.yaml").read_text(), (CONFIG / "ekf_scan.yaml").read_text()),
+                      "ekf_filter_node")
+    assert ekf["odom0"] == "odom_scan" and not any(k.startswith("imu0") for k in ekf)
+    assert ekf["odom0_config"][0] and ekf["odom0_config"][5] and ekf["publish_tf"]
+
+
+def test_merge_refuses_to_remove_what_is_not_there() -> None:
+    with pytest.raises(KeyError):
+        merge_params("a: {b: 1}", "a: {c: null}")
+    with pytest.raises(ValueError):
+        merge_params("a: {b: 1}", "")
+
+
+def test_free_goals_name_their_goal_checker() -> None:
+    """Two goal checkers are configured: a behaviour tree that names none makes every goto_pose fail."""
+    tree = '<RecoveryNode name="FollowPath"><FollowPath path="{path}" controller_id="{selected_controller}"/>'
+    name = next(ast.literal_eval(n.value) for n in ast.walk(
+        ast.parse((PKG / "launch" / "navigation.launch.py").read_text()))
+        if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "GOAL_CHECKER")
+    assert name in node_params(NAV, "controller_server")["goal_checker_plugins"]
+    assert f'<FollowPath goal_checker_id="{name}" path="{{path}}"' in with_goal_checker(tree, name)
+    with pytest.raises(ValueError):
+        with_goal_checker(with_goal_checker(tree, name), name)

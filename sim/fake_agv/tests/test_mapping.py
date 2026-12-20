@@ -55,6 +55,8 @@ def test_generated_map_matches_room() -> None:
 def test_mapping_start_stop_stores_map(agv: SimAgv) -> None:
     assert not cmd(agv, CommandName.STOP_MAPPING, map_id="m").ok  # not running
     assert not cmd(agv, CommandName.START_MAPPING, role=Role.OPERATOR).ok  # engineer only
+    refused = cmd(agv, CommandName.START_MAPPING, auto=True)
+    assert not refused.ok and "sim-serve" in refused.message and not agv.mapping  # not simulated here
     assert cmd(agv, CommandName.START_MAPPING).ok
     assert not cmd(agv, CommandName.START_MAPPING).ok  # already running
     assert not cmd(agv, CommandName.STOP_MAPPING, map_id="bad id!").ok

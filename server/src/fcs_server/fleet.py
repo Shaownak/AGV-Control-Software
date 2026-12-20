@@ -82,6 +82,7 @@ class FleetLink:
         self.instance_id = (
             uuid.uuid4().hex
         )  # in every PC heartbeat: AGVs see a restarted backend as a new instance
+        self.apps: Callable[[], int] = lambda: 0  # open apps (auto mapping needs somebody watching)
 
     # ------------------------------------------------------------ lifecycle
 
@@ -129,7 +130,11 @@ class FleetLink:
             try:
                 self.session.put(
                     keys.PC_HEARTBEAT,
-                    encode(PcHeartbeat(backend_version=BACKEND_VERSION, instance_id=self.instance_id)),
+                    encode(
+                        PcHeartbeat(
+                            backend_version=BACKEND_VERSION, instance_id=self.instance_id, apps=self.apps()
+                        )
+                    ),
                 )
             except Exception:
                 log.debug("heartbeat put failed", exc_info=True)
