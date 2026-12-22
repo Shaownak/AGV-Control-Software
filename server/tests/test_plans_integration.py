@@ -75,7 +75,9 @@ def test_1_slam_creates_map_on_pc(env: dict[str, Any]) -> None:
     c, eng, op = env["client"], env["eng"], env["op"]
     assert c.post("/api/v1/agvs/1/mapping/start", headers=op).status_code == 403
     auto = c.post("/api/v1/agvs/1/mapping/start", headers=eng, json={"auto": True})
-    assert "auto mapping" in auto.text and status(env, 1)["mapping"] is False  # reaches the AGV, which refuses it
+    assert (
+        "auto mapping" in auto.text and status(env, 1)["mapping"] is False
+    )  # reaches the AGV, which refuses it
     r = c.post("/api/v1/agvs/1/mapping/start", headers=eng)
     assert r.status_code == 200 and r.json()["ok"], r.text
     # The map grows on the PC while mapping; `after` only returns a newer one.
